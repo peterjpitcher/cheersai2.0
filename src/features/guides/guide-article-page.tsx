@@ -92,7 +92,7 @@ export function GuideArticlePage({ guide, related, cta }: GuideArticlePageProps)
               <h2 id="related-title" className="text-2xl font-semibold text-ink sm:text-3xl">
                 {GUIDE_PAGE_COPY.related}
               </h2>
-              <ul className="mt-8 grid gap-4 md:grid-cols-3">
+              <ul className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
                 {related.map((other) => (
                   <li key={other.slug} className="flex">
                     <GuideCard guide={other} headingLevel="h3" />

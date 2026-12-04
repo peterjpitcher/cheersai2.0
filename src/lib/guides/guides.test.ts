@@ -12,12 +12,12 @@ import {
   WORDS_PER_MINUTE,
 } from '@/lib/guides/define-guide';
 import {
+  featuredGuides,
   findGuide,
   guideImagePath,
   guidePath,
   guidesByCategory,
   lastUpdated,
-  latestGuides,
   relatedGuides,
 } from '@/lib/guides/guides';
 
@@ -217,12 +217,17 @@ describe('guide lookups', () => {
     ]);
   });
 
-  it('orders newest first and finds the latest update', () => {
-    expect(latestGuides([storiesGuide, planningGuide]).map((guide) => guide.slug)).toEqual([
+  it('features the named guides first, in order, then the newest of the rest', () => {
+    expect(featuredGuides([storiesGuide, planningGuide], []).map((guide) => guide.slug)).toEqual([
       planningGuide.slug,
       storiesGuide.slug,
     ]);
-    expect(latestGuides(SAMPLE_GUIDES, 1)).toHaveLength(1);
+    expect(featuredGuides([planningGuide, storiesGuide], [storiesGuide.slug]).map((guide) => guide.slug)).toEqual([
+      storiesGuide.slug,
+      planningGuide.slug,
+    ]);
+    // A named slug that is not a guide is skipped, and the limit holds.
+    expect(featuredGuides(SAMPLE_GUIDES, ['no-such-guide'], 1)).toEqual([planningGuide]);
     expect(lastUpdated(SAMPLE_GUIDES)).toBe('2026-09-29');
     expect(lastUpdated([])).toBeNull();
   });
@@ -238,6 +243,9 @@ describe('guide lookups', () => {
       'other-category',
     ]);
     expect(relatedGuides(planningGuide, all, 2)).toHaveLength(2);
+    // Four by default, because every article names four.
+    const extra = [1, 2, 3, 4].map((n) => defineGuide(input({ slug: `extra-${n}`, category: 'events' })));
+    expect(relatedGuides(planningGuide, [...all, ...extra])).toHaveLength(4);
     expect(relatedGuides(storiesGuide, all).map((guide) => guide.slug)).not.toContain(storiesGuide.slug);
   });
 });

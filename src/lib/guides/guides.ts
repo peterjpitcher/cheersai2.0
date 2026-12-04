@@ -50,16 +50,27 @@ export function guidesByCategory(guides: readonly Guide[]): GuideGroup[] {
   })).filter((group) => group.guides.length > 0);
 }
 
-/** The newest guides, for the homepage. */
-export function latestGuides(guides: readonly Guide[], limit = 3): Guide[] {
-  return [...guides].sort(byNewest).slice(0, limit);
+/**
+ * The guides the homepage shows as cards: the slugs it names, in that order,
+ * then the newest of the rest. Naming them matters because every guide shares
+ * one date, so "newest" alone falls back to title order and picks by accident.
+ * A named slug that is not a guide is skipped.
+ */
+export function featuredGuides(guides: readonly Guide[], slugs: readonly string[], limit = 3): Guide[] {
+  const named = slugs
+    .map((slug) => findGuide(guides, slug))
+    .filter((guide): guide is Guide => guide !== undefined);
+  const rest = guides.filter((guide) => !named.includes(guide)).sort(byNewest);
+  return [...named, ...rest].slice(0, limit);
 }
 
 /**
  * Guides to suggest after an article: the ones it names first, then others in
  * the same category, then the rest, newest first, never the article itself.
+ * Four, because every article names four and each one is a link that helps
+ * search engines find the guide it points to.
  */
-export function relatedGuides(guide: Guide, guides: readonly Guide[], limit = 3): Guide[] {
+export function relatedGuides(guide: Guide, guides: readonly Guide[], limit = 4): Guide[] {
   const others = guides.filter((other) => other.slug !== guide.slug);
   const named = (guide.related ?? [])
     .map((slug) => others.find((other) => other.slug === slug))

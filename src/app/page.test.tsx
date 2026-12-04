@@ -216,6 +216,23 @@ describe("the guides links on the homepage", () => {
       cleanup();
     }
   });
+
+  it("link every guide: the featured ones as cards, the rest by topic under More guides", async () => {
+    signedOut("open");
+    // None is featured, so three become cards (newest first) and the other two go under More guides.
+    const extra = [1, 2, 3].map((n) => ({ ...SAMPLE_GUIDES[1], slug: `extra-guide-${n}`, title: `Extra guide ${n}` }));
+    mocks.guides = [...SAMPLE_GUIDES, ...extra];
+    const { container, text } = await renderHome();
+    const section = container.querySelector('section[aria-labelledby="guides-title"]');
+
+    expect(section?.querySelectorAll("article")).toHaveLength(3);
+    expect(text).toContain("More guides");
+    for (const guide of mocks.guides) {
+      expect(Array.from(section?.querySelectorAll("a") ?? []).map((a) => a.getAttribute("href"))).toContain(
+        `/guides/${guide.slug}`,
+      );
+    }
+  });
 });
 
 describe("the homepage content", () => {
