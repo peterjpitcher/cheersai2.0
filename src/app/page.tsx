@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { listGuides } from "@/content/guides";
+import { HOME_FEATURED_GUIDES } from "@/content/homepage";
 import { FrontDoorPage } from "@/features/front-door/front-door-page";
-import { GUIDES_PATH, guidesVisible, latestGuides } from "@/lib/guides/guides";
+import { featuredGuides, GUIDES_PATH, guidesByCategory, guidesVisible } from "@/lib/guides/guides";
 import { homeMetadata } from "@/lib/marketing/metadata";
 import { frontDoorCta, indexable } from "@/lib/signup/front-door";
 import { getSelfServeSignupSwitch } from "@/lib/signup/switch";
@@ -44,11 +45,13 @@ export default async function Home(): Promise<React.JSX.Element> {
 
   const guides = listGuides();
   const showGuides = guidesVisible(guides);
+  const featured = showGuides ? featuredGuides(guides, HOME_FEATURED_GUIDES) : [];
   return (
     <FrontDoorPage
       cta={frontDoorCta(await getSelfServeSignupSwitch())}
       guidesHref={showGuides ? GUIDES_PATH : null}
-      latestGuides={showGuides ? latestGuides(guides) : []}
+      featuredGuides={featured}
+      moreGuides={showGuides ? guidesByCategory(guides.filter((guide) => !featured.includes(guide))) : []}
     />
   );
 }

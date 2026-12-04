@@ -66,6 +66,7 @@ import { JsonLd } from '@/features/marketing/json-ld';
 import { RichTextView } from '@/features/marketing/rich-text';
 import { SiteFooter } from '@/features/marketing/site-footer';
 import { SiteHeader } from '@/features/marketing/site-header';
+import { guidePath, type GuideGroup } from '@/lib/guides/guides';
 import { CONTACT } from '@/lib/legal/company';
 import { homeJsonLd } from '@/lib/marketing/structured-data';
 import type { FrontDoorCta } from '@/lib/signup/front-door';
@@ -84,13 +85,16 @@ import type { FrontDoorCta } from '@/lib/signup/front-door';
  *
  * `cta` follows the sign-up switch: "trial" offers "Start your free trial";
  * anything else offers "Talk to us" with the email and WhatsApp contacts.
- * `guidesHref` and `latestGuides` are empty unless the guides are public.
+ * `guidesHref`, `featuredGuides` and `moreGuides` are empty unless the guides
+ * are public. `moreGuides` is every guide not shown as a card, by topic, so
+ * the homepage links every guide.
  */
 
 export interface FrontDoorPageProps {
   cta: FrontDoorCta;
   guidesHref: string | null;
-  latestGuides: readonly Guide[];
+  featuredGuides: readonly Guide[];
+  moreGuides: readonly GuideGroup[];
 }
 
 const FEATURE_ICONS: Record<FeatureIcon, LucideIcon> = {
@@ -134,7 +138,7 @@ const TRUST_ICONS: Record<TrustIcon, LucideIcon> = {
 const CONTAINER = 'mx-auto w-full max-w-[1160px] px-4 sm:px-6';
 const EYEBROW = 'font-mono text-xs font-medium uppercase tracking-[0.14em]';
 
-export function FrontDoorPage({ cta, guidesHref, latestGuides }: FrontDoorPageProps): React.JSX.Element {
+export function FrontDoorPage({ cta, guidesHref, featuredGuides, moreGuides }: FrontDoorPageProps): React.JSX.Element {
   const faq = homeFaq();
 
   return (
@@ -148,7 +152,9 @@ export function FrontDoorPage({ cta, guidesHref, latestGuides }: FrontDoorPagePr
         <HowItWorks />
         <Features />
         <Pricing cta={cta} />
-        {guidesHref && latestGuides.length ? <GuidesTeaser guidesHref={guidesHref} guides={latestGuides} /> : null}
+        {guidesHref && featuredGuides.length ? (
+          <GuidesTeaser guidesHref={guidesHref} guides={featuredGuides} more={moreGuides} />
+        ) : null}
         <Questions faq={faq} />
         <Trust />
         <Closing cta={cta} />
@@ -493,7 +499,13 @@ function Pricing({ cta }: { cta: FrontDoorCta }): React.JSX.Element {
   );
 }
 
-function GuidesTeaser({ guidesHref, guides }: { guidesHref: string; guides: readonly Guide[] }): React.JSX.Element {
+interface GuidesTeaserProps {
+  guidesHref: string;
+  guides: readonly Guide[];
+  more: readonly GuideGroup[];
+}
+
+function GuidesTeaser({ guidesHref, guides, more }: GuidesTeaserProps): React.JSX.Element {
   return (
     <section aria-labelledby="guides-title" className="bg-card py-16 sm:py-24">
       <div className={CONTAINER}>
@@ -515,6 +527,32 @@ function GuidesTeaser({ guidesHref, guides }: { guidesHref: string; guides: read
             </li>
           ))}
         </ul>
+        {more.length ? (
+          <div className="mt-12">
+            <h3 id="more-guides-title" className="text-xl font-semibold text-ink">
+              {GUIDES_TEASER.moreHeading}
+            </h3>
+            <div className="mt-6 grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
+              {more.map((group) => (
+                <div key={group.category.id}>
+                  <h4 className={`${EYEBROW} text-orange-hi`}>{group.category.label}</h4>
+                  <ul className="mt-3 space-y-2">
+                    {group.guides.map((guide) => (
+                      <li key={guide.slug}>
+                        <Link
+                          href={guidePath(guide.slug)}
+                          className="inline-flex min-h-11 items-center text-[15px] text-ink underline-offset-4 hover:underline sm:min-h-0"
+                        >
+                          {guide.title}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </div>
     </section>
   );

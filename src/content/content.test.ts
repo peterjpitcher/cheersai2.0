@@ -7,6 +7,7 @@ import { bannedClaimsIn } from '@/content/claims';
 import { listGuides } from '@/content/guides';
 import { GUIDE_PAGE_COPY } from '@/content/guides/page-copy';
 import type { Guide } from '@/content/guides/types';
+import { HOME_FEATURED_GUIDES } from '@/content/homepage';
 import { linkTargets, plainText } from '@/content/rich-text';
 import { GUIDES_SEO, guideSeoTitle, HOME_SEO, homeDescription } from '@/content/seo';
 import { blockTexts, guideProblems } from '@/lib/guides/define-guide';
@@ -141,6 +142,12 @@ describe('the guides', () => {
     const published = listGuides();
     expect(new Set(published.map((guide) => guide.slug)).size).toBe(published.length);
     expect(published.flatMap((guide) => guideRuleBreaks(guide, published))).toEqual([]);
+  });
+
+  it('the homepage features three published guides, so its cards never fall back to title order', () => {
+    const published = listGuides();
+    expect(HOME_FEATURED_GUIDES).toHaveLength(3);
+    for (const slug of HOME_FEATURED_GUIDES) expect(published.map((guide) => guide.slug)).toContain(slug);
   });
 
   it('the test fixtures meet the same rules, so the checks themselves are exercised', () => {

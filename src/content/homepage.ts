@@ -19,7 +19,7 @@ import { VENUE_TYPES, type VenueType } from '@/lib/signup/venue-form';
  */
 
 /** When the homepage copy last changed, for the sitemap. Update it with the copy. */
-export const HOME_CONTENT_UPDATED = '2026-09-29';
+export const HOME_CONTENT_UPDATED = '2026-12-04';
 
 /**
  * The hero says who Cheers is for before anything else (Peter, 29 September
@@ -429,7 +429,20 @@ export const GUIDES_TEASER = {
   heading: 'Guides for hospitality social media',
   intro: 'Plain-English advice on what to post, when and how.',
   link: 'See all guides',
+  /** Above the links to every guide not shown as a card, grouped by topic. */
+  moreHeading: 'More guides',
 } as const;
+
+/**
+ * The guides the homepage shows as cards, in this order: the keyword plan's
+ * highest-priority guides (tasks/keyword-plan/plan.md, cluster scoreboard,
+ * 29 September 2026). Every other guide is linked below them by topic.
+ */
+export const HOME_FEATURED_GUIDES: readonly string[] = [
+  'how-to-schedule-instagram-posts',
+  'how-to-schedule-facebook-posts',
+  'best-social-media-scheduling-tools',
+];
 
 export const CLOSING = {
   trialHeading: 'Ready to try Cheers?',
