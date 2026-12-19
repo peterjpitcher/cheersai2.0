@@ -6,6 +6,11 @@
  * (no training on API data, abuse logs up to 30 days, UK Addendum); Resend's
  * DPA and regions page (sends from eu-west-1, stores in the US, UK Addendum).
  *
+ * Sentry added 19 December 2026: its DPA (Schedule 3: Data Privacy Framework,
+ * then the SCCs with the UK Addendum) and its data storage page (EU region,
+ * Frankfurt), both read that day. No customer notice was needed: Peter said he
+ * was the only user.
+ *
  * Upstash and Axiom are left off because neither is configured in production.
  * Adding or replacing one needs 30 days' email notice to customers first.
  */
@@ -47,6 +52,14 @@ export const SUB_PROCESSORS: readonly SubProcessor[] = [
     location: "Emails sent from Ireland. Account data, email records and logs stored in the USA.",
     safeguard:
       "UK Addendum to the EU Standard Contractual Clauses. Resend is also certified under the UK Extension to the EU-US Data Privacy Framework.",
+  },
+  {
+    name: "Sentry",
+    entity: "Functional Software, Inc., USA",
+    purpose:
+      "Error reports: tells us when something in Cheers breaks. It gets technical details of the error, the page and the type of browser. We remove contact details before anything is sent.",
+    location: "Error reports stored in Frankfurt, Germany. Sentry is a US company and may process data in the US.",
+    safeguard: "UK Addendum to the EU Standard Contractual Clauses",
   },
 ];
 
