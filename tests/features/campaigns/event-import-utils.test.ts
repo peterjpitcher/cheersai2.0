@@ -49,8 +49,10 @@ const londonNow = (): DateTime => DateTime.now().setZone("Europe/London");
 
 describe("deriveStartDate", () => {
   it("should return 7 days before a far-future event date", () => {
-    const result = deriveStartDate("2026-12-25");
-    expect(result).toBe("2026-12-18");
+    // Counted from today: a fixed date stops being far in the future.
+    const event = londonNow().plus({ days: 60 });
+    const result = deriveStartDate(event.toISODate()!);
+    expect(result).toBe(event.minus({ days: 7 }).toISODate());
   });
 
   it("should return today when the event is less than 7 days away", () => {
