@@ -2,6 +2,8 @@
 
 import { useEffect } from 'react';
 
+import { reportBrowserError } from '@/lib/sentry/browser';
+
 /**
  * Error boundary for the campaigns routes (/campaigns and /campaigns/[id]).
  *
@@ -18,6 +20,7 @@ export default function CampaignsError({
 }) {
   useEffect(() => {
     console.error('[campaigns] Route render failed:', error);
+    reportBrowserError(error);
   }, [error]);
 
   return (

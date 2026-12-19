@@ -1,6 +1,7 @@
 import type { LogLevel, LogEntry } from './types';
 import { getCorrelationId, getRequestStartTime } from './correlation';
 import { sendToAxiom } from './axiom';
+import { reportLoggedError } from '../sentry/reporter';
 
 const AXIOM_DATASET = process.env.AXIOM_DATASET ?? 'cheersai';
 
@@ -39,6 +40,8 @@ export const log = {
       entry.error = { name: error.name, message: error.message, stack: error.stack };
     }
     emit(entry);
+    // After the line is written. Sentry scrubs the free-form metadata; this never throws or waits.
+    reportLoggedError({ message, error, correlationId: entry.correlationId, metadata });
   },
 };
 
