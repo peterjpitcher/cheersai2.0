@@ -34,3 +34,5 @@ Scrubber (every pattern, uuids kept, input not mutated), throttle, options, sett
 ## Rollback
 
 Remove `NEXT_PUBLIC_SENTRY_DSN` in Vercel and redeploy; or revert the PR. Setting the variable in Production (value is built in, redeploy needed) is the go-live step and is Peter's.
+
+Live: Peter accepted Sentry's Data Processing Addendum on 22 December 2026, and the variable was set in Production that day (#255 named Sentry as a provider and added the refused-row, internet address and free-text rules to the scrubber).

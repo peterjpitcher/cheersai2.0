@@ -82,7 +82,7 @@
 ## Monitoring & Observability
 
 **Error Tracking:**
-- Not detected (no Sentry, Rollbar, etc.)
+- Sentry (EU region), on in production since 22 December 2026. Every event is scrubbed first (`src/lib/sentry/scrub.ts`); see `tasks/SPEC-sentry.md`.
 
 **Logs:**
 - Console logging (development)
