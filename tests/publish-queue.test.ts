@@ -1012,6 +1012,7 @@ describe("PublishQueueWorker", () => {
                 in: vi.fn().mockReturnThis(),
                 is: vi.fn().mockReturnThis(),
                 lte: vi.fn().mockReturnThis(),
+                or: vi.fn().mockReturnThis(),
                 limit: vi.fn().mockReturnThis(),
                 returns: vi.fn().mockResolvedValue({
                     data: [{ id: "content-missing-job", account_id: "acc-1", platform: "facebook", scheduled_for: nowIso, placement: "feed" }],

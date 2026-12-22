@@ -5,9 +5,10 @@
  * column never matches eq, neq or a comparison.
  *
  * Supports `col.eq.v`, `col.neq.v`, `col.gt.v`, `col.gte.v`, `col.lt.v`,
- * `col.lte.v`, `col.is.null` and `col.not.is.null`. Comparisons are on the
- * text value, which orders ISO dates and timestamps correctly. Anything else
- * (nested and()/or(), other operators) throws, so a mock never silently
+ * `col.lte.v`, `col.is.null`, `col.not.is.null`, `col.in.(a,b)` and
+ * `col.not.in.(a,b)` (unquoted values). Comparisons are on the text value,
+ * which orders ISO dates and timestamps correctly. Anything else (nested
+ * and()/or(), other operators) throws, so a mock never silently
  * matches a filter it does not understand.
  */
 type Row = Record<string, unknown>;
@@ -15,6 +16,12 @@ type Row = Record<string, unknown>;
 const isNull = (value: unknown) => value === null || value === undefined;
 
 function termPredicate(term: string): (row: Row) => boolean {
+  const list = /^(\w+)\.(not\.)?in\.\(([^()"]*)\)$/.exec(term);
+  if (list) {
+    const [, column, negated, values] = list;
+    const wanted = values.split(',');
+    return (row) => !isNull(row[column]) && wanted.includes(String(row[column])) !== Boolean(negated);
+  }
   if (term.includes('(')) throw new Error(`unsupported or() term ${term}`);
   const [column, ...parts] = term.split('.');
   if (parts[0] === 'not' && parts[1] === 'is' && parts[2] === 'null') return (row) => !isNull(row[column]);
@@ -42,6 +49,7 @@ function termPredicate(term: string): (row: Row) => boolean {
 }
 
 export function orPredicate(filter: string): (row: Row) => boolean {
-  const terms = filter.split(',').map((term) => termPredicate(term.trim()));
+  // Commas inside brackets belong to an in() list, not between terms.
+  const terms = filter.split(/,(?![^()]*\))/).map((term) => termPredicate(term.trim()));
   return (row) => terms.some((test) => test(row));
 }
