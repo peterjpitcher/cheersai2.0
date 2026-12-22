@@ -1,5 +1,6 @@
 "use client";
 
+import type { Platform } from "@/types/content";
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
@@ -156,16 +157,25 @@ export function CancelPostButton({ contentId }: CancelPostButtonProps): React.JS
 }
 
 /**
- * Retry for a post the app sends itself (LinkedIn). An unconfirmed send may
+ * Retry for a post the app sends itself (LinkedIn or Pinterest). An unconfirmed send may
  * already be on the page, so it asks first.
  */
-export function RetrySendButton({ contentId, unconfirmed }: { contentId: string; unconfirmed: boolean }): React.JSX.Element {
+export function RetrySendButton({
+  contentId,
+  unconfirmed,
+  platform,
+}: {
+  contentId: string;
+  unconfirmed: boolean;
+  platform?: Platform | null;
+}): React.JSX.Element {
+  const where = platform === "pinterest" ? "Pinterest board" : "LinkedIn page";
   const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
 
   const handleClick = () => {
-    if (unconfirmed && !window.confirm("Check the LinkedIn page first. If the post is already there, sending it again will post it twice. Send it again?")) {
+    if (unconfirmed && !window.confirm(`Check the ${where} first. If the post is already there, sending it again will post it twice. Send it again?`)) {
       return;
     }
     startTransition(async () => {

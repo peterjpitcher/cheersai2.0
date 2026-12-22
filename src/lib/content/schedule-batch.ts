@@ -320,7 +320,7 @@ export async function scheduleContentBatch(
   for (const platform of sendPlatforms) {
     for (const slot of slotCopies) {
       const types = (slot.mediaIds ?? selectedMediaIds).map((id) => mediaTypes.get(id));
-      const problem = sendMediaProblem(platform, types, { alone: eligiblePlatforms.length === 1 });
+      const problem = sendMediaProblem(platform, types);
       if (problem) return { error: problem };
     }
   }
@@ -556,12 +556,10 @@ export async function scheduleContentBatch(
   // one asset (the worker throws on anything else), so a story row takes only
   // the first asset while the feed row keeps the whole selection. This is the
   // same first-asset rule the wizard's mixed-placement story preview shows.
-  // A pin is one image too.
   const resolvePlacementMedia = (
     slotMedia: string[],
     placement: 'feed' | 'story',
-    platform: CreatablePlatform,
-  ): string[] => (placement === 'story' || platform === 'pinterest' ? slotMedia.slice(0, 1) : slotMedia);
+  ): string[] => (placement === 'story' ? slotMedia.slice(0, 1) : slotMedia);
   const ctaLinks = readPlatformCtaLinks(brief);
   const ctaLabel = typeof brief.ctaLabel === 'string' ? brief.ctaLabel : undefined;
 
@@ -590,7 +588,7 @@ export async function scheduleContentBatch(
           brief,
         }, { ctaLinks: slotCtaLinks, contentType })
       : null;
-    const variantMedia = resolvePlacementMedia(resolveSlotMedia(slot), placement, platform);
+    const variantMedia = resolvePlacementMedia(resolveSlotMedia(slot), placement);
 
     // Overlays are opt-in per post. Derive the overlay once per slot; it applies
     // to every platform variant of that slot. Write an explicit banner_enabled
@@ -647,8 +645,8 @@ export async function scheduleContentBatch(
   // will never publish.
   const attachmentRows: Record<string, unknown>[] = [];
   insertedItems.forEach((item, index) => {
-    const { slotIdx, placement, platform } = slotPlatformIndex[index];
-    const itemMedia = resolvePlacementMedia(resolveSlotMedia(slotCopies[slotIdx]), placement, platform);
+    const { slotIdx, placement } = slotPlatformIndex[index];
+    const itemMedia = resolvePlacementMedia(resolveSlotMedia(slotCopies[slotIdx]), placement);
     itemMedia.forEach((mediaId, mi) => {
       attachmentRows.push({
         content_item_id: item.id,

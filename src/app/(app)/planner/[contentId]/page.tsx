@@ -229,7 +229,7 @@ export default async function PlannerContentPage({
                 </Link>
               </Button>
               {(sendState === "failed" || sendState === "uncertain") && (
-                <RetrySendButton contentId={detail.id} unconfirmed={sendState === "uncertain"} />
+                <RetrySendButton contentId={detail.id} unconfirmed={sendState === "uncertain"} platform={detail.platform} />
               )}
               {canPublishNow && !sendState && (
                 <PublishNowButton

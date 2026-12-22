@@ -97,6 +97,15 @@ describe('a pin in the publish body', () => {
     expect(composePublishBody('pinterest', copy.pinterest!, { contentType: 'instant_post' })).toBe('Autumn menu.\n\n#Menu');
   });
 
+  it('carries no web address, even when the post has a Facebook link', () => {
+    const body = composePublishBody('pinterest', copy.pinterest!, {
+      contentType: 'instant_post',
+      ctaLinks: { facebook: 'https://example.test/book' },
+    });
+
+    expect(body).not.toContain('http');
+  });
+
   it('needs words', () => {
     expect(needsCopy('pinterest', undefined)).toBe(true);
     expect(needsCopy('pinterest', { body: ' ', hashtags: ['#Menu'] })).toBe(true);

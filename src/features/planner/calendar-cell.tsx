@@ -62,7 +62,6 @@ function getItemPlacement(item: CalendarDisplayItem): MediaPlacement {
 }
 
 function getItemPlatforms(item: CalendarDisplayItem): CreatablePlatform[] {
-  // Meta only: nothing draws a LinkedIn or Pinterest post on the planner yet.
   if (isMaterialised(item)) return isCreatablePlatform(item.platform) ? [item.platform] : [];
   if (item.platform) return isCreatablePlatform(item.platform) ? [item.platform] : [];
 

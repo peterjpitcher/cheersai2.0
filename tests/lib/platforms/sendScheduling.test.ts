@@ -140,13 +140,18 @@ describe('media rules checked before anything is written', () => {
     expect(enqueueAndDispatch).not.toHaveBeenCalled();
   });
 
-  it('gives the pin the first image of a Facebook carousel', async () => {
-    const { db, rows } = recordingDb({ media: [IMAGE, SECOND] });
+  it('refuses a Facebook carousel that is also going to Pinterest', async () => {
+    const { db, writes } = recordingDb({ media: [IMAGE, SECOND] });
 
-    await scheduleContentBatch(db, 'acc-1', batch(['facebook', 'pinterest'], { mediaIds: ['image-1', 'image-2'] }));
+    const result = await scheduleContentBatch(
+      db,
+      'acc-1',
+      batch(['facebook', 'pinterest'], { mediaIds: ['image-1', 'image-2'] }),
+    );
 
-    expect(rows('content_variants').map((row) => row.media_ids)).toEqual([['image-1', 'image-2'], ['image-1']]);
-    expect(enqueueAndDispatch.mock.calls.map(([job]) => (job as { platform: string }).platform)).toEqual(['facebook']);
+    expect(result.error).toContain('A pin carries one image');
+    expect(writes).toEqual([]);
+    expect(enqueueAndDispatch).not.toHaveBeenCalled();
   });
 });
 

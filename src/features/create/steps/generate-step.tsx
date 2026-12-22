@@ -465,7 +465,7 @@ export function GenerateStep({
         (id) => libraryItems?.find((item) => item.id === id)?.mediaType ?? 'image',
       );
       for (const platform of platforms.filter(isSendPlatform)) {
-        const problem = sendMediaProblem(platform, types, { alone: platforms.length === 1 });
+        const problem = sendMediaProblem(platform, types);
         if (problem) sendProblems.push(problem);
       }
       const pin = sc.copy.pinterest;

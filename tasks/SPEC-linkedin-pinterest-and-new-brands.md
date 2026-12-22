@@ -137,7 +137,7 @@ Built 22 December 2026, not yet tried against live Pinterest. Decisions:
 Built 22 December 2026, not yet tried against live Pinterest. Pins made with Trial access are visible only to the account owner until Standard access is approved. Decisions:
 
 - The 2:3 size (1000 x 1500) is the whole image over a blurred, darkened copy of itself, as for stories, so designed graphics are not cut at the sides. An older upload has no such size and is sent the tallest it has: the story frame first, which is taller than 2:3 and which Pinterest may trim in the feed, then the 4:5 frame.
-- A pin takes one image, has no story and no banner. With Facebook or Instagram also selected, it takes the first image.
+- A pin needs exactly one image, also when Facebook or Instagram are selected with it, and has no story and no banner.
 - The destination link is https and required. It starts as the post's link, else the brand's website. The board starts as the connection's default.
 - The description is a separate AI call: under 500 characters (limit 800), a title under 100, at most 3 hashtags.
 - Title, link, board and alt text are stored in the variant's `preview_data` when the post is scheduled. Editing the post afterwards changes the wording and image, not these four. Signing in to a different Pinterest account leaves old board ids on pins already scheduled, which Pinterest will refuse.

@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { approveDraftContent, updatePlannerContentSchedule } from '@/app/(app)/planner/actions';
 
 /**
- * A LinkedIn or Pinterest row cannot exist yet. If one ever did, the planner
- * must leave it alone: no status change, no publish job, no thrown error.
+ * A LinkedIn or Pinterest row of a brand with the switch off: the planner must
+ * leave it alone, with no status change, no publish job and no thrown error.
  */
 
 const CONTENT_ID = '0b6f5f4e-1c2d-4a3b-9e8f-7a6b5c4d3e2f';

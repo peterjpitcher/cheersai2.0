@@ -7,7 +7,7 @@ import { lintContent } from "@/lib/ai/content-rules";
 import type { InstantPostAdvancedOptions } from "@/lib/create/schema";
 import type { CreatablePlatform, MetaPlatform } from '@/lib/platforms/registry';
 import { PINTEREST_ID_PATTERN, PIN_MESSAGES, pinFieldProblem } from "@/lib/publishing/pin";
-import { SEND_MEDIA_MESSAGES } from "@/lib/publishing/send-media";
+import { LINKEDIN_MAX_IMAGES, SEND_MEDIA_MESSAGES } from "@/lib/publishing/send-media";
 
 type Provider = MetaPlatform;
 type Placement = "feed" | "story";
@@ -230,14 +230,14 @@ async function getLinkedInReadinessIssues({
     });
   }
 
-  if (mediaIds.length > 20) {
-    issues.push({ code: "media_count", message: "LinkedIn posts can carry up to 20 images." });
+  if (mediaIds.length > LINKEDIN_MAX_IMAGES) {
+    issues.push({ code: "media_count", message: SEND_MEDIA_MESSAGES.linkedInCount });
   } else if (mediaIds.length) {
     const assets = await loadMediaAssets({ supabase, accountId, mediaIds });
     if (assets.length !== mediaIds.length) {
       issues.push({ code: "media_missing_assets", message: "One or more media assets are missing. Reattach media before scheduling." });
     } else if (assets.some((asset) => asset.media_type !== "image")) {
-      issues.push({ code: "media_type", message: "LinkedIn posts can only carry images here, not video." });
+      issues.push({ code: "media_type", message: SEND_MEDIA_MESSAGES.linkedInType });
     }
   }
   return issues;

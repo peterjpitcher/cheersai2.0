@@ -359,7 +359,7 @@ function DrawerContent({
 
       <div className="space-y-2 border-t border-border pt-4">
         {content.sendState === 'failed' || content.sendState === 'uncertain' ? (
-          <RetrySendButton contentId={contentId} unconfirmed={content.sendState === 'uncertain'} />
+          <RetrySendButton contentId={contentId} unconfirmed={content.sendState === 'uncertain'} platform={content.platform} />
         ) : null}
         {content.status === 'failed' ? (
           <button

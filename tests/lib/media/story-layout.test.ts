@@ -21,3 +21,15 @@ describe('storyLayout', () => {
     expect(Math.abs(nearly.x)).toBeLessThanOrEqual(12);
   });
 });
+
+describe('storyLayout for the 2:3 pin frame', () => {
+  const PIN = { width: 1000, height: 1500 };
+
+  it('shows the whole of a square graphic, not a crop of its middle', () => {
+    expect(storyLayout(1080, 1080, PIN)).toEqual({ mode: 'fit', x: 0, y: 250, width: 1000, height: 1000 });
+  });
+
+  it('fills the frame with an image that is already 2:3', () => {
+    expect(storyLayout(2000, 3000, PIN)).toEqual({ mode: 'fill', x: 0, y: 0, width: 1000, height: 1500 });
+  });
+});

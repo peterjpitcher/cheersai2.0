@@ -16,21 +16,16 @@ export const SEND_MEDIA_MESSAGES = {
   pinCount: 'A pin carries one image. Choose a single image, then try again.',
 } as const;
 
-/**
- * Why this media cannot go to the platform, or null. A pin takes the first
- * image; `alone` says no other platform is taking the rest, so more than one
- * would be dropped without the owner knowing.
- */
+/** Why this media cannot go to the platform, or null. A pin needs exactly one image. */
 export function sendMediaProblem(
   platform: SendPlatform,
   mediaTypes: ReadonlyArray<string | null | undefined>,
-  { alone }: { alone: boolean },
 ): string | null {
   if (platform === 'linkedin') {
     if (mediaTypes.length > LINKEDIN_MAX_IMAGES) return SEND_MEDIA_MESSAGES.linkedInCount;
     return mediaTypes.some((type) => type !== 'image') ? SEND_MEDIA_MESSAGES.linkedInType : null;
   }
   if (!mediaTypes.length) return PIN_MESSAGES.noImage;
-  if (mediaTypes[0] !== 'image') return SEND_MEDIA_MESSAGES.pinType;
-  return alone && mediaTypes.length > 1 ? SEND_MEDIA_MESSAGES.pinCount : null;
+  if (mediaTypes.length > 1) return SEND_MEDIA_MESSAGES.pinCount;
+  return mediaTypes[0] === 'image' ? null : SEND_MEDIA_MESSAGES.pinType;
 }
