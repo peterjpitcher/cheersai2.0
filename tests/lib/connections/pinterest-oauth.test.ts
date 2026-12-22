@@ -8,7 +8,7 @@ import {
 } from '@/lib/connections/pinterest-oauth';
 import { PINTEREST_SANDBOX_API_BASE_URL } from '@/lib/platform-send/pinterest/api';
 
-import { jsonResponse } from './pinterest-test-db';
+import { jsonResponse } from '../platform-send/pinterest/test-db';
 
 const CLIENT = { clientId: 'app-id', clientSecret: 'app-secret' };
 const SITE = 'https://cheers.orangejelly.co.uk/';

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { readPinterestVaultToken, savePinterestConnection } from '@/lib/connections/pinterest-persist';
 
-import { ACCOUNT, InMemoryPinterestDb, OTHER_ACCOUNT } from './pinterest-test-db';
+import { ACCOUNT, InMemoryPinterestDb, OTHER_ACCOUNT } from '../platform-send/pinterest/test-db';
 
 let db: InMemoryPinterestDb;
 

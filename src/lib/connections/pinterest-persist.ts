@@ -354,3 +354,23 @@ export async function writePinterestVaultToken(
     throw toLoggableError(error);
   }
 }
+
+/** The board chosen at connection time. Null when the brand has none; throws when the lookup fails. */
+export async function readPinterestDefaultBoardId(
+  supabase: SupabaseClient,
+  accountId: string,
+  connectionId: string,
+): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("social_connections")
+    .select("metadata")
+    .eq("id", connectionId)
+    .eq("account_id", accountId)
+    .eq("provider", PINTEREST_PROVIDER)
+    .maybeSingle<{ metadata: Record<string, unknown> | null }>();
+  if (error) {
+    throw new Error(`Pinterest default board lookup failed: ${error.message}`);
+  }
+  const boardId = data?.metadata?.defaultBoardId;
+  return typeof boardId === "string" && boardId.length > 0 ? boardId : null;
+}

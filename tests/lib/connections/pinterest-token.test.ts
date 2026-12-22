@@ -12,7 +12,7 @@ import {
   OTHER_ACCOUNT,
   OTHER_CONNECTION,
   jsonResponse,
-} from './pinterest-test-db';
+} from '../platform-send/pinterest/test-db';
 
 const CLIENT = { clientId: 'app-id', clientSecret: 'app-secret' };
 const DAY = 24 * 60 * 60 * 1000;

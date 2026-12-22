@@ -4,7 +4,7 @@ import type { PinterestAccessTokenResult } from '@/lib/connections/pinterest-tok
 import { createPinterestSender } from '@/lib/platform-send/pinterest/sender';
 import type { SendInput } from '@/lib/platform-send/senders';
 
-import { ACCOUNT, CONNECTION, jsonResponse } from '../../connections/pinterest-test-db';
+import { ACCOUNT, CONNECTION, jsonResponse } from './test-db';
 
 const IMAGE = 'https://storage.example/signed.jpg?token=signed-secret';
 const fetchMock = vi.fn();

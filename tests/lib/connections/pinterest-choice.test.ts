@@ -9,7 +9,7 @@ import {
   readPinterestBoardChoice,
 } from '@/lib/connections/pinterest-choice';
 
-import { ACCOUNT, InMemoryPinterestDb, OTHER_ACCOUNT, USER } from './pinterest-test-db';
+import { ACCOUNT, InMemoryPinterestDb, OTHER_ACCOUNT, USER } from '../platform-send/pinterest/test-db';
 
 let db: InMemoryPinterestDb;
 

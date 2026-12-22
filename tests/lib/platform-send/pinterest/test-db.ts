@@ -1,4 +1,4 @@
-import { CONNECTIONS_SCHEMA, InMemoryConnectionsDb } from '../../helpers/in-memory-connections-db';
+import { CONNECTIONS_SCHEMA, InMemoryConnectionsDb } from '../../../helpers/in-memory-connections-db';
 
 /** The connections database of the Google tests, also allowing provider `pinterest`. */
 

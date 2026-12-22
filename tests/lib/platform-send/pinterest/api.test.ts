@@ -8,7 +8,7 @@ import {
   listPinterestBoards,
 } from '@/lib/platform-send/pinterest/api';
 
-import { jsonResponse } from '../../connections/pinterest-test-db';
+import { jsonResponse } from './test-db';
 
 const fetchMock = vi.fn();
 
