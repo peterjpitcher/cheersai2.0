@@ -11,8 +11,8 @@
   consoles and a DNS provider.
 - **Deadline**: was `cheersai.uk` expiring 2026-09-07 16:31:28 UTC. **Lifted: the
   owner has renewed for a year** (§0.3 Q1, with a propagation caveat).
-- **Branches**: `OJ-The-Anchor.pub` `fix/cheersai-base-url` (commit `46e0093f`);
-  `OJ-CheersAI2.0` `chore/domain-migration-cheers-orangejelly` (commit `75a8218`).
+- **Branches**: `theAnchor/theAnchorPub` `fix/cheersai-base-url` (commit `46e0093f`);
+  `orangeJelly/cheersAI` `chore/domain-migration-cheers-orangejelly` (commit `75a8218`).
   Neither is pushed. The Anchor branch **must deploy first** (D10).
 
 ---
@@ -246,7 +246,7 @@ tokens. `social_connections` holds an `active` Facebook connection and an
 `expiring` Instagram connection (a known dead label, not a fault). Publishing
 continues through the cutover.
 
-### 2.6 Cross-repo callers (`OJ-The-Anchor.pub`)
+### 2.6 Cross-repo callers (`theAnchor/theAnchorPub`)
 
 | File | Line | Header used | Survives a redirect? | Impact if wrong |
 |---|---|---|---|---|
@@ -261,7 +261,7 @@ The repo has **no `ci:verify` script**; the test runner is **jest**. Its
 environment contract is documented in `docs/architecture/env-vars.md`,
 `overview.md` and `relationships.md`.
 
-`OJ-AnchorManagementTools` has no reference to the hostname.
+`theAnchor/anchorManagementTools` has no reference to the hostname.
 
 ### 2.7 Search and indexing
 
@@ -407,7 +407,7 @@ unauthenticated request to `/planner` is answered 307 to `/auth/login` by
 
 ## 5. Change inventory
 
-### 5.1 Code: `OJ-CheersAI2.0`
+### 5.1 Code: `orangeJelly/cheersAI`
 
 | File | Line | Change |
 |---|---|---|
@@ -427,7 +427,7 @@ Dated audit artefacts under `docs/redesign-plan/`, `docs/superpowers/`,
 `tasks/fix-function/` are **left unchanged**. Rewriting a historic audit trail is
 worse than a stale hostname inside it.
 
-### 5.2 Code: `OJ-The-Anchor.pub`
+### 5.2 Code: `theAnchor/theAnchorPub`
 
 Implements D8: one required base URL, one shared helper, no production fallback.
 
@@ -518,7 +518,7 @@ changes from here.
 
 **Phase C: repoint the direct callers. This comes before any redirect (D10).**
 
-3. Merge the `OJ-The-Anchor.pub` PR (§5.2).
+3. Merge the `theAnchor/theAnchorPub` PR (§5.2).
 4. Set `CHEERSAI_BASE_URL` on `oj-the-anchor-pub` production and redeploy.
 5. Verify V11 and V12: both integrations reach the new host **directly**, with no
    `30x` anywhere in the request chain.
@@ -533,7 +533,7 @@ changes from here.
    against the new redirect URI and fail (F-07).
 7. **V5a: confirm password login works on the new host while the current session
    is still valid.** Section 4.2. If this fails, stop; there is no tested recovery.
-8. Merge the `OJ-CheersAI2.0` PR (§5.1).
+8. Merge the `orangeJelly/cheersAI` PR (§5.1).
 9. Vercel: set `NEXT_PUBLIC_SITE_URL` and `RESEND_FROM` per §5.3.
 10. Redeploy production. Required: `NEXT_PUBLIC_SITE_URL` is build-time inlined.
 11. `supabase secrets set NEXT_PUBLIC_SITE_URL=https://cheers.orangejelly.co.uk ALERT_EMAIL=peter@orangejelly.co.uk --project-ref nbkjciurhvkfpcpatbnt`

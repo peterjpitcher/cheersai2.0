@@ -115,7 +115,7 @@ export function getHookInstruction(strategy: HookStrategy): string {
 - [ ] **Step 1.2: Verify file compiles**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx tsc --noEmit --pretty 2>&1 | head -30
 ```
 
@@ -240,7 +240,7 @@ describe("hookStrategySchema", () => {
 - [ ] **Step 2.2: Run tests**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx vitest run tests/lib/ai/hooks.test.ts
 ```
 
@@ -433,7 +433,7 @@ export function getPillarLabel(pillar: ContentPillar): string {
 - [ ] **Step 3.2: Verify file compiles**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx tsc --noEmit --pretty 2>&1 | head -30
 ```
 
@@ -570,7 +570,7 @@ describe("contentPillarSchema", () => {
 - [ ] **Step 4.2: Run tests**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx vitest run tests/lib/ai/pillars.test.ts
 ```
 
@@ -661,7 +661,7 @@ The full insertion point is right before:
 - [ ] **Step 5.4: Verify file compiles**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx tsc --noEmit --pretty 2>&1 | head -30
 ```
 
@@ -727,7 +727,7 @@ The sections array should now include (in order):
 - [ ] **Step 6.3: Verify file compiles**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx tsc --noEmit --pretty 2>&1 | head -30
 ```
 
@@ -857,7 +857,7 @@ In the `case "gbp":` block, add the new lines and venue context:
 - [ ] **Step 7.4: Verify file compiles**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx tsc --noEmit --pretty 2>&1 | head -30
 ```
 
@@ -998,7 +998,7 @@ Search for all usages of `describeEventTimingCue` in `service.ts`. The function 
 
 Find all usages with:
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 grep -n "describeEventTimingCue" src/lib/create/service.ts
 ```
 
@@ -1026,7 +1026,7 @@ temporalLabel: timingResult.label,
 - [ ] **Step 8.3: Verify file compiles**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx tsc --noEmit --pretty 2>&1 | head -30
 ```
 
@@ -1075,7 +1075,7 @@ Timing tone: This is happening very soon. Be direct and punchy. Tone: urgent, 'g
 - [ ] **Step 9.2: Verify file compiles**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx tsc --noEmit --pretty 2>&1 | head -30
 ```
 
@@ -1141,7 +1141,7 @@ async function fetchRecentCopyHistory(
 - [ ] **Step 10.2: Verify file compiles**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx tsc --noEmit --pretty 2>&1 | head -30
 ```
 
@@ -1331,7 +1331,7 @@ Update the `buildInstantPostPrompt` call inside `generateVariants`:
 - [ ] **Step 11.7: Verify file compiles**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx tsc --noEmit --pretty 2>&1 | head -30
 ```
 
@@ -1430,7 +1430,7 @@ Then pass it to `createCampaignFromPlans`:
 - [ ] **Step 12.3: Verify file compiles**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx tsc --noEmit --pretty 2>&1 | head -30
 ```
 
@@ -1498,7 +1498,7 @@ Add `hook_strategy` and `content_pillar`:
 - [ ] **Step 13.2: Verify file compiles**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx tsc --noEmit --pretty 2>&1 | head -30
 ```
 
@@ -1697,7 +1697,7 @@ describe("buildInstantPostPrompt — temporal proximity", () => {
 - [ ] **Step 14.2: Run tests**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx vitest run tests/lib/ai/prompts-engagement.test.ts
 ```
 
@@ -1818,7 +1818,7 @@ describe("describeEventTimingCue temporal brackets", () => {
 - [ ] **Step 15.2: Run tests**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx vitest run tests/lib/create/service-engagement.test.ts
 ```
 
@@ -1840,7 +1840,7 @@ git commit -m "test: add temporal proximity bracket tests for describeEventTimin
 - [ ] **Step 16.1: Run lint**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npm run lint
 ```
 
@@ -1849,7 +1849,7 @@ Expected: zero errors, zero warnings.
 - [ ] **Step 16.2: Run typecheck**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx tsc --noEmit
 ```
 
@@ -1858,7 +1858,7 @@ Expected: clean compilation.
 - [ ] **Step 16.3: Run all tests**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npm test
 ```
 
@@ -1871,7 +1871,7 @@ Expected: all tests pass, including new tests in:
 - [ ] **Step 16.4: Run build**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npm run build
 ```
 

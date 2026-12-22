@@ -69,7 +69,7 @@ All columns are nullable — non-breaking migration, no data backfill needed.
 - [ ] **Step 1.2: Apply migration locally (dry-run first)**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx supabase db push --dry-run
 ```
 Expected: migration listed, no errors.
@@ -198,7 +198,7 @@ Update the return statement (~line 175) to include `venueLocation`:
 - [ ] **Step 2.6: Verify types compile**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx tsc --noEmit
 ```
 Expected: no type errors.
@@ -359,7 +359,7 @@ describe("postingDefaultsFormSchema", () => {
 - [ ] **Step 3.4: Run tests**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx vitest run tests/settings/posting-defaults.test.ts
 ```
 Expected: all tests pass.
@@ -367,7 +367,7 @@ Expected: all tests pass.
 - [ ] **Step 3.5: Verify full pipeline**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npm run lint && npx tsc --noEmit && npx vitest run
 ```
 Expected: zero errors, zero warnings.
@@ -518,7 +518,7 @@ export const weeklyCampaignFormSchema = z
 - [ ] **Step 4.3: Verify types compile**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx tsc --noEmit
 ```
 Expected: no type errors. `WeeklyCampaignInput` and `WeeklyCampaignFormValues` automatically pick up the new fields via `z.infer`.
@@ -948,7 +948,7 @@ describe("getEngagementOptimisedHour", () => {
 - [ ] **Step 5.5: Run tests**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx vitest run tests/scheduling/spread-algorithm.test.ts tests/scheduling/engagement-time.test.ts
 ```
 Expected: all tests pass.
@@ -1062,7 +1062,7 @@ describe("platform staggering", () => {
 - [ ] **Step 6.2: Run tests**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx vitest run tests/scheduling/platform-stagger.test.ts
 ```
 Expected: all tests pass.
@@ -1317,7 +1317,7 @@ This is the only change needed — the `posting` property already exists on `Own
 - [ ] **Step 7.3: Verify types compile**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx tsc --noEmit
 ```
 Expected: no type errors.
@@ -1325,7 +1325,7 @@ Expected: no type errors.
 - [ ] **Step 7.4: Run full test suite**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx vitest run
 ```
 Expected: all tests pass.
@@ -1421,7 +1421,7 @@ export async function materialiseRecurringCampaigns(reference: Date = new Date()
 - [ ] **Step 8.3: Verify types compile and tests pass**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx tsc --noEmit && npx vitest run
 ```
 Expected: no errors.
@@ -1577,7 +1577,7 @@ Find the `handleNext` function in the `pattern` stage (~line 405). Update the va
 - [ ] **Step 9.6: Verify the form renders without errors**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npm run build
 ```
 Expected: build succeeds. No type errors, no build warnings.
@@ -1598,7 +1598,7 @@ git commit -m "feat: add spread/fixed toggle, posts-per-week dropdown, stagger t
 - [ ] **Step 10.1: Run lint**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npm run lint
 ```
 Expected: zero errors, zero warnings.

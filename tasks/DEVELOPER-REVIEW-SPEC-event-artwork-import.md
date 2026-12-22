@@ -6,7 +6,7 @@
 
 ## Review basis and limits
 
-This review checked the current CheersAI repository and the sibling `OJ-AnchorManagementTools` repository, including the event API, API-key handling, event image upload flow, management client, create wizard, media library, publishing worker, migrations, and tests. It also checked the official Next.js, Vercel, and Sharp documentation where platform behaviour matters.
+This review checked the current CheersAI repository and the sibling `theAnchor/anchorManagementTools` repository, including the event API, API-key handling, event image upload flow, management client, create wizard, media library, publishing worker, migrations, and tests. It also checked the official Next.js, Vercel, and Sharp documentation where platform behaviour matters.
 
 Production database counts and configuration stated in the specification were treated as supplied evidence. They were not re-queried during this review.
 

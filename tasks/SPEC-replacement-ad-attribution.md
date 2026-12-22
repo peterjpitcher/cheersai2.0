@@ -40,7 +40,7 @@ it, and the optimiser cannot tell whether a rewrite worked. Worse, its bookings 
 Yes. The fallback (`applyAdUtmContent` on the main short link, giving
 `https://l.the-anchor.pub/<code>?utm_content=<key>`) does not work for these campaigns:
 
-- The management app's redirect (`OJ-AnchorManagementTools`, `main` at `981541da`,
+- The management app's redirect (`theAnchor/anchorManagementTools`, `main` at `981541da`,
   `src/app/api/redirect/[code]/route.ts`, `appendTrackingParams`) forwards an incoming `utm_*`
   value only when the stored target has none: `if (param.startsWith('utm_') &&
   destination.searchParams.has(param)) continue`.

@@ -10,9 +10,9 @@ Three repositories change:
 
 | Repo | Part | What |
 |---|---|---|
-| `OJ-The-Anchor.pub` (website) | W1 to W7 | Landing page fixes, booking path, page source on bookings, privacy notice line |
-| `OJ-AnchorManagementTools` (management app) | M1 | Store the page source and ad tags on each website table booking |
-| `OJ-CheersAI2.0` (this repo) | C1 to C4 | One new "walk in" challenger ad per campaign, created by a recoverable script, and the readout and runbook updates |
+| `theAnchor/theAnchorPub` (website) | W1 to W7 | Landing page fixes, booking path, page source on bookings, privacy notice line |
+| `theAnchor/anchorManagementTools` (management app) | M1 | Store the page source and ad tags on each website table booking |
+| `orangeJelly/cheersAI` (this repo) | C1 to C4 | One new "walk in" challenger ad per campaign, created by a recoverable script, and the readout and runbook updates |
 
 The website and the management app are one paired system (workspace rule). M1 and W5 are the paired change; they are safe to deploy in either order (section 6).
 
@@ -96,7 +96,7 @@ Made after a read of Meta, Clarity and Google Analytics on 3 October (section 13
 
 ---
 
-## 4. Website changes (`OJ-The-Anchor.pub`)
+## 4. Website changes (`theAnchor/theAnchorPub`)
 
 One PR, branch `feat/lunch-dinner-ad-match`. The website runs Next 14 (`next ^14.2.13`), not CheersAI's Next 16, so do not apply Next 15 or 16 defaults to it. Test runner Jest 29 (`npm test`, which pins `TZ=Europe/London`); CI runs lint, tests and `next build`. Website rules that apply: copy follows `docs/SSOT.md`; prices are read live, never hard-coded, and shown bare except "from" prices, which keep the £ (`lib/lunch-and-dinner.ts:100-101`); no em dashes in customer text; the page stays `noindex` and out of the sitemap.
 
@@ -190,7 +190,7 @@ Paired with M1.
 
 ---
 
-## 5. Management app change (`OJ-AnchorManagementTools`)
+## 5. Management app change (`theAnchor/anchorManagementTools`)
 
 ### M1. Store the page source on website table bookings (D4, D12)
 
@@ -229,7 +229,7 @@ No database migration in any repo. No `supabase db push` is needed or allowed fo
 
 ---
 
-## 7. CheersAI changes (`OJ-CheersAI2.0`)
+## 7. CheersAI changes (`orangeJelly/cheersAI`)
 
 ### C1. Creative enhancements opt-out and launch read-back (R03)
 

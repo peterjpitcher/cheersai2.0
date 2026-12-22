@@ -61,7 +61,7 @@ ALTER TABLE meta_campaigns
 - [ ] **Step 2: Apply the migration**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx supabase db push
 ```
 
@@ -1068,13 +1068,13 @@ export default async function CampaignDetailPage({ params }: CampaignDetailPageP
 - [ ] **Step 3: Delete `PublishButton.tsx`**
 
 ```bash
-rm /Users/peterpitcher/Cursor/OJ-CheersAI2.0/src/features/campaigns/PublishButton.tsx
+rm /Users/peterpitcher/Cursor/orangeJelly/cheersAI/src/features/campaigns/PublishButton.tsx
 ```
 
 - [ ] **Step 4: Check for any remaining `PublishButton` references**
 
 ```bash
-grep -r "PublishButton" /Users/peterpitcher/Cursor/OJ-CheersAI2.0/src --include="*.ts" --include="*.tsx"
+grep -r "PublishButton" /Users/peterpitcher/Cursor/orangeJelly/cheersAI/src --include="*.ts" --include="*.tsx"
 ```
 
 Expected: no output (all references removed).

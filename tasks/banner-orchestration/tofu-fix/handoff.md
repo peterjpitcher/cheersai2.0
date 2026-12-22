@@ -28,7 +28,7 @@
 - Extracted `buildBannerSvg(...)` as a pure helper (no Sharp / IO) so tests can assert SVG shape directly.
 
 ## CI verify
-PASS. `npm run ci:verify` — lint + typecheck + vitest (full suite) + production build all green. Used `.env.local` copied from `/Users/peterpitcher/Cursor/OJ-CheersAI2.0/.env.local` for the build step only; removed afterwards.
+PASS. `npm run ci:verify` — lint + typecheck + vitest (full suite) + production build all green. Used `.env.local` copied from `/Users/peterpitcher/Cursor/orangeJelly/cheersAI/.env.local` for the build step only; removed afterwards.
 
 ## Local visual verification
 Rendered a story (1080×1920) with `position: 'right'`, bg `#a57626`, label `TONIGHT`, then cropped the right strip to PNG.

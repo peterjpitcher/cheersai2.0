@@ -42,7 +42,7 @@
 - **Files:** `src/lib/create/event-cadence.ts`, `src/app/(app)/create/actions.ts`
 - **Impact:** Unusable wait time; users cannot complete event campaigns; scheduled post creation workflow blocked
 - **Fix approach:** 
-  1. In OJ-AnchorManagementTools: add `Cache-Control` headers, create index `idx_events_date_status`, review connection pool size
+  1. In theAnchor/anchorManagementTools: add `Cache-Control` headers, create index `idx_events_date_status`, review connection pool size
   2. In CheersAI: reduce default `maxWeekly` from 8 to 3-4, make higher cadences opt-in via form UI
   3. Async option: move large generation (5+ slots × multiple platforms) to background job instead of blocking server action
 

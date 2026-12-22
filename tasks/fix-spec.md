@@ -56,7 +56,7 @@ The latency has two independent causes that compound:
 **Symptom:** Loading event list/details from `management.orangejelly.co.uk/api/events` takes a long time.
 **Root cause (likely):** Cold starts + database connection pool contention from 30+ cron jobs + unindexed joins.
 
-**Fix (in OJ-AnchorManagementTools):**
+**Fix (in theAnchor/anchorManagementTools):**
 1. Add response cache headers: `Cache-Control: public, s-maxage=60` on `/api/events` responses
 2. Add database index: `CREATE INDEX IF NOT EXISTS idx_events_date_status ON events(date, event_status)`
 3. Review connection pool — with crons running every minute, the pool may be exhausted when the events API is called
@@ -179,4 +179,4 @@ If > 0, the migration hasn't been applied. Run `npx supabase db push`.
 | `src/app/(app)/create/actions.ts` | Accept displayed slots from UI |
 | `src/lib/create/service.ts` | Add timing instrumentation |
 | `eslint.config.mjs` | Exclude .claude/ and .next/ |
-| _(OJ-AnchorManagementTools)_ `/api/events/route.ts` | Add caching, index |
+| _(theAnchor/anchorManagementTools)_ `/api/events/route.ts` | Add caching, index |

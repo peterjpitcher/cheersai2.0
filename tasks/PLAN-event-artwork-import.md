@@ -7,7 +7,7 @@ Each PR is independently deployable and changes no behaviour until PR2 lands.
 
 ## PR1: AMS, scoped artwork endpoint
 
-Repo: `OJ-AnchorManagementTools`. Branch `feat/event-artwork-api`.
+Repo: `theAnchor/anchorManagementTools`. Branch `feat/event-artwork-api`.
 Complexity: 3 (M). No behaviour change for any existing caller.
 
 | # | File | Change |
@@ -28,7 +28,7 @@ Verify: `npm run lint && npx tsc --noEmit && npm test && npm run build`, then
 
 ## PR2: CheersAI, ingest and wizard
 
-Repo: `OJ-CheersAI2.0`. Branch `feat/event-artwork-import`.
+Repo: `orangeJelly/cheersAI`. Branch `feat/event-artwork-import`.
 Complexity: 5 (XL) by file count, but a single concern. Built in the order below so each
 checkpoint is verifiable on its own.
 

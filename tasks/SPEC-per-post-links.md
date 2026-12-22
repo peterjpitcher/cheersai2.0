@@ -16,7 +16,7 @@ Owner approval: 23 October 2026, relayed by the chief of staff session. Peter an
   - its event-link lookup and refresh (`generateSingleLink`, `generateLinks`).
 
 ## Decisions
-- **Management app (its own PR, `/Users/peterpitcher/Cursor/OJ-AnchorManagementTools`):**
+- **Management app (its own PR, `/Users/peterpitcher/Cursor/theAnchor/anchorManagementTools`):**
   - `POST /api/marketing/social-post-links`, with the same API-key permissions as the ads endpoint. It takes the event (its id, or the code of one of its short links) and up to 50 posts. For each post it makes or reuses a variant of the event's own Facebook link, labelled `facebook_post`, that differs only by the post's `utm_content`.
   - Every lookup of an event's own link skips variants, which also closes the gap for ad variants.
   - A variant can never take over the event's own link or any other link (review finding on management PR #244). The management app reuses any link with the same destination, so it now:

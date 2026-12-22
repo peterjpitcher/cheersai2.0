@@ -56,7 +56,7 @@ Not inspected: Google Cloud console, approval correspondence, actual OAuth crede
 
 ### GBP-01, P1: Persist event identity and enforce one post across attempts
 
-**Type/domain:** Required correction; data integrity and asynchronous publishing. **Evidence:** Confirmed omission, supported by inspected code. D5 and Create flow require one post per event; [event import](/Users/peterpitcher/Cursor/OJ-CheersAI2.0/src/features/create/forms/event-fields.tsx:80) and [mapper](/Users/peterpitcher/Cursor/OJ-CheersAI2.0/src/lib/management-app/mappers.ts:103) do not retain the management event ID. [Queue deduplication](/Users/peterpitcher/Cursor/OJ-CheersAI2.0/src/lib/publishing/queue.ts:46) uses content ID, platform and scheduled time.
+**Type/domain:** Required correction; data integrity and asynchronous publishing. **Evidence:** Confirmed omission, supported by inspected code. D5 and Create flow require one post per event; [event import](/Users/peterpitcher/Cursor/orangeJelly/cheersAI/src/features/create/forms/event-fields.tsx:80) and [mapper](/Users/peterpitcher/Cursor/orangeJelly/cheersAI/src/lib/management-app/mappers.ts:103) do not retain the management event ID. [Queue deduplication](/Users/peterpitcher/Cursor/orangeJelly/cheersAI/src/lib/publishing/queue.ts:46) uses content ID, platform and scheduled time.
 
 Two imports of the same event, rescheduling, simultaneous submissions or a response lost after Google's successful create can produce two posts. A wizard limit of one slot does not enforce D5. The [create method](https://developers.google.com/my-business/reference/rest/v4/accounts.locations.localPosts/create) documents no caller-supplied idempotency key.
 
@@ -66,7 +66,7 @@ Two imports of the same event, rescheduling, simultaneous submissions or a respo
 
 ### GBP-02, P1: GBP-only failure must not roll back Meta
 
-**Type/domain:** Required correction; shared scheduling and UX. **Evidence:** Specification says missing end data blocks GBP only. [Batch creation](/Users/peterpitcher/Cursor/OJ-CheersAI2.0/src/app/actions/content.ts:1070) enqueues platforms in sequence and rolls back the whole batch after any enqueue error.
+**Type/domain:** Required correction; shared scheduling and UX. **Evidence:** Specification says missing end data blocks GBP only. [Batch creation](/Users/peterpitcher/Cursor/orangeJelly/cheersAI/src/app/actions/content.ts:1070) enqueues platforms in sequence and rolls back the whole batch after any enqueue error.
 
 **Smallest adequate action:** Define a per-platform result before enqueueing. Preserve valid Meta work and a visible, correctable GBP item or explicit omitted-GBP result. Correcting GBP must not create another Meta campaign. Account for an immediate job already dispatched before a later failure; deleting database rows cannot retract an external post.
 
@@ -74,7 +74,7 @@ Two imports of the same event, rescheduling, simultaneous submissions or a respo
 
 ### GBP-03, P1: Refreshable expiry conflicts with existing readiness and health
 
-**Type/domain:** Required correction; authentication and reliability. **Evidence:** Publishing promises refresh at expiry, but [preflight](/Users/peterpitcher/Cursor/OJ-CheersAI2.0/src/lib/publishing/preflight.ts:67) rejects expired access tokens and tells users to reconnect. Connection health also classifies access-token expiry as failure.
+**Type/domain:** Required correction; authentication and reliability. **Evidence:** Publishing promises refresh at expiry, but [preflight](/Users/peterpitcher/Cursor/orangeJelly/cheersAI/src/lib/publishing/preflight.ts:67) rejects expired access tokens and tells users to reconnect. Connection health also classifies access-token expiry as failure.
 
 **Smallest adequate action:** Give GBP a refresh-aware readiness/health contract. A usable refresh credential permits scheduling; refresh before sending. Distinguish revoked/missing refresh credentials from temporary token-endpoint failure. Preserve an existing refresh token when Google omits a replacement, prevent concurrent refresh writes from overwriting newer credentials, and make notifications reflect actionable connection failure.
 
@@ -82,17 +82,17 @@ Two imports of the same event, rescheduling, simultaneous submissions or a respo
 
 ### GBP-04, P1: Moderation needs its own persisted state and recovery contract
 
-**Type/domain:** Required correction; state, observability and operations. **Evidence:** Publishing says a job stays `published` on HTTP 200 and later becomes failed. Live jobs instead use `succeeded`; the [edge worker](/Users/peterpitcher/Cursor/OJ-CheersAI2.0/supabase/functions/publish-queue/worker.ts:880) marks content `posted`. The alternative [Next state machine](/Users/peterpitcher/Cursor/OJ-CheersAI2.0/src/lib/publishing/state-machine.ts:22) treats `published` as terminal. Google distinguishes acceptance from visibility: `PROCESSING` is not public, `LIVE` is public, and `REJECTED` is a moderation outcome. See [LocalPost](https://developers.google.com/my-business/reference/rest/v4/accounts.locations.localPosts).
+**Type/domain:** Required correction; state, observability and operations. **Evidence:** Publishing says a job stays `published` on HTTP 200 and later becomes failed. Live jobs instead use `succeeded`; the [edge worker](/Users/peterpitcher/Cursor/orangeJelly/cheersAI/supabase/functions/publish-queue/worker.ts:880) marks content `posted`. The alternative [Next state machine](/Users/peterpitcher/Cursor/orangeJelly/cheersAI/src/lib/publishing/state-machine.ts:22) treats `published` as terminal. Google distinguishes acceptance from visibility: `PROCESSING` is not public, `LIVE` is public, and `REJECTED` is a moderation outcome. See [LocalPost](https://developers.google.com/my-business/reference/rest/v4/accounts.locations.localPosts).
 
 **Smallest adequate action:** Define stored resource name, provider state, last/next check and pending-age handling separately from transport success. Name the scheduled check and its cadence. Continue checking delayed PROCESSING, retry failed reads, and surface prolonged uncertainty. Do not offer generic create retry for a moderation rejection. Define corrections to an existing post versus a deliberately authorised replacement.
 
-The hourly failure notifier cannot meet a 10 to 30 minute check promise. A bounded due-check batch in the minute scheduler is a possible implementation, provided Google failure cannot delay Meta dispatch. Existing [failure email selection](/Users/peterpitcher/Cursor/OJ-CheersAI2.0/src/app/api/cron/notify-failures/route.ts:16) has a two-hour window: cron outages need catch-up or explicit unresolved-alert handling.
+The hourly failure notifier cannot meet a 10 to 30 minute check promise. A bounded due-check batch in the minute scheduler is a possible implementation, provided Google failure cannot delay Meta dispatch. Existing [failure email selection](/Users/peterpitcher/Cursor/orangeJelly/cheersAI/src/app/api/cron/notify-failures/route.ts:16) has a two-hour window: cron outages need catch-up or explicit unresolved-alert handling.
 
 **Owner/gate:** Publishing/operations developer before PR3 state design; PR5 is mandatory before enabling posting. **Acceptance:** PROCESSING to LIVE, immediate/delayed REJECTED, long PROCESSING, poll outage and repeated checks give accurate planner state and one actionable alert per incident. Raw HTTP 200 never alone means visible on Google. Priority is high because silent non-public posts defeat the business outcome.
 
 ### GBP-05, P1: Specify the complete event payload path and enabled worker contract
 
-**Type/domain:** Required correction; integration and compatibility. **Evidence:** The edge route is supported by live schema, but the shared [queue guard](/Users/peterpitcher/Cursor/OJ-CheersAI2.0/src/lib/publishing/queue.ts:13) still rejects GBP. The edge request currently passes campaign name, prompt context and preview data, not a defined event schedule object. The Next payload builder also lacks campaign event mapping. Adding `readCtaLinks.gbp` alone is insufficient: [mapper](/Users/peterpitcher/Cursor/OJ-CheersAI2.0/src/lib/management-app/mappers.ts:123) rebuilds Facebook/Instagram links and the wizard schema excludes GBP. Booking classification is lost in the form.
+**Type/domain:** Required correction; integration and compatibility. **Evidence:** The edge route is supported by live schema, but the shared [queue guard](/Users/peterpitcher/Cursor/orangeJelly/cheersAI/src/lib/publishing/queue.ts:13) still rejects GBP. The edge request currently passes campaign name, prompt context and preview data, not a defined event schedule object. The Next payload builder also lacks campaign event mapping. Adding `readCtaLinks.gbp` alone is insufficient: [mapper](/Users/peterpitcher/Cursor/orangeJelly/cheersAI/src/lib/management-app/mappers.ts:123) rebuilds Facebook/Instagram links and the wizard schema excludes GBP. Booking classification is lost in the form.
 
 **Smallest adequate action:** Specify the full contract from source ID, booking flag, GBP URL, title and resolved start/end through form/schema, campaign/content persistence, queue and actual provider request. Cover STANDARD CTA source and default too. Choose the supported runtime explicitly: support both enabled routes, or detect and prevent a later schema switch from silently moving GBP to an unsupported path. Sharing an interface does not by itself share validation across Node and Deno.
 
@@ -100,7 +100,7 @@ The hourly failure notifier cannot meet a 10 to 30 minute check promise. A bound
 
 ### GBP-06, P1: End-time precedence does not resolve an end date or manual-event recovery
 
-**Type/domain:** Required correction plus decision D-A; dates and UX. **Evidence:** The paired [event API](/Users/peterpitcher/Cursor/OJ-AnchorManagementTools/src/app/api/events/[id]/route.ts:218) does expose `end_time` and `duration_minutes`. End time is time-only, and the management service normalises `24:00` to `00:00`. The manual wizard has an end date but no duration/end-time input. The specified error directs manual users to an event that may not exist in the management app.
+**Type/domain:** Required correction plus decision D-A; dates and UX. **Evidence:** The paired [event API](/Users/peterpitcher/Cursor/theAnchor/anchorManagementTools/src/app/api/events/[id]/route.ts:218) does expose `end_time` and `duration_minutes`. End time is time-only, and the management service normalises `24:00` to `00:00`. The manual wizard has an end date but no duration/end-time input. The specified error directs manual users to an event that may not exist in the management app.
 
 **Smallest adequate action:** Define precedence between explicit end date/time, duration and existing brief dates. Explicitly handle overnight rollover, equal start/end, non-positive/invalid duration and missing start. Reject unresolved multi-day intent rather than guessing. State whether duration means elapsed minutes. Detect ambiguous/nonexistent London local times or provide a documented resolution policy. Limit initial support to London locations unless another location-timezone contract is provided.
 
@@ -126,7 +126,7 @@ The proposed 31 October event test checks scheduling across a clock change, not 
 
 ### GBP-09, P1: Rebuilt OAuth must preserve brand authority through location selection
 
-**Type/domain:** Required acceptance correction; security and connection lifecycle. **Evidence:** Current [OAuth completion](</Users/peterpitcher/Cursor/OJ-CheersAI2.0/src/app/(app)/connections/actions.ts:98>) preserves the initiating brand and checks membership again. The spec proposes historical code reuse plus a new picker, without defining the pending connection boundary. A canonical-name regex validates shape, not authority. These are implementation risks, not a verified new vulnerability.
+**Type/domain:** Required acceptance correction; security and connection lifecycle. **Evidence:** Current [OAuth completion](</Users/peterpitcher/Cursor/orangeJelly/cheersAI/src/app/(app)/connections/actions.ts:98>) preserves the initiating brand and checks membership again. The spec proposes historical code reuse plus a new picker, without defining the pending connection boundary. A canonical-name regex validates shape, not authority. These are implementation risks, not a verified new vulnerability.
 
 **Smallest adequate action:** Use the current security flow as the base. Bind picker candidates to the initiating brand and authorised Google session, validate the selected candidate server-side, recheck access, and activate only after location and vault writes succeed. Handle abandoned/expired selection and concurrent reconnects without overwriting a newer choice. Jobs must not silently retarget when a location is replaced.
 
