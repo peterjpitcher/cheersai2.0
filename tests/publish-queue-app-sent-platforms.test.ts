@@ -51,8 +51,7 @@ function buildClient(rows: Record<string, string>[]): { calls: Call[]; client: u
 }
 
 async function ensureJobs(client: unknown): Promise<void> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const worker = new PublishQueueWorker(createDefaultConfig(), client as any);
+    const worker = new PublishQueueWorker(createDefaultConfig(), client as never);
     await PublishQueueWorker.prototype["ensureJobsForScheduledContent"].call(worker, WINDOW, NOW);
 }
 
