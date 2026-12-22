@@ -156,7 +156,7 @@ describe('resolveActiveBrand edge cases', () => {
   });
 
   it('keeps name order on a tie and ignores unreadable dates', () => {
-    const base = { timezone: 'Europe/London', features: { paidAds: false, tournaments: false, managementImport: false, googlePosts: false }, role: 'owner' as const };
+    const base = { timezone: 'Europe/London', features: { paidAds: false, tournaments: false, managementImport: false, googlePosts: false, linkedin: false, pinterest: false }, role: 'owner' as const };
     const brands = [
       { ...base, accountId: 'a', name: 'Alpha', joinedAt: '2026-07-14T14:13:00Z' },
       { ...base, accountId: 'b', name: 'Bravo', joinedAt: '2026-07-14T14:13:00Z' },

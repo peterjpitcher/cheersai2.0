@@ -30,3 +30,20 @@ describe('loadBrands roles', () => {
     expect(brands.every((b) => b.role === 'owner')).toBe(true);
   });
 });
+
+describe('loadBrands platform switches', () => {
+  it('reads the LinkedIn and Pinterest columns, and treats a missing value as off', async () => {
+    const rows = [{ ...accounts[0], linkedin_enabled: true }, { ...accounts[1], pinterest_enabled: true }];
+    const client = {
+      from: vi.fn((table: string) => {
+        const c: Record<string, unknown> = {};
+        for (const m of ['select', 'eq', 'in', 'is', 'order']) c[m] = vi.fn(() => c);
+        c.then = (resolve: (v: unknown) => unknown) =>
+          resolve({ data: table === 'account_members' ? [] : rows, error: null });
+        return c;
+      }),
+    };
+    const brands = await loadBrands(client as never, 'admin-1', true);
+    expect(brands.map((b) => [b.features.linkedin, b.features.pinterest])).toEqual([[true, false], [false, true]]);
+  });
+});

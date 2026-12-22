@@ -11,6 +11,8 @@ export const FEATURE_LABELS: Record<BrandFeature, string> = {
   tournaments: 'Tournaments',
   managementImport: 'Management app import',
   googlePosts: 'Google posting',
+  linkedin: 'LinkedIn',
+  pinterest: 'Pinterest',
 };
 
 export function hasFeature(holder: { features: BrandFeatures }, feature: BrandFeature): boolean {

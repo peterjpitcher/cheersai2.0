@@ -387,7 +387,7 @@ function BrandFeaturesCard({ brands }: { brands: AdminBrand[] }) {
     <div className={CARD} style={CARD_STYLE}>
       <h2 className='mb-1 text-sm font-semibold' style={{ color: 'var(--c-ink)' }}>Brand features</h2>
       <p className='mb-3 text-xs' style={{ color: 'var(--c-ink-3)' }}>
-        Paid ads, tournaments, the management app import and Google posting are off for new brands. Switch them on per brand. Google posting is for your own profiles only and does nothing until the Google connection is built.
+        Paid ads, tournaments, the management app import, Google posting, LinkedIn and Pinterest are off for new brands. Switch them on per brand. Google posting is for your own profiles only. LinkedIn and Pinterest do nothing until they are built.
       </p>
       <div className='overflow-x-auto'>
         <table className='w-full text-left'>
