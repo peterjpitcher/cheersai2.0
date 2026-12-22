@@ -37,6 +37,11 @@ const created = () => jsonResponse({ id: '987' }, 201);
 const linked = { pinLink: 'https://planandorganise.co.uk/x' };
 
 describe('sending a pin', () => {
+  it.each([[[]], [[IMAGE, IMAGE]]])('fails before any call unless there is exactly one image (%#)', async (mediaUrls) => {
+    await expect(sender.send(input({ mediaUrls }))).resolves.toMatchObject({ status: 'failed' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('creates the pin from the variant options', async () => {
     fetchMock.mockResolvedValueOnce(created());
 

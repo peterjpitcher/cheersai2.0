@@ -33,7 +33,14 @@ export const PINTEREST_REFRESH_MARGIN_MS = 5 * 60 * 1000;
 export const PINTEREST_RENEW_WITHIN_MS = 14 * 24 * 60 * 60 * 1000;
 
 export type PinterestAccessTokenResult =
-  | { ok: true; accessToken: string; expiresAt: string; refreshed: boolean }
+  | {
+      ok: true;
+      accessToken: string;
+      expiresAt: string;
+      refreshed: boolean;
+      /** Set when a new token could not be saved: it is good for this call only. */
+      persisted?: false;
+    }
   | {
       ok: false;
       /**
@@ -125,6 +132,9 @@ export async function getPinterestAccessToken(
     minted = await refreshPinterestAccessToken(refreshToken, client);
   } catch (error) {
     if (error instanceof PinterestTokenError && error.kind === 'invalid_grant') {
+      // Another refresh may have used the token first and stored a newer one.
+      const newer = await storedByAnotherRefresh(supabase, accountId, connection, context, now);
+      if (newer) return newer;
       return markReconnectNeeded(supabase, accountId, connection, context, 'Pinterest refused the refresh token');
     }
     logger.warn('Pinterest token refresh failed, will be retried', {
@@ -154,7 +164,7 @@ export async function getPinterestAccessToken(
 
   if (claimError) {
     logger.error('could not claim the Pinterest connection to store a refreshed token', toLoggableError(claimError), context);
-    return result;
+    return { ...result, persisted: false };
   }
   const claim = Array.isArray(claimed) && claimed.length === 1 ? (claimed[0] as { updated_at: string }) : null;
   // Someone else refreshed, reconnected or disconnected meanwhile: theirs stays.
@@ -168,7 +178,17 @@ export async function getPinterestAccessToken(
     await writePinterestVaultToken(supabase, connection.id, 'access', minted.accessToken);
   } catch (error) {
     logger.error('refreshed Pinterest token could not be stored', toLoggableError(error), context);
-    return result;
+    // The stored access token is no longer to be trusted: the next call refreshes.
+    const { error: staleError } = await supabase
+      .from('social_connections')
+      .update({ token_expires_at: new Date().toISOString() })
+      .eq('id', connection.id)
+      .eq('account_id', accountId)
+      .eq('updated_at', claim.updated_at);
+    if (staleError) {
+      logger.error('could not mark the stored Pinterest token as out of date', toLoggableError(staleError), context);
+    }
+    return { ...result, persisted: false };
   }
 
   // 5. Record the new expiries. The metadata is merged: an update replaces the whole column.
@@ -190,6 +210,48 @@ export async function getPinterestAccessToken(
   }
 
   return result;
+}
+
+/**
+ * After a refused refresh: what to answer if the row changed since it was read.
+ * A moved expiry means a newer token is stored, so that is used; any other
+ * change means try again. Null when the row is as it was read.
+ */
+async function storedByAnotherRefresh(
+  supabase: SupabaseClient,
+  accountId: string,
+  read: ConnectionRow,
+  context: Record<string, unknown>,
+  now: Date,
+): Promise<PinterestAccessTokenResult | null> {
+  const { data: current, error } = await supabase
+    .from('social_connections')
+    .select('id, status, token_expires_at, updated_at, metadata')
+    .eq('id', read.id)
+    .eq('account_id', accountId)
+    .maybeSingle<ConnectionRow>();
+  if (error || !current) {
+    if (error) logger.error('could not re-read the Pinterest connection', toLoggableError(error), context);
+    return { ok: false, reason: 'try_again' };
+  }
+  const expiryMoved = current.token_expires_at !== read.token_expires_at;
+  if (!expiryMoved && current.updated_at === read.updated_at) return null;
+
+  if (
+    expiryMoved &&
+    (current.status === 'active' || current.status === 'expiring') &&
+    time(current.token_expires_at) - now.getTime() > PINTEREST_REFRESH_MARGIN_MS
+  ) {
+    try {
+      const stored = await readPinterestVaultToken(supabase, current.id, 'access');
+      if (stored) {
+        return { ok: true, accessToken: stored, expiresAt: current.token_expires_at as string, refreshed: false };
+      }
+    } catch (readError) {
+      logger.error('stored Pinterest access token could not be read', toLoggableError(readError), context);
+    }
+  }
+  return { ok: false, reason: 'try_again' };
 }
 
 /**
@@ -268,7 +330,8 @@ export async function refreshPinterestTokensDue(
         forceRefresh: true,
         now,
       });
-      if (outcome.ok) summary.refreshed += 1;
+      if (outcome.ok && outcome.persisted === false) summary.failed += 1;
+      else if (outcome.ok) summary.refreshed += 1;
       else if (outcome.reason === 'reconnect_needed') summary.reconnectNeeded += 1;
       else summary.failed += 1;
     } catch (error) {

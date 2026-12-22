@@ -117,6 +117,33 @@ describe('getPinterestAccessToken', () => {
     expect(row().status).toBe('active');
   });
 
+  it('uses the newer token another refresh stored when its own is refused', async () => {
+    await seed();
+    fetchMock.mockImplementationOnce(async () => {
+      await writePinterestVaultToken(db.client(), CONNECTION, 'access', 'winner-access');
+      await db.client().from('social_connections').update({ token_expires_at: inDays(30) }).eq('id', CONNECTION);
+      return jsonResponse({ code: 1 }, 400);
+    });
+    await expect(get({ forceRefresh: true })).resolves.toMatchObject({ ok: true, accessToken: 'winner-access', refreshed: false });
+    expect(row().status).toBe('active');
+  });
+
+  it('says when a new token could not be saved, and refreshes again next time', async () => {
+    await seed({ accessDays: 20 });
+    db.fail('token_vault', 'upsert');
+    fetchMock.mockResolvedValueOnce(minted());
+    await expect(get({ forceRefresh: true })).resolves.toMatchObject({ ok: true, accessToken: 'new-access', persisted: false });
+    expect(Date.parse(row().token_expires_at as string)).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('says when the row could not be claimed to save a new token', async () => {
+    await seed();
+    db.fail('social_connections', 'update');
+    fetchMock.mockResolvedValueOnce(minted());
+    await expect(get({ forceRefresh: true })).resolves.toMatchObject({ ok: true, persisted: false });
+    await expect(stored('refresh')).resolves.toBe('old-refresh');
+  });
+
   it.each([401, 500])('leaves the connection alone on HTTP %i', async (status) => {
     await seed();
     fetchMock.mockResolvedValueOnce(jsonResponse({ code: 2 }, status));

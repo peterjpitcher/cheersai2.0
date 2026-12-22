@@ -13,6 +13,7 @@ import { ReconnectNeededError } from '@/lib/platform-send/errors';
 import { PinterestApiError, createPinterestPin, type PinterestPinInput } from '@/lib/platform-send/pinterest/api';
 import type { PlatformSender, SendInput, SendResult } from '@/lib/platform-send/senders';
 import { PINTEREST_ID_PATTERN, PINTEREST_LIMITS, PIN_MESSAGES, isHttpsLink, pinLength } from '@/lib/publishing/pin';
+import { SEND_MEDIA_MESSAGES } from '@/lib/publishing/send-media';
 
 export interface PinterestSenderOptions {
   /** The board chosen when the brand connected, for a pin that names none. */
@@ -52,8 +53,9 @@ async function buildPin(
     return { result: failed('board_missing', PIN_MESSAGES.boardMissing) };
   }
 
-  const imageUrl = input.mediaUrls[0];
+  const [imageUrl] = input.mediaUrls;
   if (!imageUrl) return { result: failed('image_missing', PIN_MESSAGES.noImage) };
+  if (input.mediaUrls.length !== 1) return { result: failed('image_count', SEND_MEDIA_MESSAGES.pinCount) };
 
   const overLimit =
     tooLong('title', title, PINTEREST_LIMITS.title) ??

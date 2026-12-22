@@ -155,6 +155,21 @@ describe('media rules checked before anything is written', () => {
   });
 });
 
+describe('a pin whose post link is not https', () => {
+  it('uses the website, as the wizard shows', async () => {
+    const { db, rows } = recordingDb({ media: [IMAGE] });
+    const input = batch(['pinterest'], { mediaIds: ['image-1'] });
+    Object.assign(input.brief, { ctaLinks: { facebook: 'http://old.example.test' } });
+
+    const result = await scheduleContentBatch(db, 'acc-1', input);
+
+    expect(result.success).toBe(true);
+    expect(rows('content_variants')[0]).toMatchObject({
+      preview_data: expect.objectContaining({ pinLink: 'https://example.test' }),
+    });
+  });
+});
+
 describe('a pin', () => {
   const schedule = async (world: World, pin?: Partial<NonNullable<PlatformCopy['pinterest']>>) => {
     const db = recordingDb({ media: [IMAGE], ...world });

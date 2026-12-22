@@ -13,6 +13,7 @@ import {
   PINTEREST_ID_PATTERN,
   PINTEREST_LIMITS,
   PIN_MESSAGES,
+  isHttpsLink,
   pinFieldProblem,
   pinLength,
   resolvePinLink,
@@ -51,7 +52,8 @@ export async function preparePins(
   }
 
   let websiteUrl: string | null = null;
-  if (drafts.some((pin) => pin.link === undefined) && !postLink) {
+  // A post link that is not https is no use for a pin, so the website is still wanted.
+  if (drafts.some((pin) => pin.link === undefined) && !isHttpsLink(postLink?.trim() ?? '')) {
     const { data, error } = await supabase
       .from('link_in_bio_profiles')
       .select('website_url')
