@@ -40,7 +40,7 @@ The safest simplified launch is to correct those blockers, describe the campaign
 - **Acceptance evidence:** A fresh browser that rejects marketing creates no advertising-attribution cookie or local-storage entry; accepting enables it; withdrawing removes it; a booking without consent sends no Meta identifiers or advertising attribution.
 - **Open questions:** Held for the owner handoff, in line with the project's rule that questions do not live in files.
 
-Evidence: `/Users/peterpitcher/Cursor/OJ-The-Anchor.pub/lib/booking-attribution.ts`, lines 3 to 6, 78 to 107 and 261 to 272. External basis: [ICO storage and access guidance](https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guidance-on-the-use-of-storage-and-access-technologies/what-are-the-exceptions/).
+Evidence: `/Users/peterpitcher/Cursor/theAnchor/theAnchorPub/lib/booking-attribution.ts`, lines 3 to 6, 78 to 107 and 261 to 272. External basis: [ICO storage and access guidance](https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guidance-on-the-use-of-storage-and-access-technologies/what-are-the-exceptions/).
 
 ### F02. The stated learning claim is stronger than the design supports
 

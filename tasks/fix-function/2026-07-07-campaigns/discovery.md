@@ -9,7 +9,7 @@ optimise for bookings. Also: paid ad copy should be optimised for booking conver
 ## Architecture (as built — verified)
 The chain is fully coded on both sides:
 
-1. **Website (OJ-The-Anchor.pub)** captures `fbclid`/`utm_*`/`gclid` on landing
+1. **Website (theAnchor/theAnchorPub)** captures `fbclid`/`utm_*`/`gclid` on landing
    (`lib/booking-attribution.ts`, 90-day localStorage+cookie), fires Meta Pixel
    `Purchase` with `eventID = booking reference` (`lib/meta-pixel.ts:93`), and on every
    confirmed booking POSTs the full attribution payload server-side to CheersAI

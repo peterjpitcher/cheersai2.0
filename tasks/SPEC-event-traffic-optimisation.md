@@ -1,6 +1,6 @@
 # Event campaigns: back to traffic optimisation
 
-Actioned 9 August 2026, from `OJ-The-Anchor.pub/tasks/meta-ads-change-brief-2026-08-08.md`.
+Actioned 9 August 2026, from `theAnchor/theAnchorPub/tasks/meta-ads-change-brief-2026-08-08.md`.
 
 ## Why
 

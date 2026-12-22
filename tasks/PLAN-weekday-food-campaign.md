@@ -163,7 +163,7 @@ visits tagged `utm_medium=paid_social` (brief, section 8).
 Parked until after launch: the site's own attribution storage is also written before consent.
 Check the privacy policy first, because gating it loses booking attribution.
 
-## C. Website (OJ-The-Anchor.pub)
+## C. Website (theAnchor/theAnchorPub)
 
 Plans are against origin/main `ae37b618`. **Deploy from a clean checkout of main:** the local
 folder is 3 commits behind and holds another session's uncommitted edits, and `vercel deploy`

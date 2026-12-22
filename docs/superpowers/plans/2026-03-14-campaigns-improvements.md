@@ -54,7 +54,7 @@ ALTER TABLE ad_sets ADD COLUMN ads_stop_time TIME;
 - [ ] **Step 1.2: Apply migration locally**
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI
 npx supabase db push --dry-run
 ```
 Expected: migration listed, no errors.

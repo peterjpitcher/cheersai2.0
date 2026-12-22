@@ -1126,7 +1126,7 @@ content-rules."
 - [ ] Install p-limit:
 
 ```bash
-cd /Users/peterpitcher/Cursor/OJ-CheersAI2.0 && npm install p-limit
+cd /Users/peterpitcher/Cursor/orangeJelly/cheersAI && npm install p-limit
 ```
 
 ### Step 7.2 — Parallelise `generateVariants` with `Promise.all`
@@ -1481,7 +1481,7 @@ A 3-platform, 4-week campaign drops from ~36s to ~9s."
 - [ ] Create directory and file `src/lib/utils/date.ts`:
 
 ```bash
-mkdir -p /Users/peterpitcher/Cursor/OJ-CheersAI2.0/src/lib/utils
+mkdir -p /Users/peterpitcher/Cursor/orangeJelly/cheersAI/src/lib/utils
 ```
 
 - [ ] Create `src/lib/utils/date.ts`:

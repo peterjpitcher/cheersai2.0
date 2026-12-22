@@ -569,7 +569,7 @@ If you pick A, no further work — leave the env-gate code from Task 2 in place.
 - [ ] **Step 4: Final ci:verify**
 
 ```bash
-cp /Users/peterpitcher/Cursor/OJ-CheersAI2.0/.env.local .
+cp /Users/peterpitcher/Cursor/orangeJelly/cheersAI/.env.local .
 npm run ci:verify
 rm .env.local
 ```

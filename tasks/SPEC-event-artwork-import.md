@@ -2,7 +2,7 @@
 
 Status: **v2, decisions closed, ready to implement.**
 Supersedes v1. Revised after `tasks/DEVELOPER-REVIEW-SPEC-event-artwork-import.md` (2026-08-25).
-Repos: `OJ-AnchorManagementTools` (AMS) and `OJ-CheersAI2.0` (CheersAI).
+Repos: `theAnchor/anchorManagementTools` (AMS) and `orangeJelly/cheersAI` (CheersAI).
 Delivery: two PRs, AMS first. See `tasks/PLAN-event-artwork-import.md`.
 
 ---

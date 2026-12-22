@@ -1,7 +1,7 @@
 # Food Booking Campaign Type - Agent Handoff
 
 **Date:** 2026-06-09  
-**Repo:** OJ-CheersAI2.0  
+**Repo:** orangeJelly/cheersAI  
 **Purpose:** Continue the food/table-booking campaign discussion and implementation without needing the original conversation.
 
 ## 1. Plain-English Recommendation
@@ -136,7 +136,7 @@ Attribution logic:
 
 Anchor site repo check:
 
-- Checked `/Users/peterpitcher/Cursor/OJ-The-Anchor.pub`.
+- Checked `/Users/peterpitcher/Cursor/theAnchor/theAnchorPub`.
 - Confirmed table bookings are forwarded to CheersAI from `app/api/table-bookings/route.ts`.
 - Confirmed payload includes `bookingType: 'table'`, `foodIntent`, `utmContent`, UTM fields, click IDs, and no direct customer PII.
 - Confirmed tests cover this behavior in `app/api/table-bookings/__tests__/route.test.ts`.

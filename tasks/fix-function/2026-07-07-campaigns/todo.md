@@ -16,7 +16,7 @@
 - [x] FF-023: word-boundary trim (trimToLimit) replacing mid-word slices
 - [x] tests: generate.conversion.test.ts (prompt contract + trimToLimit)
 
-## Cluster 3 — website (OJ-The-Anchor.pub)
+## Cluster 3 — website (theAnchor/theAnchorPub)
 - [x] FF-004 (site side): lib/booking-conversion-signals.ts (SHA-256 email/phone, client IP),
       wired consent-gated into table-bookings, event-bookings, both PayPal capture routes
 - [x] FF-005: VERIFIED — attribution survives PayPal (client-side capture with attribution in body);
