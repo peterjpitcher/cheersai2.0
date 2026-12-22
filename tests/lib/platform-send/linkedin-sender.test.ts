@@ -140,9 +140,9 @@ describe('the LinkedIn sender', () => {
     [400, {}, 'failed', 'refused'],
     [422, { message: 'Content is a duplicate of urn:li:share:1' }, 'failed', 'duplicate'],
     [426, {}, 'failed', 'api_version'],
-    [409, {}, 'retry', undefined],
+    [409, {}, 'uncertain', undefined],
     [429, {}, 'retry', undefined],
-    [503, {}, 'retry', undefined],
+    [503, {}, 'uncertain', undefined],
     [500, {}, 'uncertain', undefined],
     [502, {}, 'uncertain', undefined],
     [200, {}, 'uncertain', undefined],
@@ -196,6 +196,7 @@ describe('the LinkedIn sender', () => {
   it('creates nothing when an image step fails', async () => {
     const cases = [
       [linkedIn({ initialiseStatus: 500 }), 'retry'],
+      [linkedIn({ initialiseStatus: 503 }), 'retry'],
       [linkedIn({ initialiseStatus: 403 }), 'failed'],
       [linkedIn({ imageType: 'image/webp' }), 'failed'],
       [linkedIn({ uploadUrl: 'https://evil.example/upload' }), 'retry'],
@@ -216,6 +217,22 @@ describe('the LinkedIn sender', () => {
     expect((await sender.send(input({ body: 'a'.repeat(3001) }))).status).toBe('failed');
     expect((await sender.send(input({ platformAccountId: null }))).status).toBe('reconnect');
     expect(server.calls).toHaveLength(0);
+  });
+
+  it('refuses a post with no words, even with an image, without calling LinkedIn', async () => {
+    const server = linkedIn();
+
+    const result = await createLinkedInSender(server.fetchImpl).send(input({ body: ' \n ', mediaUrls: ['https://media.example/1'] }));
+
+    expect(result).toMatchObject({ status: 'failed', code: 'no_content' });
+    expect(server.calls).toHaveLength(0);
+  });
+
+  it('leaves a timed out create call unconfirmed', async () => {
+    const server = linkedIn({ posts: [new DOMException('The operation timed out.', 'TimeoutError') as Error] });
+
+    expect((await createLinkedInSender(server.fetchImpl).send(input())).status).toBe('uncertain');
+    expect(server.created()).toHaveLength(1);
   });
 
   it('never sends an unconfirmed post a second time', async () => {

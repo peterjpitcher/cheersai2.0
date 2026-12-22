@@ -82,6 +82,20 @@ export function composePublishBody(
 }
 
 /**
+ * Whether a selected platform still has to be written for this post. LinkedIn
+ * must have words to go out, so an emptied caption counts. Facebook and
+ * Instagram count only when never written (a LinkedIn-only generation leaves
+ * them blank); what the owner has edited is theirs.
+ */
+export function needsCopy(platform: CreatablePlatform, copy: PlatformCopyEntry | null | undefined): boolean {
+  if (!copy) return true;
+  if (platform !== 'linkedin') return copy.publishBodyOverride === undefined && !copy.body?.trim();
+  return typeof copy.publishBodyOverride === 'string'
+    ? !copy.publishBodyOverride.trim()
+    : !sanitizePublishBody(platform, copy.body ?? '').trim();
+}
+
+/**
  * Build the preview_data JSONB payload for a content variant.
  * Stores the full structured copy for audit/edit fidelity, plus
  * optional slot context for the publishing pipeline.

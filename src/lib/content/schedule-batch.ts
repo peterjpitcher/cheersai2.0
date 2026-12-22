@@ -10,7 +10,7 @@ import { toLoggableError } from '@/lib/logging/to-error';
 import { beforePromotionWindow, promotionWindowMessage } from '@/lib/management-app/promotion-window';
 import { buildCampaignMetadata, mapCampaignType } from '@/lib/publishing/build-campaign-metadata';
 import { withPostLink } from '@/lib/content/post-links';
-import { buildPreviewData, composePublishBody } from '@/lib/publishing/compose-body';
+import { buildPreviewData, composePublishBody, needsCopy } from '@/lib/publishing/compose-body';
 import { readPlatformCtaLinks } from '@/lib/publishing/copy-rules';
 import { enqueueAndDispatch } from '@/lib/publishing/queue';
 import type { ContentType, Platform, PlatformCopy } from '@/types/content';
@@ -261,6 +261,14 @@ export async function scheduleContentBatch(
   const eligiblePlatforms = await schedulablePlatforms(supabase, accountId, platforms);
   if (!eligiblePlatforms.length) {
     return { error: 'Select Facebook or Instagram when scheduling stories.' };
+  }
+  // LinkedIn never goes out without words. Checked before any write.
+  if (
+    eligiblePlatforms.includes('linkedin') &&
+    placements.includes('feed') &&
+    slotCopies.some((slot) => needsCopy('linkedin', slot.copy.linkedin))
+  ) {
+    return { error: 'A LinkedIn post has no words. Write or generate the LinkedIn copy, then try again.' };
   }
 
   // Trust boundary: media ids arrive from the client and are written straight

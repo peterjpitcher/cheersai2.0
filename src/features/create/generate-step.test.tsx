@@ -1055,3 +1055,50 @@ describe("<GenerateStep />", () => {
     expect(latest.find((copy) => copy.slotKey === "week")?.mediaIds).toEqual([]);
   });
 });
+
+describe("<GenerateStep /> with a platform that has no copy", () => {
+  it.each([
+    ["ticked after the copy was written", undefined, true],
+    ["whose caption was emptied", { body: "Written", publishBodyOverride: "" }, true],
+    ["that has its copy", { body: "Written" }, false],
+  ])("handles LinkedIn %s", (_label, linkedin, blocked) => {
+    render(
+      <ToastProvider>
+        <GenerateStep
+          contentId="draft-1"
+          contentBrief={{ contentType: "instant_post", platforms: ["facebook", "linkedin"] } as unknown as ContentBrief}
+          selectedSlots={[{ key: "slot-1", date: "2099-06-01", time: "17:00", source: "manual" }]}
+          generatedSlotCopies={[
+            {
+              slotKey: "slot-1",
+              scheduledAt: "2099-06-01T16:00:00.000Z",
+              status: "ready",
+              approved: true,
+              copy: {
+                facebook: { body: "FB body" },
+                instagram: { body: "" },
+                ...(linkedin ? { linkedin } : {}),
+              },
+            },
+          ]}
+          onSlotCopiesChange={vi.fn()}
+          selectedMediaIds={[]}
+          publishMode="schedule"
+          isContextStale={false}
+          onGeneratedWithContext={vi.fn()}
+          onSaveDraft={vi.fn()}
+          onScheduleAll={vi.fn()}
+          onQueueAll={vi.fn()}
+          isSubmitting={false}
+          accountId="acc-1"
+          libraryItems={[]}
+          bannerDefaults={null}
+        />
+      </ToastProvider>,
+    );
+
+    const button = screen.getByRole("button", { name: /Schedule approved/ });
+    expect((button as HTMLButtonElement).disabled).toBe(blocked);
+    expect(Boolean(screen.queryByText(/No LinkedIn copy yet/))).toBe(blocked);
+  });
+});

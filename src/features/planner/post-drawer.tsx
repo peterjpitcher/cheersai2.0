@@ -174,7 +174,11 @@ function DrawerContent({
   const handleDelete = useCallback(() => {
     startTransition(async () => {
       try {
-        await deletePlannerContent({ contentId });
+        const result = await deletePlannerContent({ contentId });
+        if ('error' in result) {
+          toast.error('Could not delete post', { description: result.error });
+          return;
+        }
         queryClient.removeQueries({ queryKey: ['content-detail', contentId] });
         onDeleted();
         router.refresh();

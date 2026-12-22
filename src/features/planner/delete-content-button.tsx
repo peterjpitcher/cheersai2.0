@@ -17,7 +17,11 @@ export function DeleteContentButton({ contentId, className }: DeleteContentButto
   const handleDelete = () => {
     startTransition(async () => {
       try {
-        await deletePlannerContent({ contentId });
+        const result = await deletePlannerContent({ contentId });
+        if ("error" in result) {
+          toast.error("Could not delete post", { description: result.error });
+          return;
+        }
         const handleUndo = () =>
           startTransition(async () => {
             try {

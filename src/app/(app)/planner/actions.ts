@@ -562,6 +562,16 @@ export async function deletePlannerContent(payload: unknown) {
     };
   }
 
+  // LinkedIn has no publish job: its send job says whether it is out, or may be.
+  if (isSendPlatform(content.platform)) {
+    const { job, refusal } = await readSendJobForSchedule(accountId, contentId, supabase);
+    // A post being sent cannot be taken back by any button. A sent or unconfirmed
+    // one cannot be "cancelled", but can still be moved to the trash.
+    if (refusal && (onlyIfUnpublished || job?.state === "sending")) {
+      return { error: refusal } as const;
+    }
+  }
+
   if (onlyIfUnpublished) {
     // A page opened earlier can still show the button after the worker has
     // started, so check the post and its jobs now, not what the page showed.

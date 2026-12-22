@@ -130,6 +130,22 @@ describe('scheduling LinkedIn for a switched-on brand', () => {
     expect(typeof post?.scheduled_for).toBe('string');
   });
 
+  it.each([
+    ['no LinkedIn copy', undefined],
+    ['a blank body with hashtags', { body: '  ', hashtags: ['#Web'] }],
+    ['an emptied caption', { body: 'We built a new website.', publishBodyOverride: '' }],
+  ])('writes nothing at all for %s', async (_label, copy) => {
+    const { db, writes } = recordingDb({ linkedIn: true });
+    const input = linkedInBatch(['facebook', 'linkedin']);
+    Object.assign(input.slotCopies[0].copy, { facebook: { body: 'Quiz on Monday.' }, linkedin: copy });
+
+    const result = await scheduleContentBatch(db, 'acc-1', input);
+
+    expect(result.error).toContain('LinkedIn post has no words');
+    expect(writes).toEqual([]);
+    expect(enqueueAndDispatch).not.toHaveBeenCalled();
+  });
+
   it('queues only the Facebook post from a mixed list', async () => {
     const { db } = recordingDb({ linkedIn: true });
 

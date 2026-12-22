@@ -111,7 +111,7 @@ Built 22 December 2026, not yet tried against live LinkedIn. Decisions:
 - Sender cron and LinkedIn adapter: text, one image, several images, link post. Copy rules, wizard, planner tile, badges, failure messages.
 - Filter LinkedIn and Pinterest out of the worker's scheduled-content query (it takes 50 unordered rows) before any such content can be scheduled.
 
-Built 22 December 2026, not yet tried against live LinkedIn. The worker filter in the second bullet is NOT done: the worker still drops these rows only after reading them, so it must be changed before a brand is switched on. Decisions:
+Built 22 December 2026, not yet tried against live LinkedIn. The worker's scheduled-content query filter (second bullet) is still to ship as its own change: the worker drops these rows only after reading them. No brand is switched on until it has. Decisions from the pre-merge check (22 December 2026): only a 429 on the create call is retried (409, any 5xx and timeouts are unconfirmed); a LinkedIn post with no words is refused when scheduled, at preflight and by the sender; a post being sent cannot be deleted or cancelled, and a sent or unconfirmed one cannot be cancelled; the owner is also warned 7 days before the LinkedIn refresh token runs out. Decisions:
 
 - LinkedIn copy is a separate AI call with its own prompt and reply shape, so Facebook and Instagram prompts are unchanged. Aim 1,300 characters, limit 3,000, at most 5 hashtags, links allowed. The Facebook call-to-action link is reused.
 - LinkedIn is not preselected in the wizard, has no stories and takes images only (up to 20; JPG, PNG or GIF). It is sent the upload's landscape frame for a wide photo and the 4:5 frame otherwise. No banner is drawn on it.

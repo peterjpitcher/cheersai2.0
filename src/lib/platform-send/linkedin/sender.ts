@@ -193,7 +193,9 @@ async function createResult(response: Response): Promise<SendResult> {
     return { status: 'sent', postId, postUrl: `https://www.linkedin.com/feed/update/${postId}` };
   }
   if (status === 403) return NOT_PERMITTED;
-  if (status === 409 || status === 429 || status === 503) return retry(`LinkedIn asked us to try again (${status}).`, response);
+  // 429 is the only answer that says for certain nothing was made. A 409, or a
+  // 5xx from a gateway in front of an accepted post, is left for a person to check.
+  if (status === 429) return retry(`LinkedIn asked us to try again (${status}).`, response);
   if (status === 422) {
     const message = await platformMessage(response);
     return /duplicate/i.test(message)
@@ -201,7 +203,7 @@ async function createResult(response: Response): Promise<SendResult> {
       : failed('refused', `LinkedIn refused this post (422). ${message}`.trim());
   }
   if (status === 426) return failed('api_version', 'LinkedIn no longer accepts the version of its service that this app uses.');
-  if (status >= 400 && status < 500 && status !== 408) {
+  if (status >= 400 && status < 500 && status !== 408 && status !== 409) {
     return failed('refused', `LinkedIn refused this post (${status}). ${await platformMessage(response)}`.trim());
   }
   return { status: 'uncertain', reason: `LinkedIn answered ${status}, so the post may or may not be there.` };
@@ -214,6 +216,9 @@ export function createLinkedInSender(fetchImpl: typeof fetch = (...args) => fetc
       const owner = input.platformAccountId ?? '';
       if (!LINKEDIN_ORGANISATION_URN_PATTERN.test(owner)) {
         return { status: 'reconnect', reason: 'No LinkedIn company page is recorded for this connection.' };
+      }
+      if (!input.body.trim()) {
+        return failed('no_content', 'This post has no words. Add the text, then try again.');
       }
       if (input.body.length > LINKEDIN_MAX_CHARS) {
         return failed('too_long', `LinkedIn posts can be up to ${LINKEDIN_MAX_CHARS} characters. Shorten it, then try again.`);

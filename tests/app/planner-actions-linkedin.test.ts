@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   approveDraftContent,
   createPlannerContent,
+  deletePlannerContent,
   retryPlannerSend,
   updatePlannerContentSchedule,
 } from '@/app/(app)/planner/actions';
@@ -38,6 +39,7 @@ vi.mock('@/lib/auth/server', () => ({
           order: () => builder,
           limit: () => builder,
           returns: () => builder,
+          delete: () => builder,
           update: (patch: Record<string, unknown>) => {
             state.writes.push({ table, patch });
             return builder;
@@ -131,6 +133,28 @@ describe('a LinkedIn post in the planner', () => {
 
     await expect(retryPlannerSend({ contentId: CONTENT_ID })).resolves.toEqual({ success: true });
     expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['sending', 'sent', 'uncertain'])('cannot be cancelled while the send is %s', async (sendState) => {
+    state.row.status = 'scheduled';
+    state.job = { id: 'job-1', state: sendState };
+
+    await expect(deletePlannerContent({ contentId: CONTENT_ID, onlyIfUnpublished: true })).resolves.toHaveProperty('error');
+    expect(state.writes).toEqual([]);
+  });
+
+  it('cannot be deleted by any button while it is being sent', async () => {
+    state.row.status = 'scheduled';
+    state.job = { id: 'job-1', state: 'sending' };
+
+    await expect(deletePlannerContent({ contentId: CONTENT_ID })).resolves.toHaveProperty('error');
+    expect(state.writes).toEqual([]);
+  });
+
+  it.each(['sent', 'uncertain'])('can still be moved to the trash once %s', async (sendState) => {
+    state.job = { id: 'job-1', state: sendState };
+
+    await expect(deletePlannerContent({ contentId: CONTENT_ID })).resolves.toMatchObject({ ok: true });
   });
 
   it('is refused for a brand with the switch off', async () => {
