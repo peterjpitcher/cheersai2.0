@@ -13,6 +13,7 @@ import { formatEventDateLong, formatFriendlyTimeFromZoned } from "@/lib/utils/da
 
 import type { ContentType, PlatformCtaLinks } from "@/types/content";
 import type { ContentBrief } from "@/features/create/schemas/content-schemas";
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
 function mergedBannedPhrases(brandPhrases: string[]): string[] {
   const system = BANNED_PHRASES;
@@ -25,7 +26,7 @@ function mergedBannedPhrases(brandPhrases: string[]): string[] {
 interface PromptContext {
   brand: BrandProfile;
   input: InstantPostInput;
-  platform: "facebook" | "instagram";
+  platform: MetaPlatform;
   scheduledFor?: Date | null;
   context?: Record<string, unknown>;
   venueName?: string;
@@ -117,7 +118,7 @@ function buildBusinessIdentityLines(businessType: string, brand: BrandProfile, b
 }
 
 function buildPlatformGuidance(
-  platform: "facebook" | "instagram",
+  platform: MetaPlatform,
   brand: BrandProfile,
   input: InstantPostInput,
   general: boolean,
@@ -163,7 +164,7 @@ function buildPlatformGuidance(
 }
 
 function describeAdjustments(
-  platform: "facebook" | "instagram",
+  platform: MetaPlatform,
   input: InstantPostInput,
   context?: Record<string, unknown>,
   general = false,

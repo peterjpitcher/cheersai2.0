@@ -25,6 +25,9 @@ import { findContentCoveringFixture } from "@/lib/tournament/content-freshness";
 import type { ContentStatus } from "@/types/content";
 
 import { coveredFixtureIds } from "../../../../supabase/functions/_shared/tournament-roundup";
+import { META_PLATFORMS } from '@/lib/platforms/registry';
+import type { Platform } from '@/lib/platforms/registry';
+import { isUnbuiltPlatform } from '@/lib/platforms/registry';
 
 const logger = createLogger("planner");
 
@@ -89,7 +92,7 @@ const updateScheduleSchema = z.object({
 });
 
 const createSchema = z.object({
-  platform: z.enum(["facebook", "instagram"]),
+  platform: z.enum(META_PLATFORMS),
   placement: z.enum(["feed", "story"]),
 });
 
@@ -273,7 +276,7 @@ export async function approveDraftContent(payload: unknown) {
       scheduled_for: string | null;
       account_id: string;
       placement: "feed" | "story" | null;
-      platform: "facebook" | "instagram";
+      platform: Platform;
     }>();
 
   if (error) {
@@ -284,7 +287,8 @@ export async function approveDraftContent(payload: unknown) {
     throw new Error("Content item not found");
   }
 
-  if (content.status !== "draft") {
+  // A LinkedIn or Pinterest row cannot be published yet: leave it as it is.
+  if (content.status !== "draft" || isUnbuiltPlatform(content.platform)) {
     revalidatePath("/planner");
     return { status: content.status, scheduledFor: content.scheduled_for ?? null } as const;
   }
@@ -883,7 +887,7 @@ export async function restorePlannerContent(payload: unknown) {
     throw updateError;
   }
 
-  if (content.status === "scheduled" || content.status === "publishing") {
+  if ((content.status === "scheduled" || content.status === "publishing") && !isUnbuiltPlatform(content.platform)) {
     const { data: existingJob } = await supabase
       .from("publish_jobs")
       .select("id")
@@ -1202,7 +1206,7 @@ export async function updatePlannerContentSchedule(payload: unknown) {
     .select("id, status, placement, platform, campaign_id, account_id, prompt_context")
     .eq("id", contentId)
     .eq("account_id", accountId)
-    .maybeSingle<{ id: string; status: string; placement: "feed" | "story"; platform: "facebook" | "instagram"; campaign_id: string | null; account_id: string; prompt_context: Record<string, unknown> | null }>();
+    .maybeSingle<{ id: string; status: string; placement: "feed" | "story"; platform: Platform; campaign_id: string | null; account_id: string; prompt_context: Record<string, unknown> | null }>();
 
   if (contentError) {
     throw contentError;
@@ -1214,6 +1218,10 @@ export async function updatePlannerContentSchedule(payload: unknown) {
 
   if (["publishing", "posted"].includes(content.status)) {
     throw new Error("This post has already been processed and can no longer be rescheduled.");
+  }
+
+  if (isUnbuiltPlatform(content.platform)) {
+    return { error: "This platform cannot be scheduled yet." } as const;
   }
 
   const { data: accountRow, error: accountError } = await supabase

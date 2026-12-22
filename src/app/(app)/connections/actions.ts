@@ -34,6 +34,7 @@ import { createLogger } from "@/lib/logging";
 import { toLoggableError } from "@/lib/logging/to-error";
 import { createServiceSupabaseClient } from "@/lib/supabase/service";
 import { isSchemaMissingError } from "@/lib/supabase/errors";
+import { META_PLATFORMS } from '@/lib/platforms/registry';
 
 const logger = createLogger("connections");
 
@@ -41,7 +42,7 @@ const logger = createLogger("connections");
 // Schemas
 // ---------------------------------------------------------------------------
 
-const providerSchema = z.enum(["facebook", "instagram"]);
+const providerSchema = z.enum(META_PLATFORMS);
 type Provider = z.infer<typeof providerSchema>;
 
 /**

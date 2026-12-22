@@ -26,6 +26,7 @@ import { composePublishBody } from '@/lib/publishing/compose-body';
 import { readPlatformCtaLinks } from '@/lib/publishing/copy-rules';
 import { evaluateTemporalDrift } from '@/lib/publishing/temporal-drift';
 import type { PlatformCopy } from '@/types/content';
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
 /**
  * Filling the posting calendar (tasks/SPEC-social-calendar-fill.md).
@@ -76,7 +77,7 @@ const SLOT_STEP_MINUTES = 30;
 const OCCUPYING_STATUSES = new Set(['scheduled', 'queued', 'publishing', 'posted', 'published']);
 const CANCELLED_EVENT = /cancel|postpon/i;
 
-export type FeedPlatform = 'facebook' | 'instagram';
+export type FeedPlatform = MetaPlatform;
 export const FEED_PLATFORMS: FeedPlatform[] = ['facebook', 'instagram'];
 
 // ---------------------------------------------------------------------------

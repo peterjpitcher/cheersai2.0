@@ -30,6 +30,8 @@ import { z } from "zod";
 import { canPostToFacebook, canPostToInstagram, type ManagedPage } from "@/lib/connections/page-selection";
 import { createLogger } from "@/lib/logging";
 import { decrypt, encrypt } from "@/lib/token-vault";
+import { META_PLATFORMS } from '@/lib/platforms/registry';
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
 const logger = createLogger("connections");
 
@@ -39,7 +41,7 @@ export const PAGE_CHOICE_TTL_MS = 10 * 60 * 1000;
 /** base64url of 32 random bytes. Anything else is refused before a query runs. */
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
-const providerSchema = z.enum(["facebook", "instagram"]);
+const providerSchema = z.enum(META_PLATFORMS);
 
 const optionSchema = z.object({
   id: z.string().min(1),
@@ -89,7 +91,7 @@ export type ReadPageChoiceResult =
   | {
       ok: false;
       reason: PageChoiceFailure;
-      provider: "facebook" | "instagram" | null;
+      provider: MetaPlatform | null;
       /** Whether the flow was Change Page (for Start again); null when that is not known. */
       changePage: boolean | null;
     };
@@ -156,7 +158,7 @@ export async function readPageChoice(
 ): Promise<ReadPageChoiceResult> {
   const refuse = (
     reason: PageChoiceFailure,
-    provider: "facebook" | "instagram" | null = null,
+    provider: MetaPlatform | null = null,
     changePage: boolean | null = null,
   ): ReadPageChoiceResult => ({ ok: false, reason, provider, changePage });
 

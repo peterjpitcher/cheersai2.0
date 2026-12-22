@@ -6,6 +6,7 @@ import { insertNotification } from "@/lib/notifications/insert";
 import { isEmailEnabledForCategory } from "@/lib/notifications/routing";
 import { tryCreateServiceSupabaseClient } from "@/lib/supabase/service";
 import { verifyCronAuth } from "@/lib/security/cron-auth";
+import { PLATFORM_LABELS } from '@/lib/platforms/registry';
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +41,8 @@ function providerLabel(provider: string): string {
   const labels: Record<string, string> = {
     facebook: "Facebook Page",
     instagram: "Instagram Business",
+    linkedin: PLATFORM_LABELS.linkedin,
+    pinterest: PLATFORM_LABELS.pinterest,
   };
   return labels[provider] ?? provider.charAt(0).toUpperCase() + provider.slice(1);
 }

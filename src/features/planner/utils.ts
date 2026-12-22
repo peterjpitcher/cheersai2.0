@@ -1,15 +1,10 @@
+import { PLATFORM_LABELS, type Platform } from '@/lib/platforms/registry';
+
 export function formatPlatformLabel(
-  platform: "facebook" | "instagram" | null | undefined,
+  platform: Platform | null | undefined,
 ): string {
-  switch (platform) {
-    case "facebook":
-      return "Facebook";
-    case "instagram":
-      return "Instagram";
-    default:
-      // Multi-platform drafts / legacy rows can have a null platform column.
-      return "No platform";
-  }
+  // Multi-platform drafts / legacy rows can have a null platform column.
+  return platform ? PLATFORM_LABELS[platform] ?? "No platform" : "No platform";
 }
 
 export function formatStatusLabel(status: "draft" | "scheduled" | "queued" | "publishing" | "posted" | "failed") {

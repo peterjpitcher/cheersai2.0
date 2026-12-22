@@ -13,6 +13,7 @@ import {
 } from '@/app/actions/tournament';
 import { TournamentImageUploads } from './TournamentImageUploads';
 import { TournamentScheduleDefault, parsePostLeadHours } from './TournamentScheduleDefault';
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
 interface TournamentSettingsModalProps {
   tournament: Tournament;
@@ -109,7 +110,7 @@ export function TournamentSettingsModal({
     }
   }
 
-  function togglePlatform(platform: 'instagram' | 'facebook') {
+  function togglePlatform(platform: MetaPlatform) {
     setPlatforms((prev) =>
       prev.includes(platform)
         ? prev.filter((p) => p !== platform)

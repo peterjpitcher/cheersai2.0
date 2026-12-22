@@ -1,7 +1,9 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import type { ContentStatus, Platform } from '@/types/content';
+import type { ContentStatus, MetaPlatform } from '@/types/content';
+import { useAuth } from '@/components/providers/auth-provider';
+import { PLATFORM_LABELS, creatablePlatformsForBrand } from '@/lib/platforms/registry';
 import { ToggleChip } from '@/components/ui/toggle-chip';
 
 /** Status filter options shown in the filter bar */
@@ -12,17 +14,14 @@ const STATUS_OPTIONS: Array<{ value: ContentStatus; label: string }> = [
   { value: 'failed', label: 'Failed' },
 ];
 
-/** Platform filter options with display labels */
-const PLATFORM_OPTIONS: Array<{ value: Platform; label: string; tone: 'fb' | 'ig' }> = [
-  { value: 'facebook', label: 'Facebook', tone: 'fb' },
-  { value: 'instagram', label: 'Instagram', tone: 'ig' },
-];
+/** Chip colour per platform the filter can offer. */
+const PLATFORM_TONES: Record<MetaPlatform, 'fb' | 'ig'> = { facebook: 'fb', instagram: 'ig' };
 
 interface StatusFiltersProps {
   onStatusChange?: (statuses: ContentStatus[]) => void;
-  onPlatformChange?: (platforms: Platform[]) => void;
+  onPlatformChange?: (platforms: MetaPlatform[]) => void;
   initialStatuses?: ContentStatus[];
-  initialPlatforms?: Platform[];
+  initialPlatforms?: MetaPlatform[];
 }
 
 /**
@@ -36,10 +35,11 @@ export function StatusFilters({
   initialStatuses = [],
   initialPlatforms = [],
 }: StatusFiltersProps): React.JSX.Element {
+  const platformOptions = creatablePlatformsForBrand(useAuth()?.features);
   const [activeStatuses, setActiveStatuses] = useState<Set<ContentStatus>>(
     new Set(initialStatuses),
   );
-  const [activePlatforms, setActivePlatforms] = useState<Set<Platform>>(
+  const [activePlatforms, setActivePlatforms] = useState<Set<MetaPlatform>>(
     new Set(initialPlatforms),
   );
 
@@ -58,7 +58,7 @@ export function StatusFilters({
   );
 
   const togglePlatform = useCallback(
-    (platform: Platform) => {
+    (platform: MetaPlatform) => {
       const next = new Set(activePlatforms);
       if (next.has(platform)) {
         next.delete(platform);
@@ -100,14 +100,14 @@ export function StatusFilters({
         <span className="eyebrow">
           Platform:
         </span>
-        {PLATFORM_OPTIONS.map(({ value, label, tone }) => (
+        {platformOptions.map((value) => (
           <ToggleChip
             key={value}
             active={activePlatforms.has(value)}
             onClick={() => togglePlatform(value)}
-            tone={tone}
+            tone={PLATFORM_TONES[value]}
           >
-            {label}
+            {PLATFORM_LABELS[value]}
           </ToggleChip>
         ))}
       </div>

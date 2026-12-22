@@ -2,8 +2,9 @@
 
 import { Facebook, Globe, Instagram, Store } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
-export type PlatformKey = 'fb' | 'ig' | 'facebook' | 'instagram' | 'google';
+export type PlatformKey = 'fb' | 'ig' | MetaPlatform | 'google';
 
 /** Normalise production keys to design tokens; null for unknown/missing platforms. */
 function toDesignKey(key: PlatformKey | null | undefined): 'fb' | 'ig' | 'google' | null {

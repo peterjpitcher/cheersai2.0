@@ -5,8 +5,9 @@
  */
 
 import type { PageChoiceFailure } from "@/lib/connections/page-choice";
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
-type Provider = "facebook" | "instagram";
+type Provider = MetaPlatform;
 
 export interface PageChoiceOptionView {
   id: string;

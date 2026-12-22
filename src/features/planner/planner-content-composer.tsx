@@ -35,6 +35,7 @@ import type { ResolvedConfig } from "@/lib/banner/config";
 import { useNowMinute } from "@/lib/hooks/use-now-minute";
 import { extractCampaignTiming } from "@/lib/scheduling/campaign-timing";
 import { getProximityLabel } from "@/lib/scheduling/proximity-label";
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
 const EDITABLE_STATUSES = new Set<PlannerContentDetail["status"]>([
   "draft",
@@ -44,7 +45,7 @@ const EDITABLE_STATUSES = new Set<PlannerContentDetail["status"]>([
 ]);
 
 const PLATFORM_THEME: Record<
-  "facebook" | "instagram",
+  MetaPlatform,
   {
     shell: string;
     badge: string;

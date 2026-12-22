@@ -5,8 +5,9 @@ import { evaluateConnectionMetadata } from "@/lib/connections/metadata";
 import { hasTokenValue } from "@/lib/connections/readiness";
 import { lintContent } from "@/lib/ai/content-rules";
 import type { InstantPostAdvancedOptions } from "@/lib/create/schema";
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
-type Provider = "facebook" | "instagram";
+type Provider = MetaPlatform;
 type Placement = "feed" | "story";
 
 interface PublishReadinessIssue {

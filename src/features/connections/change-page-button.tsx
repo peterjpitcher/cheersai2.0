@@ -4,9 +4,10 @@ import { useTransition } from "react";
 
 import { initiateOAuthConnect } from "@/app/(app)/connections/actions";
 import { useToast } from "@/components/providers/toast-provider";
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
 interface ChangePageButtonProps {
-  provider: "facebook" | "instagram";
+  provider: MetaPlatform;
   /** True for Change Page (always show the chooser); false restarts a normal connect. */
   changePage?: boolean;
   label?: string;

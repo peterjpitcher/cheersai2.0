@@ -15,7 +15,9 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { PlatformBadge } from '@/components/ui/platform-badge';
 // Content types used by the brief step (via FieldValues generic form)
-import type { ContentType, Platform } from '@/types/content';
+import type { ContentType, MetaPlatform } from '@/types/content';
+import { useAuth } from '@/components/providers/auth-provider';
+import { PLATFORM_LABELS, creatablePlatformsForBrand } from '@/lib/platforms/registry';
 
 import { InstantPostFields } from '@/features/create/forms/instant-post-fields';
 import { StoryFields } from '@/features/create/forms/story-fields';
@@ -47,11 +49,6 @@ const TONE_OPTIONS: { value: string; label: string }[] = [
   { value: 'playful', label: 'Playful' },
   { value: 'sophisticated', label: 'Sophisticated' },
   { value: 'community_focused', label: 'Community Focused' },
-];
-
-const ALL_PLATFORMS: { value: Platform; label: string }[] = [
-  { value: 'facebook', label: 'Facebook' },
-  { value: 'instagram', label: 'Instagram' },
 ];
 
 const DEFAULT_CAMPAIGN_PLACEMENTS: Array<'feed' | 'story'> = ['feed'];
@@ -99,7 +96,7 @@ export function BriefStep({
   const hasCampaignPlacements = contentType === 'event' || contentType === 'promotion';
   const placementKey = selectedPlacements.join('|');
 
-  const availablePlatforms = ALL_PLATFORMS;
+  const availablePlatforms = creatablePlatformsForBrand(useAuth()?.features);
 
   useEffect(() => {
     if (!isEventCampaign) return;
@@ -114,8 +111,8 @@ export function BriefStep({
     setValue('placements', ['feed', 'story'], { shouldValidate: true });
   }, [isEventCampaign, placementKey, setValue]);
 
-  function handlePlatformToggle(platform: Platform): void {
-    const current = selectedPlatforms as Platform[];
+  function handlePlatformToggle(platform: MetaPlatform): void {
+    const current = selectedPlatforms as MetaPlatform[];
     const updated = current.includes(platform)
       ? current.filter((p) => p !== platform)
       : [...current, platform];
@@ -197,8 +194,8 @@ export function BriefStep({
           Platforms <span className="text-destructive">*</span>
         </legend>
         <div className="flex flex-wrap gap-2">
-          {availablePlatforms.map(({ value, label }) => {
-            const isChecked = (selectedPlatforms as Platform[]).includes(value);
+          {availablePlatforms.map((value) => {
+            const isChecked = (selectedPlatforms as MetaPlatform[]).includes(value);
             return (
               <label
                 key={value}
@@ -215,7 +212,7 @@ export function BriefStep({
                   onChange={() => handlePlatformToggle(value)}
                 />
                 <PlatformBadge platform={value} />
-                <span className="text-foreground">{label}</span>
+                <span className="text-foreground">{PLATFORM_LABELS[value]}</span>
               </label>
             );
           })}

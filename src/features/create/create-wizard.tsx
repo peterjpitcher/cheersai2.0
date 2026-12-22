@@ -23,7 +23,7 @@ import type {
   ContentType,
   DraftState,
   GenerationBatchContext,
-  Platform,
+  MetaPlatform,
   ScheduleSlot,
   SlotGeneratedCopy,
 } from '@/types/content';
@@ -39,6 +39,7 @@ import type { ArtworkUiState, ArtworkUiStatus } from '@/features/create/artwork-
 import { GenerateStep } from '@/features/create/steps/generate-step';
 import { MediaStep } from '@/features/create/steps/media-step';
 import { ScheduleStep } from '@/features/create/steps/schedule-step';
+import { META_PLATFORMS } from '@/lib/platforms/registry';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -116,7 +117,7 @@ export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizar
       contentType: 'instant_post',
       title: '',
       prompt: '',
-      platforms: ['facebook', 'instagram'],
+      platforms: [...META_PLATFORMS],
       tone: 'friendly_warm',
       lengthPreference: 'standard',
       includeHashtags: true,
@@ -365,8 +366,8 @@ export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizar
         title: currentValues.title,
         prompt: currentValues.prompt,
         platforms: type === 'story'
-          ? (['facebook', 'instagram'] as const)
-          : (currentValues.platforms ?? ['facebook', 'instagram']),
+          ? [...META_PLATFORMS]
+          : (currentValues.platforms ?? [...META_PLATFORMS]),
         tone: currentValues.tone,
         toneChosen: currentValues.toneChosen,
         lengthPreference: currentValues.lengthPreference,
@@ -691,7 +692,7 @@ export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizar
                     brief: form.getValues() as unknown as Record<string, unknown>,
                     selectedMediaIds,
                     slotCopies: readySlotCopies,
-                    platforms: (form.getValues('platforms') as Platform[]),
+                    platforms: (form.getValues('platforms') as MetaPlatform[]),
                     mode: 'schedule',
                   });
                   if (result.error) {
@@ -720,7 +721,7 @@ export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizar
                     brief: form.getValues() as unknown as Record<string, unknown>,
                     selectedMediaIds,
                     slotCopies: readySlotCopies,
-                    platforms: (form.getValues('platforms') as Platform[]),
+                    platforms: (form.getValues('platforms') as MetaPlatform[]),
                     mode: 'queue_now',
                   });
                   if (result.error) {

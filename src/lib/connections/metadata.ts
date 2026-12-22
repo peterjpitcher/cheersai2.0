@@ -2,7 +2,9 @@
  * Connection-side providers. Google ("gbp") is a connection only: it is not in
  * the content `Platform` type, so nothing outside Connections sees it yet.
  */
-export type ConnectionProvider = "facebook" | "instagram" | "gbp";
+
+import type { MetaPlatform } from '@/lib/platforms/registry';
+export type ConnectionProvider = MetaPlatform | "gbp";
 
 export interface ConnectionMetadataResult {
   complete: boolean;

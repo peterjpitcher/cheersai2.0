@@ -7,12 +7,13 @@ import { AlertTriangle, Plus } from 'lucide-react';
 import { MediaFrameImage, resolveMediaPlacement, type MediaPlacement } from '@/components/media/media-frame';
 import { PlatformDot } from '@/components/ui/platform-dot';
 import { Status, type DesignStatus } from '@/components/ui/status';
-import type { ContentItem, Platform } from '@/types/content';
+import type { ContentItem, MetaPlatform } from '@/types/content';
 import type { MaterialisedSlot } from '@/lib/scheduling/materialise';
 import type { Conflict } from '@/lib/scheduling/conflicts';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { getDisplayTitle } from '@/lib/content/display-helpers';
 import { isGoogleTile, type ChannelKey } from '@/lib/google-posts/tile';
+import { isMetaPlatform } from '@/lib/platforms/registry';
 
 /** Unified display item that can be either a ContentItem or a MaterialisedSlot */
 export type CalendarDisplayItem = ContentItem | MaterialisedSlot;
@@ -59,16 +60,14 @@ function getItemPlacement(item: CalendarDisplayItem): MediaPlacement {
   });
 }
 
-function getItemPlatforms(item: CalendarDisplayItem): Platform[] {
+function getItemPlatforms(item: CalendarDisplayItem): MetaPlatform[] {
   if (isMaterialised(item)) return item.platform ? [item.platform] : [];
   if (item.platform) return [item.platform];
 
   const draft = item.bodyDraft as Record<string, unknown> | null;
   const platforms = draft?.platforms;
   if (!Array.isArray(platforms)) return [];
-  return platforms.filter(
-    (p): p is Platform => p === 'facebook' || p === 'instagram',
-  );
+  return platforms.filter(isMetaPlatform);
 }
 
 /** Map ContentStatus to DesignStatus for the Status chip */

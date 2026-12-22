@@ -1,5 +1,7 @@
 /** Connection-side providers; Google ("gbp") is not a content platform (see ./metadata.ts). */
-export type ConnectionProvider = "facebook" | "instagram" | "gbp";
+
+import type { MetaPlatform } from '@/lib/platforms/registry';
+export type ConnectionProvider = MetaPlatform | "gbp";
 
 export type ConnectionStatus = "active" | "expiring" | "needs_action";
 

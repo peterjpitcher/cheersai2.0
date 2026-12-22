@@ -14,7 +14,7 @@ import {
   sanitizePublishBody,
 } from "@/lib/publishing/copy-rules";
 import type { InstantPostInput } from "@/lib/create/schema";
-import type { Platform as PublishingPlatform, PlatformCtaLinks } from "@/types/content";
+import type { MetaPlatform as PublishingPlatform, PlatformCtaLinks } from "@/types/content";
 
 import type { AiGenerationResponse } from "./schemas";
 

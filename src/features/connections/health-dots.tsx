@@ -9,6 +9,7 @@
 'use client';
 
 import type { ConnectionHealth, ConnectionHealthProvider, ConnectionHealthSummary } from '@/types/providers';
+import { META_PLATFORMS } from '@/lib/platforms/registry';
 
 const HEALTH_COLORS: Record<ConnectionHealth, string> = {
   green: 'bg-emerald-500',
@@ -17,7 +18,7 @@ const HEALTH_COLORS: Record<ConnectionHealth, string> = {
 };
 
 // Google ('gbp') only ever has a summary for a brand with the googlePosts switch.
-const PLATFORM_ORDER: ConnectionHealthProvider[] = ['facebook', 'instagram', 'gbp'];
+const PLATFORM_ORDER: ConnectionHealthProvider[] = [...META_PLATFORMS, 'gbp'];
 
 const PLATFORM_NAMES: Record<ConnectionHealthProvider, string> = {
   facebook: 'facebook',

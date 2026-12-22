@@ -1,13 +1,13 @@
 import { collapseWhitespacePreservingBreaks, stripMarkdown } from "@/lib/utils/markdown";
 import { containsDirectLink, stripDirectLinks, stripDirectLinkSentences } from "@/lib/utils/social-links";
-import type { Platform, PlatformCtaLinks } from "@/types/content";
+import type { MetaPlatform, PlatformCtaLinks } from "@/types/content";
 
 const HASHTAG_TOKEN = /#[\p{L}\p{N}_]+/gu;
 const LINK_IN_BIO_SENTENCE =
   /\b(?:see|check|use|tap|visit|head to|go to)?\s*(?:the\s+|our\s+)?link[-\s]in[-\s](?:our\s+|the\s+)?bio[^.!?\n]*(?:[.!?]|$)/gi;
 
 // Instagram has allowed at most five hashtags per post since 18 December 2025.
-const PLATFORM_HASHTAG_LIMIT: Record<Platform, number> = {
+const PLATFORM_HASHTAG_LIMIT: Record<MetaPlatform, number> = {
   facebook: 5,
   instagram: 5,
 };
@@ -31,12 +31,12 @@ export function readPlatformCtaLinks(brief: Record<string, unknown>): PlatformCt
   return links;
 }
 
-export function resolvePlatformCtaUrl(platform: Platform, links?: PlatformCtaLinks | null): string | null {
+export function resolvePlatformCtaUrl(platform: MetaPlatform, links?: PlatformCtaLinks | null): string | null {
   const candidate = links?.[platform]?.trim();
   return candidate && /^https?:\/\//i.test(candidate) ? candidate : null;
 }
 
-export function sanitizePublishBody(platform: Platform, value: string): string {
+export function sanitizePublishBody(platform: MetaPlatform, value: string): string {
   let output = stripMarkdown(value ?? "");
 
   // Body URLs are untrusted. Platform CTA URLs are added from structured
@@ -56,7 +56,7 @@ export function sanitizePublishBody(platform: Platform, value: string): string {
 
 export function normalizeHashtags(
   hashtags: string[] | null | undefined,
-  platform: Platform,
+  platform: MetaPlatform,
   max = PLATFORM_HASHTAG_LIMIT[platform],
 ): string[] | undefined {
   if (!hashtags?.length || max <= 0) return undefined;

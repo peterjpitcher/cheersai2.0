@@ -3,6 +3,8 @@
  * Used by aggregation helpers, query functions, and the analytics dashboard.
  */
 
+import type { MetaPlatform } from '@/lib/platforms/registry';
+
 /** ISO date range filter for analytics queries */
 export interface DateRange {
   start: string;
@@ -12,7 +14,7 @@ export interface DateRange {
 /** Per-post analytics snapshot with joined content metadata */
 export interface PostAnalytics {
   publishJobId: string;
-  platform: 'facebook' | 'instagram';
+  platform: MetaPlatform;
   impressions: number | null;
   reach: number | null;
   engagementCount: number | null;
@@ -28,7 +30,7 @@ export interface PostAnalytics {
 
 /** Aggregated engagement metrics per platform */
 export interface PlatformEngagement {
-  platform: 'facebook' | 'instagram';
+  platform: MetaPlatform;
   totalImpressions: number;
   totalEngagement: number;
   weightedEngagementRate: number;

@@ -36,7 +36,7 @@ import { projectTournamentFixtures } from '@/lib/tournament/screening-service';
 import { isInFlightStatus, isPublishedContentStatus, isPublishedJobStatus } from '@/lib/tournament/published-status';
 import type { TournamentFixture } from '@/types/tournament';
 import type { Tournament } from '@/types/tournament';
-import type { Platform } from '@/types/content';
+import { isMetaPlatform } from '@/lib/platforms/registry';
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -628,6 +628,8 @@ export async function publishNowFixture(
       const itemId = item.id as string;
       if (tournament.sport === 'rugby_union') { const issue = await checkTournamentContentById(supabase, accountId, itemId); if (issue) return { success: false, error: issue }; }
       const itemPlatform = (item.platform as string) ?? 'facebook';
+      // Tournaments are Meta only: anything else is left alone.
+      if (!isMetaPlatform(itemPlatform)) continue;
       const placement = (item.placement as 'feed' | 'story' | null) ?? 'feed';
       const nowIso = new Date().toISOString();
       const idempotencyKey = `${itemId}:${itemPlatform}:${nowIso}`;
@@ -720,7 +722,7 @@ export async function publishNowFixture(
         await enqueuePublishJob({
           contentItemId: itemId,
           accountId,
-          platform: itemPlatform as Platform,
+          platform: itemPlatform,
           scheduledAt: new Date(nowIso),
           placement,
           variantId: variantRow.id,
@@ -729,7 +731,7 @@ export async function publishNowFixture(
         await enqueueAndDispatch({
           contentItemId: itemId,
           accountId,
-          platform: itemPlatform as Platform,
+          platform: itemPlatform,
           scheduledAt: new Date(nowIso),
           placement,
           variantId: variantRow.id,

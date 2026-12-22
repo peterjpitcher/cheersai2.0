@@ -14,6 +14,7 @@ import type {
   ContentTypePerformance,
   BestTimeSlot,
 } from './types';
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
 // ---------------------------------------------------------------------------
 // Raw DB row types (snake_case)
@@ -21,7 +22,7 @@ import type {
 
 interface AnalyticsSnapshotRow {
   publish_job_id: string;
-  platform: 'facebook' | 'instagram';
+  platform: MetaPlatform;
   impressions: number | null;
   reach: number | null;
   engagement_count: number | null;

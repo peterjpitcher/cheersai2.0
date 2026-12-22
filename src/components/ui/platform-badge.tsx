@@ -2,15 +2,18 @@
 
 import { Facebook, Globe, Instagram } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { Platform } from '@/types/content';
+import { PLATFORM_LABELS, type Platform } from '@/lib/platforms/registry';
 
 /** Maps platform enum to CSS token prefix, Lucide icon, and display label */
 const platformConfig: Record<
   Platform,
-  { token: string; icon: typeof Facebook; label: string }
+  { token: string | null; icon: typeof Facebook }
 > = {
-  facebook: { token: 'fb', icon: Facebook, label: 'Facebook' },
-  instagram: { token: 'ig', icon: Instagram, label: 'Instagram' },
+  facebook: { token: 'fb', icon: Facebook },
+  instagram: { token: 'ig', icon: Instagram },
+  // No tokens or logos of their own yet: neutral colours and a generic icon.
+  linkedin: { token: null, icon: Globe },
+  pinterest: { token: null, icon: Globe },
 };
 
 interface PlatformBadgeProps {
@@ -33,9 +36,9 @@ export function PlatformBadge({
 }: PlatformBadgeProps): React.JSX.Element {
   const config = platform ? platformConfig[platform] : undefined;
   const Icon = config?.icon ?? Globe;
-  const label = config?.label ?? 'No platform';
-  const fg = config ? `var(--platform-${config.token})` : 'var(--c-ink-3)';
-  const bg = config ? `var(--platform-${config.token}-bg)` : 'var(--c-paper-2)';
+  const label = platform && config ? PLATFORM_LABELS[platform] : 'No platform';
+  const fg = config?.token ? `var(--platform-${config.token})` : 'var(--c-ink-3)';
+  const bg = config?.token ? `var(--platform-${config.token}-bg)` : 'var(--c-paper-2)';
 
   return (
     <span

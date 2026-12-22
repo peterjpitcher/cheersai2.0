@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Platform } from '@/types/content';
+import type { MetaPlatform as Platform } from '@/types/content';
 
 const {
   mockDispatchToQStash,

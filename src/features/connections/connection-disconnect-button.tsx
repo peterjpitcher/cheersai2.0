@@ -4,9 +4,10 @@ import { useTransition } from "react";
 
 import { disconnectProvider } from "@/app/(app)/connections/actions";
 import { useToast } from "@/components/providers/toast-provider";
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
 interface ConnectionDisconnectButtonProps {
-  provider: "facebook" | "instagram" | "gbp";
+  provider: MetaPlatform | "gbp";
 }
 
 const PLATFORM_NAMES = {

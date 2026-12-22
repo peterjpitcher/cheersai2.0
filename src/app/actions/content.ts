@@ -19,6 +19,8 @@ import { requireEntitledContext } from '@/lib/billing/entitlement-server';
 import { ownerMessage } from '@/lib/errors/owner-message';
 import { createLogger } from '@/lib/logging';
 import { toLoggableError } from '@/lib/logging/to-error';
+import { isMetaPlatform, isUnbuiltPlatform } from '@/lib/platforms/registry';
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
 const logger = createLogger('content');
 
@@ -60,14 +62,10 @@ function mapContentItem(row: Record<string, unknown>): ContentItem {
     aiGenerationParams: (row.ai_generation_params as Record<string, unknown>) ?? null,
     thumbnailUrl: null,
     placement: row.placement === 'story' ? 'story' : 'feed',
-    platform: isPlatform(row.platform) ? row.platform : null,
+    platform: isMetaPlatform(row.platform) ? row.platform : null,
     createdAt: new Date(row.created_at as string),
     updatedAt: new Date(row.updated_at as string),
   };
-}
-
-function isPlatform(value: unknown): value is Platform {
-  return value === 'facebook' || value === 'instagram';
 }
 
 // ---------------------------------------------------------------------------
@@ -398,7 +396,7 @@ export async function approveForQueue(
 interface CalendarItemDisplay {
   id: string;
   scheduledFor: string;
-  platform: 'facebook' | 'instagram';
+  platform: MetaPlatform;
   status: 'draft' | 'scheduled' | 'queued' | 'publishing' | 'posted' | 'failed';
   placement?: 'feed' | 'story';
   campaignName?: string | null;
@@ -557,6 +555,7 @@ export async function getCalendarItemsAction(
         };
       }
 
+      if (isUnbuiltPlatform(row.platform)) continue;
       const platform = row.platform as CalendarItemDisplay['platform'];
       const status = row.status as CalendarItemDisplay['status'];
 
