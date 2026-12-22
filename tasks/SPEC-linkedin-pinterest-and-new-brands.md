@@ -1,6 +1,6 @@
 # SPEC: LinkedIn, Pinterest and two more brands
 
-Status: draft for Peter's sign-off, 22 December 2026. Nothing is built.
+Status: approved by Peter, 22 December 2026 ("Approve the spec"). Change made at approval: the `platform_send_jobs` table is created in Piece 4 with the sender, when its shape is known, not in Piece 2.
 
 ## Why
 
@@ -86,7 +86,6 @@ Both platforms gate even test use behind an application, and Pieces 3 and 5 cann
 ### Piece 2: foundations, invisible until switched on
 
 - Migration: widen the three platform rules to add `linkedin` and `pinterest`; add `accounts.linkedin_enabled` and `accounts.pinterest_enabled` (boolean, default false). Additive only.
-- Migration also creates `platform_send_jobs` (RLS on, grants stated, no anon access).
 - Worker: skip the two new platforms in `ensureJobsForScheduledContent`. Deployed and verified on The Anchor's next post before any new-platform content can exist. The app's enqueue step (`src/lib/publishing/queue.ts`) writes to `platform_send_jobs`, never `publish_jobs`, for these platforms.
 - Types and constants: `Platform` gains the two values; every list keyed on platform is driven from one place, filtered by the brand's switches.
 
