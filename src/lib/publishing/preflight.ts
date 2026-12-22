@@ -174,6 +174,56 @@ export async function getPublishReadinessIssues({
   return issues;
 }
 
+interface SendConnectionRow {
+  id: string;
+  status: string | null;
+  platform_account_id: string | null;
+  metadata: Record<string, unknown> | null;
+}
+
+/**
+ * The brand's LinkedIn or Pinterest connection, and why the app could not send
+ * through it (null when it can). It needs no post, so the batch scheduling path
+ * asks it too, before any post exists. Throws when a lookup fails.
+ */
+export async function checkSendConnection({
+  supabase,
+  accountId,
+  platform,
+}: {
+  supabase: SupabaseClient;
+  accountId: string;
+  platform: "linkedin" | "pinterest";
+}): Promise<{ connection: SendConnectionRow | null; issue: PublishReadinessIssue | null }> {
+  const { data: connection, error } = await supabase
+    .from("social_connections")
+    .select("id, status, platform_account_id, metadata")
+    .eq("account_id", accountId)
+    .eq("provider", platform)
+    .maybeSingle<SendConnectionRow>();
+  if (error) throw error;
+  if (!connection) {
+    const message =
+      platform === "linkedin"
+        ? "Connect LinkedIn before scheduling this post."
+        : "Connect Pinterest before scheduling this pin.";
+    return { connection: null, issue: { code: "connection_missing", message } };
+  }
+  // LinkedIn posts as a company page, so that connection needs the page's id too.
+  if (
+    connection.status !== "active" ||
+    (platform === "linkedin" && !connection.platform_account_id) ||
+    !(await hasVaultAccessToken(supabase, connection.id))
+  ) {
+    const label = platform === "linkedin" ? "LinkedIn" : "Pinterest";
+    return {
+      connection,
+      issue: { code: "connection_needs_action", message: `${label} needs reconnecting before scheduling.` },
+    };
+  }
+  return { connection, issue: null };
+}
+
 /**
  * LinkedIn's own rules: a connected company page, wording within its limit, up
  * to 20 images (none is fine: a text or link post), and no stories or video.
@@ -189,22 +239,8 @@ async function getLinkedInReadinessIssues({
   }
   const issues: PublishReadinessIssue[] = [];
 
-  const { data: connection, error } = await supabase
-    .from("social_connections")
-    .select("id, status, platform_account_id")
-    .eq("account_id", accountId)
-    .eq("provider", "linkedin")
-    .maybeSingle<{ id: string; status: string | null; platform_account_id: string | null }>();
-  if (error) throw error;
-  if (!connection) {
-    issues.push({ code: "connection_missing", message: "Connect LinkedIn before scheduling this post." });
-  } else if (
-    connection.status !== "active" ||
-    !connection.platform_account_id ||
-    !(await hasVaultAccessToken(supabase, connection.id))
-  ) {
-    issues.push({ code: "connection_needs_action", message: "LinkedIn needs reconnecting before scheduling." });
-  }
+  const { issue } = await checkSendConnection({ supabase, accountId, platform: "linkedin" });
+  if (issue) issues.push(issue);
 
   const { body, mediaIds } = await loadVariantData({ supabase, contentId });
   const { promptContext, scheduledFor } = await loadContentContext({ supabase, contentId });
@@ -258,18 +294,8 @@ async function getPinterestReadinessIssues({
   }
   const issues: PublishReadinessIssue[] = [];
 
-  const { data: connection, error } = await supabase
-    .from("social_connections")
-    .select("id, status, metadata")
-    .eq("account_id", accountId)
-    .eq("provider", "pinterest")
-    .maybeSingle<{ id: string; status: string | null; metadata: Record<string, unknown> | null }>();
-  if (error) throw error;
-  if (!connection) {
-    issues.push({ code: "connection_missing", message: "Connect Pinterest before scheduling this pin." });
-  } else if (connection.status !== "active" || !(await hasVaultAccessToken(supabase, connection.id))) {
-    issues.push({ code: "connection_needs_action", message: "Pinterest needs reconnecting before scheduling." });
-  }
+  const { connection, issue } = await checkSendConnection({ supabase, accountId, platform: "pinterest" });
+  if (issue) issues.push(issue);
 
   const { data: variant, error: variantError } = await supabase
     .from("content_variants")

@@ -16,11 +16,24 @@ interface World {
   board?: string | null;
   website?: string | null;
   media?: Array<{ id: string; media_type: string }>;
+  /** The brand's LinkedIn and Pinterest connections: their status, or none at all. */
+  connection?: 'active' | 'needs_action' | null;
+  connectionLookupFails?: boolean;
 }
 
-function recordingDb({ switchedOn = true, board = '999', website = 'https://example.test', media = [] }: World = {}) {
+function recordingDb({
+  switchedOn = true,
+  board = '999',
+  website = 'https://example.test',
+  media = [],
+  connection = 'active',
+  connectionLookupFails = false,
+}: World = {}) {
   const writes: Array<{ table: string; rows: Row[] }> = [];
+  /** Every table asked, in order. */
+  const tables: string[] = [];
   const from = (table: string) => {
+    tables.push(table);
     let data: Row[] = table === 'media_assets' ? media : [];
     const write = (next: Row | Row[]) => {
       const rows = Array.isArray(next) ? next : [next];
@@ -31,8 +44,11 @@ function recordingDb({ switchedOn = true, board = '999', website = 'https://exam
     const single = async () => {
       if (table === 'accounts') return { data: { linkedin_enabled: switchedOn, pinterest_enabled: switchedOn }, error: null };
       if (table === 'social_connections') {
-        return { data: board ? { status: 'active', metadata: { defaultBoardId: board } } : null, error: null };
+        if (connectionLookupFails) return { data: null, error: { message: 'boom' } };
+        const row = { id: 'conn-1', status: connection, platform_account_id: 'org-1', metadata: { defaultBoardId: board } };
+        return { data: connection ? row : null, error: null };
       }
+      if (table === 'token_vault') return { data: { id: 'token-1' }, error: null };
       if (table === 'link_in_bio_profiles') return { data: { website_url: website }, error: null };
       return { data: data[0] ?? null, error: null };
     };
@@ -51,7 +67,7 @@ function recordingDb({ switchedOn = true, board = '999', website = 'https://exam
     return builder;
   };
   const rows = (table: string): Row[] => writes.filter((write) => write.table === table).flatMap((write) => write.rows);
-  return { db: { from } as unknown as SupabaseClient, writes, rows };
+  return { db: { from } as unknown as SupabaseClient, writes, rows, tables };
 }
 
 const IMAGE = { id: 'image-1', media_type: 'image' };
@@ -90,6 +106,62 @@ function batch(
 }
 
 beforeEach(() => enqueueAndDispatch.mockReset());
+
+describe('a LinkedIn or Pinterest post before the brand has connected', () => {
+  it.each([
+    ['linkedin', 'Connect LinkedIn before scheduling this post.'],
+    ['pinterest', 'Connect Pinterest before scheduling this pin.'],
+  ] as const)('writes nothing for %s with no connection, mixed list included', async (platform, message) => {
+    const { db, writes } = recordingDb({ connection: null, media: [IMAGE] });
+
+    const result = await scheduleContentBatch(db, 'acc-1', batch(['facebook', platform], { mediaIds: ['image-1'] }));
+
+    expect(result).toEqual({ error: message });
+    expect(writes).toEqual([]);
+    expect(enqueueAndDispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['linkedin', 'LinkedIn needs reconnecting before scheduling.'],
+    ['pinterest', 'Pinterest needs reconnecting before scheduling.'],
+  ] as const)('writes nothing for %s when the connection is not active', async (platform, message) => {
+    const { db, writes } = recordingDb({ connection: 'needs_action', media: [IMAGE] });
+
+    const result = await scheduleContentBatch(db, 'acc-1', batch([platform], { mediaIds: ['image-1'] }));
+
+    expect(result).toEqual({ error: message });
+    expect(writes).toEqual([]);
+  });
+
+  it.each(['linkedin', 'pinterest'] as const)('schedules %s with an active connection', async (platform) => {
+    const { db, rows } = recordingDb({ media: [IMAGE] });
+
+    const result = await scheduleContentBatch(db, 'acc-1', batch([platform], { mediaIds: ['image-1'] }));
+
+    expect(result.success).toBe(true);
+    expect(rows('content_items').map((row) => row.platform)).toEqual([platform]);
+  });
+
+  it('writes nothing when the connection cannot be read', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { db, writes } = recordingDb({ connectionLookupFails: true });
+
+    const result = await scheduleContentBatch(db, 'acc-1', batch(['linkedin']));
+
+    expect(result.error).toContain('nothing was scheduled');
+    expect(writes).toEqual([]);
+    vi.restoreAllMocks();
+  });
+
+  it('asks nothing extra for a Facebook and Instagram batch', async () => {
+    const { db, tables } = recordingDb({ connection: null, media: [IMAGE] });
+
+    const result = await scheduleContentBatch(db, 'acc-1', batch(['facebook', 'instagram'], { mediaIds: ['image-1'] }));
+
+    expect(result.success).toBe(true);
+    expect(tables).toEqual(['media_assets', 'content_items', 'content_variants', 'content_media_attachments']);
+  });
+});
 
 describe('story media with the default feed and story placements', () => {
   it('is not asked of a LinkedIn only post with no picture', async () => {

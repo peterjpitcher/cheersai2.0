@@ -11,6 +11,7 @@ import { beforePromotionWindow, promotionWindowMessage } from '@/lib/management-
 import { buildCampaignMetadata, mapCampaignType } from '@/lib/publishing/build-campaign-metadata';
 import { withPostLink } from '@/lib/content/post-links';
 import { buildPreviewData, composePublishBody, needsCopy } from '@/lib/publishing/compose-body';
+import { checkSendConnection } from '@/lib/publishing/preflight';
 import { readPlatformCtaLinks } from '@/lib/publishing/copy-rules';
 import { enqueueAndDispatch } from '@/lib/publishing/queue';
 import type { ContentType, Platform, PlatformCopy } from '@/types/content';
@@ -283,6 +284,19 @@ export async function scheduleContentBatch(
   if (sendPlatforms.includes('pinterest') && slotCopies.some((slot) => needsCopy('pinterest', slot.copy.pinterest))) {
     return { error: PIN_MESSAGES.noDescription };
   }
+  // Nor without a working connection: the sender makes no job for a brand that
+  // has none, so the post would sit "scheduled" and nobody would be told.
+  const connectionProblems: string[] = [];
+  for (const platform of sendPlatforms) {
+    try {
+      const { issue } = await checkSendConnection({ supabase, accountId, platform });
+      if (issue) connectionProblems.push(issue.message);
+    } catch (error) {
+      logger.error('scheduleContentBatch connection check failed', toLoggableError(error), { accountId, platform });
+      return { error: SCHEDULE_MESSAGES.scheduleFailed };
+    }
+  }
+  if (connectionProblems.length) return { error: connectionProblems.join(' ') };
 
   // Trust boundary: media ids arrive from the client and are written straight
   // into content_variants.media_ids, which the service-role publish worker
