@@ -37,8 +37,8 @@ describe.each(PAGES)("the $name page", ({ Page, title }) => {
   it("shows its title, date and version", () => {
     const { container, text } = renderPage();
     expect(container.querySelector("h1")?.textContent).toBe(title);
-    expect(text).toContain("Last updated 29 September 2026");
-    expect(text).toContain("Version 2026-09-29.1");
+    expect(text).toContain("Last updated 19 December 2026");
+    expect(text).toContain("Version 2026-12-19.1");
   });
 
   it("shows the company details and contacts", () => {
