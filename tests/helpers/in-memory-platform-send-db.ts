@@ -5,7 +5,7 @@ import { GOOGLE_POSTS_SCHEMA, InMemoryGooglePostsDb } from './in-memory-google-p
 /**
  * The in-memory database of the Google tests, with the tables and checks the
  * LinkedIn and Pinterest sender needs. platform_send_jobs mirrors
- * supabase/migrations/20261222160000_platform_send_jobs.sql.
+ * supabase/migrations/20261222153026_platform_send_jobs.sql.
  */
 
 type TableSpec = (typeof GOOGLE_POSTS_SCHEMA)[string];
