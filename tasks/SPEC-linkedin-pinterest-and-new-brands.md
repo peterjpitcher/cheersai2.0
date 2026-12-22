@@ -93,6 +93,8 @@ First half (migration, switches, worker skip) shipped 22 December 2026 in PR #25
 - Worker: skip the two new platforms in `ensureJobsForScheduledContent`. Deployed and verified on The Anchor's next post before any new-platform content can exist. The app's enqueue step (`src/lib/publishing/queue.ts`) writes to `platform_send_jobs`, never `publish_jobs`, for these platforms.
 - Types and constants: `Platform` gains the two values; every list keyed on platform is driven from one place, filtered by the brand's switches.
 
+Second half (one platform registry, ContentItem guards) shipped 22 December 2026 in PR #259 (deployment `dpl_5bAfHBkmq5eBUm3nuwvQyawuaJJW`).
+
 ### Piece 3: LinkedIn connection
 
 - Sign-in with LinkedIn, organisation picker (pages the member administers), tokens in the token vault, refresh or 60-day warning, connection card, disconnect.
@@ -113,6 +115,15 @@ First half (migration, switches, worker skip) shipped 22 December 2026 in PR #25
 ### Piece 7: the upgrades
 
 - Record the demo videos from the working connection screens and apply for Pinterest Standard access and, if Development tier proves too small, LinkedIn Standard tier. Until Pinterest approves, pins stay visible only to the account owner.
+
+## Corrections found while building (22 December 2026)
+
+Decisions taken while building the shared sender, where the design above assumed something that is not so:
+
+- The Google sender has no billing hold and writes no audit log, and it does not use `PublishingAdapter`. The new sender has its own small sender interface (`src/lib/platform-send/senders.ts`) and applies the publish worker's billing hold rule itself.
+- There is no Google token refresh cron: Google tokens are refreshed when used.
+- The hourly failure email reads `publish_jobs` only. Google raises its alerts into `notifications`, and the new sender does the same.
+- The sender creates its own jobs from scheduled content, as the publish worker and the Google create phase do, so the scheduling code (`src/lib/publishing/queue.ts`) needs no enqueue step.
 
 ## Out of scope
 
