@@ -15,7 +15,7 @@ vi.mock('@/lib/publishing/queue', () => ({ enqueueAndDispatch }));
 type Row = Record<string, unknown>;
 
 /** A database that accepts every write and records it. */
-function recordingDb(): { db: SupabaseClient; writes: Array<{ table: string; rows: Row[] }> } {
+function recordingDb({ linkedIn = false } = {}): { db: SupabaseClient; writes: Array<{ table: string; rows: Row[] }> } {
   const writes: Array<{ table: string; rows: Row[] }> = [];
   const from = (table: string) => {
     let data: Row[] = [];
@@ -34,7 +34,10 @@ function recordingDb(): { db: SupabaseClient; writes: Array<{ table: string; row
       insert: write,
       upsert: write,
       single: async () => ({ data: data[0] ?? null, error: null }),
-      maybeSingle: async () => ({ data: data[0] ?? null, error: null }),
+      maybeSingle: async () => ({
+        data: table === 'accounts' ? { linkedin_enabled: linkedIn } : (data[0] ?? null),
+        error: null,
+      }),
       then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data, error: null }).then(resolve),
     };
     return builder;
@@ -83,6 +86,50 @@ describe('scheduling a platform that cannot be published', () => {
     expect(result.success).toBe(true);
     const posts = writes.filter((write) => write.table === 'content_items').flatMap((write) => write.rows);
     expect(posts.map((row) => row.platform)).toEqual(['facebook']);
+    expect(enqueueAndDispatch.mock.calls.map(([job]) => (job as { platform: string }).platform)).toEqual(['facebook']);
+  });
+});
+
+describe('scheduling LinkedIn for a switched-on brand', () => {
+  beforeEach(() => enqueueAndDispatch.mockReset());
+
+  function linkedInBatch(platforms: Platform[]) {
+    const input = batch(platforms);
+    Object.assign(input.slotCopies[0].copy, { linkedin: { body: 'We built a new website.', hashtags: ['#Web'] } });
+    return input;
+  }
+
+  it('writes a scheduled post with no publish job, also for publish now', async () => {
+    const { db, writes } = recordingDb({ linkedIn: true });
+
+    const result = await scheduleContentBatch(db, 'acc-1', linkedInBatch(['linkedin']));
+
+    expect(result.success).toBe(true);
+    const [post] = writes.find((write) => write.table === 'content_items')?.rows ?? [];
+    expect(post).toMatchObject({ platform: 'linkedin', status: 'scheduled', scheduled_for: '2099-01-05T11:00:00.000Z' });
+    const [variant] = writes.find((write) => write.table === 'content_variants')?.rows ?? [];
+    expect(variant).toMatchObject({ body: 'We built a new website.\n\n#Web', banner_enabled: false });
+    expect(enqueueAndDispatch).not.toHaveBeenCalled();
+    expect(writes.map((write) => write.table)).not.toContain('publish_jobs');
+  });
+
+  it('gives a post with no time the present time, so the sender can take it', async () => {
+    const { db, writes } = recordingDb({ linkedIn: true });
+    const input = linkedInBatch(['linkedin']);
+    input.slotCopies[0].scheduledAt = null as unknown as string;
+
+    await scheduleContentBatch(db, 'acc-1', input);
+
+    const [post] = writes.find((write) => write.table === 'content_items')?.rows ?? [];
+    expect(post?.status).toBe('scheduled');
+    expect(typeof post?.scheduled_for).toBe('string');
+  });
+
+  it('queues only the Facebook post from a mixed list', async () => {
+    const { db } = recordingDb({ linkedIn: true });
+
+    await scheduleContentBatch(db, 'acc-1', linkedInBatch(['facebook', 'linkedin']));
+
     expect(enqueueAndDispatch.mock.calls.map(([job]) => (job as { platform: string }).platform)).toEqual(['facebook']);
   });
 });
