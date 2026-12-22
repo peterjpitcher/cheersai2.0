@@ -9,6 +9,7 @@ import { CONNECT_MESSAGES } from "@/lib/connections/messages";
 /** The provider as the toast names it. Google's key ("gbp") is never shown. */
 function providerName(provider: string): string {
   if (provider === "linkedin") return "LinkedIn";
+  if (provider === "pinterest") return "Pinterest";
   return provider === "gbp" ? "Google" : provider;
 }
 

@@ -49,6 +49,10 @@
       "schedule": "30 * * * *"
     },
     {
+      "path": "/api/cron/refresh-platform-tokens",
+      "schedule": "30 7 * * *"
+    },
+    {
       "path": "/api/cron/notify-expiring-connections",
       "schedule": "0 8 * * *"
     },

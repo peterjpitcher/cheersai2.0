@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { completeOAuthConnect } from "@/app/(app)/connections/actions";
 import { completeGoogleConnect } from "@/app/(app)/connections/google-actions";
 import { completeLinkedInConnect } from "@/app/(app)/connections/linkedin-actions";
+import { completePinterestConnect } from "@/app/(app)/connections/pinterest-actions";
 import {
   GOOGLE_CONNECT_MESSAGES,
   GOOGLE_LOCATION_CHOICE_PATH,
@@ -15,6 +16,11 @@ import {
   LINKEDIN_PROVIDER,
 } from "@/lib/connections/linkedin-messages";
 import { CONNECT_MESSAGES } from "@/lib/connections/messages";
+import {
+  PINTEREST_BOARD_CHOICE_PATH,
+  PINTEREST_CONNECT_MESSAGES,
+  PINTEREST_PROVIDER,
+} from "@/lib/connections/pinterest-messages";
 import { PAGE_CHOICE_PATH } from "@/lib/connections/page-choice";
 import { createLogger } from "@/lib/logging";
 import { toLoggableError } from "@/lib/logging/to-error";
@@ -22,9 +28,9 @@ import { createServiceSupabaseClient } from "@/lib/supabase/service";
 import { env } from "@/env";
 
 // Google ("gbp") is accepted here, and completeGoogleConnect then refuses any
-// brand without the googlePosts switch (decision D10). LinkedIn is the same with
-// its own switch.
-const SUPPORTED_PROVIDERS = new Set(["facebook", "instagram", GOOGLE_PROVIDER, LINKEDIN_PROVIDER]);
+// brand without the googlePosts switch (decision D10). LinkedIn and Pinterest are
+// the same with their own switches.
+const SUPPORTED_PROVIDERS = new Set(["facebook", "instagram", GOOGLE_PROVIDER, LINKEDIN_PROVIDER, PINTEREST_PROVIDER]);
 
 const logger = createLogger("oauth");
 
@@ -120,6 +126,30 @@ export async function GET(
     }
   }
 
+  if (provider === PINTEREST_PROVIDER) {
+    try {
+      const result = await completePinterestConnect(code, state);
+      if (!result.success) {
+        return redirectToConnections(base, {
+          oauth: "error",
+          provider,
+          message: result.error ?? CONNECT_MESSAGES.finishFailed,
+        });
+      }
+      if (result.boardChoice) {
+        // Several boards: the owner chooses. Only the random reference travels.
+        const chooserUrl = new URL(PINTEREST_BOARD_CHOICE_PATH, base);
+        chooserUrl.searchParams.set("choice", result.boardChoice);
+        return NextResponse.redirect(chooserUrl);
+      }
+      return redirectToConnections(base, { oauth: "success", provider });
+    } catch (error) {
+      unstable_rethrow(error);
+      logger.error("Pinterest OAuth callback failed", toLoggableError(error), { provider });
+      return redirectToConnections(base, { oauth: "error", provider, message: CONNECT_MESSAGES.finishFailed });
+    }
+  }
+
   try {
     const result = await completeOAuthConnect(provider, code, state);
     if (!result.success) {
@@ -157,6 +187,7 @@ export const dynamic = "force-dynamic";
 function cancelledMessage(provider: string): string {
   if (provider === GOOGLE_PROVIDER) return GOOGLE_CONNECT_MESSAGES.cancelled;
   if (provider === LINKEDIN_PROVIDER) return LINKEDIN_CONNECT_MESSAGES.cancelled;
+  if (provider === PINTEREST_PROVIDER) return PINTEREST_CONNECT_MESSAGES.cancelled;
   return CONNECT_MESSAGES.cancelled;
 }
 

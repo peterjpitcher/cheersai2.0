@@ -425,12 +425,18 @@ interface AssetRow {
  * Which stored file a platform is sent. LinkedIn gets the upload's prepared
  * JPEG in the frame nearest its own shape (landscape, else the 4:5 one), so a
  * wide photo is not cropped to portrait and an unusual file type never reaches
- * it. Others get the same choice resolveMediaUrls makes for a Meta feed post.
+ * it. Pinterest gets the 2:3 pin size, or for an upload made before that size
+ * existed the tallest one it has. Others get the same choice resolveMediaUrls
+ * makes for a Meta feed post.
  */
 function storedImage(asset: AssetRow, platform: SendPlatform): string {
   const derived = asset.derived_variants ?? {};
   const keys =
-    platform === 'linkedin' ? [asset.aspect_class === 'landscape' ? 'landscape' : 'square'] : ['feed', 'banner'];
+    platform === 'linkedin'
+      ? [asset.aspect_class === 'landscape' ? 'landscape' : 'square']
+      : platform === 'pinterest'
+        ? ['pin', 'story', 'square', 'landscape']
+        : ['feed', 'banner'];
   const chosen = keys.map((key) => derived[key]).find((value): value is string => typeof value === 'string' && value.length > 0);
   return chosen ?? asset.storage_path;
 }

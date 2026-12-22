@@ -7,7 +7,7 @@ import { useToast } from "@/components/providers/toast-provider";
 import type { MetaPlatform } from '@/lib/platforms/registry';
 
 interface ConnectionDisconnectButtonProps {
-  provider: MetaPlatform | "gbp" | "linkedin";
+  provider: MetaPlatform | "gbp" | "linkedin" | "pinterest";
 }
 
 const PLATFORM_NAMES = {
@@ -15,6 +15,7 @@ const PLATFORM_NAMES = {
   instagram: "Instagram",
   gbp: "Google",
   linkedin: "LinkedIn",
+  pinterest: "Pinterest",
 } as const;
 
 const TRY_AGAIN = "Please try again.";

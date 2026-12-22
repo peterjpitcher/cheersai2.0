@@ -20,6 +20,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   instagram: 'Instagram',
   gbp: 'Google',
   linkedin: 'LinkedIn',
+  pinterest: 'Pinterest',
 };
 
 const SESSION_KEY = 'cheersai_connection_toast_shown';

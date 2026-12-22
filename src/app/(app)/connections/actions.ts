@@ -12,6 +12,8 @@ import { activeBrandHasLinkedIn } from "@/lib/connections/linkedin-access";
 import { LINKEDIN_CONNECT_MESSAGES } from "@/lib/connections/linkedin-messages";
 import { evaluateConnectionMetadata } from "@/lib/connections/metadata";
 import { CONNECT_MESSAGES } from "@/lib/connections/messages";
+import { activeBrandHasPinterest } from "@/lib/connections/pinterest-access";
+import { PINTEREST_CONNECT_MESSAGES } from "@/lib/connections/pinterest-messages";
 import { buildOAuthRedirectUrl } from "@/lib/connections/oauth";
 import { createPageChoice, PAGE_CHOICE_PATH, toPageChoiceOption } from "@/lib/connections/page-choice";
 import { resolvePageSelection, type ManagedPage } from "@/lib/connections/page-selection";
@@ -53,7 +55,7 @@ type Provider = z.infer<typeof providerSchema>;
  * (./google-actions.ts); everything else in this file is Facebook and
  * Instagram only and refuses "gbp" at the schema.
  */
-const disconnectProviderSchema = z.enum(["facebook", "instagram", "gbp", "linkedin"]);
+const disconnectProviderSchema = z.enum(["facebook", "instagram", "gbp", "linkedin", "pinterest"]);
 
 const metadataKeyMap: Record<Provider, string> = {
   facebook: "pageId",
@@ -358,6 +360,10 @@ export async function disconnectProvider(
   if (provider === "linkedin" && !activeBrandHasLinkedIn(ctx)) {
     logger.warn("LinkedIn disconnect refused: the brand does not have LinkedIn", { accountId });
     return { success: false, error: LINKEDIN_CONNECT_MESSAGES.notAvailable };
+  }
+  if (provider === "pinterest" && !activeBrandHasPinterest(ctx)) {
+    logger.warn("Pinterest disconnect refused: the brand does not have Pinterest", { accountId });
+    return { success: false, error: PINTEREST_CONNECT_MESSAGES.notAvailable };
   }
   const supabase = createServiceSupabaseClient();
 

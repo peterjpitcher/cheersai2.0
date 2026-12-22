@@ -43,6 +43,17 @@ export const PINTEREST_CONNECT_MESSAGES = {
 
 const NOT_FOUND = 'We could not find this choice. Start again from the Connections screen.';
 
+/** What the board chooser screen is given. Never holds a token. */
+export type PinterestBoardChooserState =
+  | { kind: 'unavailable'; message: string }
+  | {
+      kind: 'choose';
+      token: string;
+      /** Not every board could be listed. */
+      incomplete: boolean;
+      options: Array<{ id: string; name: string; connectedNow: boolean }>;
+    };
+
 /** Keyed by PinterestBoardChoiceFailure in ./pinterest-choice.ts. */
 export const PINTEREST_BOARD_CHOICE_FAILURE_MESSAGES = {
   not_found: NOT_FOUND,
