@@ -228,6 +228,16 @@ export default function PrivacyPolicyPage() {
             and account. Meta handles them under its own terms and privacy policy.
           </li>
           <li>
+            <strong>LinkedIn.</strong> When a brand connects its LinkedIn company page, we send the posts that brand
+            has approved (text, images and links) to LinkedIn, and store an encrypted access token to do so. LinkedIn
+            handles them under its own terms and privacy policy.
+          </li>
+          <li>
+            <strong>Pinterest.</strong> When a brand connects its Pinterest account, we send the posts that brand has
+            approved (text, images and links) to Pinterest, and store an encrypted access token to do so. Pinterest
+            handles them under its own terms and privacy policy.
+          </li>
+          <li>
             <strong>Public authorities</strong>, such as HMRC, where the law requires it, and professional advisers,
             such as our accountants, where they need it.
           </li>

@@ -13,6 +13,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/platform-send",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/google-wording",
       "schedule": "*/2 * * * *"
     },

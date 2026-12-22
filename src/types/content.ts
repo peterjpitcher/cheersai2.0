@@ -32,8 +32,11 @@ export interface ContentItem {
   aiGenerationParams: Record<string, unknown> | null;
   thumbnailUrl: string | null;
   placement: 'feed' | 'story' | null;
-  /** Meta only: the mappers drop a stored LinkedIn or Pinterest value until it can be published. */
-  platform?: MetaPlatform | null;
+  /**
+   * The mappers still drop a stored LinkedIn or Pinterest value until it can be
+   * created and published, so narrow with isMetaPlatform before Meta only code.
+   */
+  platform?: Platform | null;
   /**
    * Set only on a planner tile that stands for a Google post (not a content
    * item): the gbp_posts id. See src/lib/google-posts/tile.ts.

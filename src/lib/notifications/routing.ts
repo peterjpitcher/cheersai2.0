@@ -24,7 +24,11 @@ export type NotificationCategory =
   | 'google_post_rejected'
   | 'google_post_processing'
   | 'google_post_unconfirmed'
-  | 'google_reconnect_needed';
+  | 'google_reconnect_needed'
+  | 'platform_post_failed'
+  | 'platform_post_unconfirmed'
+  | 'platform_reconnect_needed'
+  | 'platform_post_held';
 
 type Urgency = 'urgent' | 'standard';
 
@@ -39,6 +43,10 @@ const URGENT_CATEGORIES: ReadonlySet<string> = new Set([
   'google_post_rejected',
   'google_post_unconfirmed',
   'google_reconnect_needed',
+  // LinkedIn and Pinterest (src/lib/platform-send/alerts.ts): each needs a person.
+  'platform_post_failed',
+  'platform_post_unconfirmed',
+  'platform_reconnect_needed',
 ]);
 
 const EMAIL_CATEGORIES: ReadonlySet<string> = new Set([
