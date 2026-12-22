@@ -238,11 +238,6 @@ export default function PrivacyPolicyPage() {
             handles them under its own terms and privacy policy.
           </li>
           <li>
-            <strong>Google Business Profile.</strong> When a brand connects its Google Business Profile, we send Google
-            versions of the posts that brand has approved (text, images and links) to Google, and store an encrypted
-            access token to do so. Google handles them under its own terms and privacy policy.
-          </li>
-          <li>
             <strong>Public authorities</strong>, such as HMRC, where the law requires it, and professional advisers,
             such as our accountants, where they need it.
           </li>
