@@ -6,7 +6,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import type { MediaAssetSummary } from "@/lib/library/data";
 import type { MediaAssetInput } from "@/lib/create/schema";
 import { finaliseMediaUpload, requestMediaUpload, fetchMediaAssetPreviewUrl } from "@/app/(app)/library/actions";
+import { useAuth } from "@/components/providers/auth-provider";
 import { generateImageDerivatives } from "@/lib/library/client-derivatives";
+import { uploadPinVariant } from "@/lib/library/upload-pin-variant";
 import { MediaLibraryPickerGrid } from "@/features/library/media-library-picker-grid";
 
 const STATUS_LABEL: Record<MediaAssetSummary["processedStatus"], string> = {
@@ -78,6 +80,7 @@ export function MediaAttachmentSelector({
   onLibraryUpdate,
   placement = "feed",
 }: MediaAttachmentSelectorProps) {
+  const pinterest = useAuth()?.features?.pinterest === true;
   const isStoryPlacement = placement === "story";
   const selectedIds = useMemo(() => new Set(selected.map((item) => item.assetId)), [selected]);
   const assetById = useMemo(() => new Map(assets.map((asset) => [asset.id, asset])), [assets]);
@@ -245,7 +248,7 @@ export function MediaAttachmentSelector({
 
         if (mediaType === "image" && derivativeUploadUrls) {
           try {
-            const { blobs: derivatives, aspectClass: detectedClass } = await generateImageDerivatives(file);
+            const { blobs: derivatives, aspectClass: detectedClass } = await generateImageDerivatives(file, { pinterest });
             aspectClass = detectedClass;
             const uploadedVariants: Record<string, string> = {};
 
@@ -255,6 +258,10 @@ export function MediaAttachmentSelector({
               if (!info) continue;
               const blob = derivatives[variant];
               if (!blob) continue;
+              if (variant === "pin") {
+                if (await uploadPinVariant(info, blob)) uploadedVariants.pin = info.storagePath;
+                continue;
+              }
 
               const derivativeResponse = await fetch(info.uploadUrl, {
                 method: "PUT",

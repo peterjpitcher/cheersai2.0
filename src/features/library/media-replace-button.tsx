@@ -18,7 +18,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useAuth } from "@/components/providers/auth-provider";
 import { generateImageDerivatives } from "@/lib/library/client-derivatives";
+import { uploadPinVariant } from "@/lib/library/upload-pin-variant";
 import type { MediaAssetSummary } from "@/lib/library/data";
 import { validateMediaFile } from "@/lib/media/upload";
 
@@ -30,6 +32,7 @@ interface MediaReplaceButtonProps {
 type ProgressState = "idle" | "uploading" | "processing" | "saving";
 
 export function MediaReplaceButton({ asset, onAssetReplaced }: MediaReplaceButtonProps) {
+  const pinterest = useAuth()?.features?.pinterest === true;
   const router = useRouter();
   const toast = useToast();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -85,13 +88,17 @@ export function MediaReplaceButton({ asset, onAssetReplaced }: MediaReplaceButto
         }
 
         setProgress("processing");
-        const { blobs, aspectClass } = await generateImageDerivatives(file);
+        const { blobs, aspectClass } = await generateImageDerivatives(file, { pinterest });
         const uploadedVariants: Record<string, string> = {};
 
         for (const [variant, info] of Object.entries(derivativeUploadUrls ?? {})) {
           if (!info) continue;
           const blob = blobs[variant as keyof typeof blobs];
           if (!blob) continue;
+          if (variant === "pin") {
+            if (await uploadPinVariant(info, blob)) uploadedVariants.pin = info.storagePath;
+            continue;
+          }
 
           const derivativeResponse = await fetch(info.uploadUrl, {
             method: "PUT",

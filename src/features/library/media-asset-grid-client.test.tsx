@@ -51,7 +51,9 @@ vi.mock("@/lib/library/client-derivatives", () => ({
 }));
 
 import { MediaAssetGridClient } from "@/features/library/media-asset-grid-client";
+import { AuthProvider } from "@/components/providers/auth-provider";
 import { ToastProvider } from "@/components/providers/toast-provider";
+import type { AppUser } from "@/lib/auth/types";
 
 function renderWithToast(ui: ReactElement) {
   return render(<ToastProvider>{ui}</ToastProvider>);
@@ -147,6 +149,52 @@ describe("MediaAssetGridClient image replacement", () => {
     cleanup();
     vi.unstubAllGlobals();
     vi.clearAllMocks();
+  });
+
+  it.each([
+    ["without Pinterest", false, 4],
+    ["with Pinterest, though the pin upload fails", true, 5],
+  ])("uploads every other size for a brand %s", async (_label, pinterest, requests) => {
+    const variant = (name: string) => ({
+      uploadUrl: `https://upload.test/${name}`,
+      storagePath: `derived/new-image/${name}.jpg`,
+      contentType: "image/jpeg",
+    });
+    const names = ["square", "story", "landscape", ...(pinterest ? ["pin"] : [])];
+    requestMediaUploadMock.mockResolvedValue({
+      assetId: "new-image",
+      uploadUrl: "https://upload.test/original",
+      storagePath: "account-1/new-image.png",
+      derivativeUploadUrls: Object.fromEntries(names.map((name) => [name, variant(name)])),
+      mediaType: "image",
+    });
+    generateImageDerivativesMock.mockResolvedValue({
+      aspectClass: "square",
+      blobs: Object.fromEntries(names.map((name) => [name, new Blob([name])])),
+    });
+    const upload = vi.fn(async (url: string) => ({ ok: !url.endsWith("/pin"), status: 500 }));
+    vi.stubGlobal("fetch", upload);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    finaliseMediaUploadMock.mockResolvedValue(asset({ id: "new-image", fileName: "New image.png" }));
+
+    renderWithToast(
+      <AuthProvider value={{ features: { pinterest } } as unknown as AppUser}>
+        <MediaAssetGridClient assets={[asset({ id: "old-image", fileName: "Old image.png" })]} availableTags={["promo"]} />
+      </AuthProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Replace image for Old image.png" }));
+    fireEvent.change(screen.getByLabelText("Replacement image for Old image.png"), {
+      target: { files: [new File(["new"], "new-image.png", { type: "image/png" })] },
+    });
+
+    await waitFor(() => expect(replaceMediaAssetEverywhereMock).toHaveBeenCalled());
+    expect(generateImageDerivativesMock).toHaveBeenCalledWith(expect.any(File), { pinterest });
+    expect(upload).toHaveBeenCalledTimes(requests);
+    expect(Object.keys(finaliseMediaUploadMock.mock.calls[0][0].derivedVariants).sort()).toEqual([
+      "landscape",
+      "square",
+      "story",
+    ]);
   });
 
   it("shows replace controls for images only", () => {

@@ -79,7 +79,7 @@ interface RequestUploadResult {
 }
 
 export async function requestMediaUpload(input: RequestUploadInput) {
-  const { accountId } = await requireEntitledContext('create');
+  const { accountId, features } = await requireEntitledContext('create');
   const supabase = createServiceSupabaseClient();
 
   await ensureBucketExists(supabase);
@@ -105,8 +105,9 @@ export async function requestMediaUpload(input: RequestUploadInput) {
       square: `derived/${assetId}/square.jpg`,
       story: `derived/${assetId}/story.jpg`,
       landscape: `derived/${assetId}/landscape.jpg`,
-      pin: `derived/${assetId}/pin.jpg`,
-    };
+      // The 2:3 pin size is for brands with Pinterest only.
+      ...(features?.pinterest === true ? { pin: `derived/${assetId}/pin.jpg` } : {}),
+    } as Record<DerivativeKey, string>;
 
     const uploads: Partial<Record<DerivativeKey, SignedUpload>> = {};
     await Promise.all(
@@ -158,7 +159,7 @@ interface FinaliseUploadInput {
 }
 
 export async function finaliseMediaUpload(input: FinaliseUploadInput) {
-  const { accountId } = await requireEntitledContext('create');
+  const { accountId, features } = await requireEntitledContext('create');
   const supabase = createServiceSupabaseClient();
 
   if (!input.storagePath.startsWith(`${accountId}/`)) {
@@ -171,6 +172,7 @@ export async function finaliseMediaUpload(input: FinaliseUploadInput) {
   const derivedVariants = normaliseDerivedVariants({
     storagePath: input.storagePath,
     derived: input.derivedVariants ?? {},
+    allowPin: features?.pinterest === true,
   });
 
   const hasImageDerivatives =
@@ -256,15 +258,18 @@ export async function finaliseMediaUpload(input: FinaliseUploadInput) {
 function normaliseDerivedVariants({
   storagePath,
   derived,
+  allowPin,
 }: {
   storagePath: string;
   derived: Record<string, string>;
+  allowPin: boolean;
 }) {
   const result: Record<string, string> = {
     original: storagePath,
   };
 
   for (const [key, value] of Object.entries(derived)) {
+    if (key === "pin" && !allowPin) continue;
     if (typeof value === "string" && value.length) {
       result[key] = value;
     }

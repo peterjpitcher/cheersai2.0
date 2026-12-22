@@ -2,40 +2,58 @@
 
 import { storyLayout } from "@/lib/media/story-layout";
 
-type DerivativeKey = "square" | "story" | "landscape" | "pin";
+type StandardKey = "square" | "story" | "landscape";
 
 export type AspectClass = "square" | "story" | "landscape";
 
 export interface DerivativeResult {
-  blobs: Record<DerivativeKey, Blob>;
+  blobs: Record<StandardKey, Blob> & { pin?: Blob };
   aspectClass: AspectClass;
 }
 
-const VARIANT_DIMENSIONS: Record<DerivativeKey, { width: number; height: number }> = {
+export interface DerivativeOptions {
+  /** The brand has Pinterest switched on: also make the 2:3 pin size. */
+  pinterest?: boolean;
+}
+
+const VARIANT_DIMENSIONS: Record<StandardKey, { width: number; height: number }> = {
   square: { width: 1080, height: 1350 },
   story: { width: 1080, height: 1920 },
   landscape: { width: 1920, height: 1080 },
-  // Pinterest's recommended 2:3.
-  pin: { width: 1000, height: 1500 },
 };
 
-export async function generateImageDerivatives(file: File): Promise<DerivativeResult> {
+/** Pinterest's recommended 2:3. */
+const PIN_DIMENSIONS = { width: 1000, height: 1500 };
+
+export async function generateImageDerivatives(
+  file: File,
+  { pinterest = false }: DerivativeOptions = {},
+): Promise<DerivativeResult> {
   const image = await loadImage(file);
 
-  const derivatives: Partial<Record<DerivativeKey, Blob>> = {};
+  const derivatives: Partial<DerivativeResult["blobs"]> = {};
 
   for (const [key, { width, height }] of Object.entries(VARIANT_DIMENSIONS) as Array<
-    [DerivativeKey, { width: number; height: number }]
+    [StandardKey, { width: number; height: number }]
   >) {
-    derivatives[key] = key === "story" || key === "pin"
+    derivatives[key] = key === "story"
       ? await renderWholeImageVariant(image, width, height)
       : await renderVariant(image, width, height);
+  }
+
+  if (pinterest) {
+    // An extra: an image without it still gets its other sizes.
+    try {
+      derivatives.pin = await renderWholeImageVariant(image, PIN_DIMENSIONS.width, PIN_DIMENSIONS.height);
+    } catch (error) {
+      console.error("[library] pin size generation failed", error);
+    }
   }
 
   const ratio = image.naturalWidth / image.naturalHeight;
   const aspectClass: AspectClass = ratio < 0.7 ? "story" : ratio > 1.3 ? "landscape" : "square";
 
-  return { blobs: derivatives as Record<DerivativeKey, Blob>, aspectClass };
+  return { blobs: derivatives as DerivativeResult["blobs"], aspectClass };
 }
 
 async function renderVariant(image: HTMLImageElement, width: number, height: number): Promise<Blob> {

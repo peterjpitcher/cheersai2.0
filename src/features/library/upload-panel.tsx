@@ -3,7 +3,9 @@
 import { useRef, useState } from "react";
 
 import { finaliseMediaUpload, requestMediaUpload } from "@/app/(app)/library/actions";
+import { useAuth } from "@/components/providers/auth-provider";
 import { generateImageDerivatives } from "@/lib/library/client-derivatives";
+import { uploadPinVariant } from "@/lib/library/upload-pin-variant";
 import type { MediaAssetSummary } from "@/lib/library/data";
 
 interface UploadPanelProps {
@@ -18,6 +20,7 @@ interface UploadingAsset {
 }
 
 export function UploadPanel({ onAssetReady }: UploadPanelProps) {
+  const pinterest = useAuth()?.features?.pinterest === true;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState<UploadingAsset[]>([]);
 
@@ -59,7 +62,7 @@ export function UploadPanel({ onAssetReady }: UploadPanelProps) {
 
         if (mediaType === "image" && derivativeUploadUrls) {
           try {
-            const { blobs: derivatives, aspectClass: detectedClass } = await generateImageDerivatives(file);
+            const { blobs: derivatives, aspectClass: detectedClass } = await generateImageDerivatives(file, { pinterest });
             aspectClass = detectedClass;
             const variantEntries = Object.entries(derivativeUploadUrls) as Array<
               [keyof typeof derivativeUploadUrls, { uploadUrl: string; storagePath: string; contentType: string }]
@@ -70,6 +73,10 @@ export function UploadPanel({ onAssetReady }: UploadPanelProps) {
               if (!info) continue;
               const blob = derivatives[variantKey];
               if (!blob) continue;
+              if (variantKey === "pin") {
+                if (await uploadPinVariant(info, blob)) uploadedVariants.pin = info.storagePath;
+                continue;
+              }
 
               const uploadResponse = await fetch(info.uploadUrl, {
                 method: "PUT",
