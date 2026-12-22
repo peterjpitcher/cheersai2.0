@@ -681,6 +681,9 @@ export class PublishQueueWorker {
             .in("status", ["scheduled", "queued"])
             .is("deleted_at", null)
             .lte("scheduled_for", windowIso)
+            // App-sent platforms are left out here so they cannot use up the 50.
+            // A plain NOT IN would also drop rows with no platform, hence the or().
+            .or(`platform.is.null,platform.not.in.(${[...APP_SENT_PLATFORMS].join(",")})`)
             .limit(50)
             .returns<ScheduledContentRow[]>();
 

@@ -11,6 +11,10 @@
  * compare-and-set on the `updated_at` it read; only the winner writes the token
  * vault. Pinterest's pages say a replaced token keeps working until revoked or
  * expired, so the loser's refresh does not break the winner's.
+ *
+ * The claim and the vault writes are not one transaction. If the row changes
+ * between them (the owner reconnecting, say), the vault may hold the old
+ * login's tokens, so the connection is marked as needing a reconnect.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -171,28 +175,33 @@ export async function getPinterestAccessToken(
   if (!claim) return result;
 
   // 4. The new refresh token first: it is the one that keeps the brand connected.
+  let vaultWritten = false;
   try {
     if (minted.refreshToken) {
       await writePinterestVaultToken(supabase, connection.id, 'refresh', minted.refreshToken);
+      vaultWritten = true;
     }
     await writePinterestVaultToken(supabase, connection.id, 'access', minted.accessToken);
   } catch (error) {
     logger.error('refreshed Pinterest token could not be stored', toLoggableError(error), context);
     // The stored access token is no longer to be trusted: the next call refreshes.
-    const { error: staleError } = await supabase
+    const { data: staled, error: staleError } = await supabase
       .from('social_connections')
       .update({ token_expires_at: new Date().toISOString() })
       .eq('id', connection.id)
       .eq('account_id', accountId)
-      .eq('updated_at', claim.updated_at);
+      .eq('updated_at', claim.updated_at)
+      .select('id');
     if (staleError) {
       logger.error('could not mark the stored Pinterest token as out of date', toLoggableError(staleError), context);
+    } else if (vaultWritten && !staled?.length) {
+      return markOverwritten(supabase, accountId, connection.id, context);
     }
     return { ...result, persisted: false };
   }
 
   // 5. Record the new expiries. The metadata is merged: an update replaces the whole column.
-  const { error: expiryError } = await supabase
+  const { data: recorded, error: expiryError } = await supabase
     .from('social_connections')
     .update({
       token_expires_at: minted.expiresAt,
@@ -203,10 +212,13 @@ export async function getPinterestAccessToken(
     })
     .eq('id', connection.id)
     .eq('account_id', accountId)
-    .eq('updated_at', claim.updated_at);
+    .eq('updated_at', claim.updated_at)
+    .select('id');
 
   if (expiryError) {
     logger.error('could not record the refreshed Pinterest token expiry', toLoggableError(expiryError), context);
+  } else if (!recorded?.length) {
+    return markOverwritten(supabase, accountId, connection.id, context);
   }
 
   return result;
@@ -252,6 +264,34 @@ async function storedByAnotherRefresh(
     }
   }
   return { ok: false, reason: 'try_again' };
+}
+
+/**
+ * For a row that changed after the claim, once this refresh had written to the
+ * vault: the stored tokens may now belong to an earlier login. Marked whatever
+ * the row's `updated_at` says; a deleted row simply matches nothing. The new
+ * token is not handed back, as it may not be this connection's login.
+ */
+async function markOverwritten(
+  supabase: SupabaseClient,
+  accountId: string,
+  connectionId: string,
+  context: Record<string, unknown>,
+): Promise<PinterestAccessTokenResult> {
+  logger.error(
+    'Pinterest connection changed while a refreshed token was being stored: marked for reconnection',
+    new Error('connection changed during token refresh'),
+    context,
+  );
+  const { error } = await supabase
+    .from('social_connections')
+    .update({ status: 'needs_action' })
+    .eq('id', connectionId)
+    .eq('account_id', accountId);
+  if (error) {
+    logger.error('could not mark an overwritten Pinterest connection for reconnection', toLoggableError(error), context);
+  }
+  return { ok: false, reason: 'reconnect_needed' };
 }
 
 /**

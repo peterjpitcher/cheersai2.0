@@ -34,10 +34,15 @@ function recordingDb({ linkedIn = false } = {}): { db: SupabaseClient; writes: A
       insert: write,
       upsert: write,
       single: async () => ({ data: data[0] ?? null, error: null }),
-      maybeSingle: async () => ({
-        data: table === 'accounts' ? { linkedin_enabled: linkedIn } : (data[0] ?? null),
-        error: null,
-      }),
+      maybeSingle: async () => {
+        if (table === 'accounts') return { data: { linkedin_enabled: linkedIn }, error: null };
+        // A switched-on brand here is also connected.
+        if (table === 'social_connections') {
+          return { data: { id: 'conn-1', status: 'active', platform_account_id: 'org-1' }, error: null };
+        }
+        if (table === 'token_vault') return { data: { id: 'token-1' }, error: null };
+        return { data: data[0] ?? null, error: null };
+      },
       then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data, error: null }).then(resolve),
     };
     return builder;

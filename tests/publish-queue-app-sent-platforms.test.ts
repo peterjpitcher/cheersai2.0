@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { PublishQueueWorker, createDefaultConfig } from "../supabase/functions/publish-queue/worker";
+import { orPredicate } from "./helpers/postgrest-or";
 
 // LinkedIn and Pinterest content belongs to the app's own sender
 // (SPEC-linkedin-pinterest-and-new-brands, piece 2). The legacy worker must
@@ -28,7 +29,7 @@ function buildClient(rows: Record<string, string>[]): { calls: Call[]; client: u
             const builder: Record<string, unknown> = {
                 then: (resolve: (value: unknown) => unknown) => Promise.resolve(result).then(resolve),
             };
-            for (const method of ["select", "in", "is", "lte", "limit", "returns", "order", "eq", "update", "insert"]) {
+            for (const method of ["select", "in", "is", "lte", "or", "limit", "returns", "order", "eq", "update", "insert"]) {
                 builder[method] = vi.fn((...args: unknown[]) => {
                     calls.push({ table, method, args });
                     if (method === "select") {
@@ -58,6 +59,21 @@ async function ensureJobs(client: unknown): Promise<void> {
 const writes = (calls: Call[]): Call[] => calls.filter((call) => call.method === "update" || call.method === "insert");
 
 describe("publish worker and app-sent platforms", () => {
+    it("leaves app-sent platforms out of the query, before the 50 row limit, and keeps rows with no platform", async () => {
+        const { calls, client } = buildClient([]);
+
+        await ensureJobs(client);
+
+        const methods = calls.map((call) => call.method);
+        expect(methods.indexOf("or")).toBeGreaterThan(-1);
+        expect(methods.indexOf("or")).toBeLessThan(methods.indexOf("limit"));
+        const filter = calls.find((call) => call.method === "or")?.args[0] as string;
+        expect(filter).toBe("platform.is.null,platform.not.in.(linkedin,pinterest)");
+        const platforms = ["facebook", "instagram", "gbp", null, "linkedin", "pinterest"];
+        expect(platforms.map((platform) => ({ platform })).filter(orPredicate(filter)).map((row) => row.platform))
+            .toEqual(["facebook", "instagram", "gbp", null]);
+    });
+
     it.each(["linkedin", "pinterest"])("leaves a %s post completely alone", async (platform) => {
         const { calls, client } = buildClient([scheduledRow(platform)]);
 

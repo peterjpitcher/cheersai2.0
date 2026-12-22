@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { readPinterestVaultToken, writePinterestVaultToken } from '@/lib/connections/pinterest-persist';
+import { readPinterestVaultToken, savePinterestConnection, writePinterestVaultToken } from '@/lib/connections/pinterest-persist';
 import { getPinterestAccessToken, refreshPinterestTokensDue } from '@/lib/connections/pinterest-token';
 
 import {
@@ -142,6 +142,81 @@ describe('getPinterestAccessToken', () => {
     fetchMock.mockResolvedValueOnce(minted());
     await expect(get({ forceRefresh: true })).resolves.toMatchObject({ ok: true, persisted: false });
     await expect(stored('refresh')).resolves.toBe('old-refresh');
+  });
+
+  /**
+   * The database client, with `meanwhile` run once just before the refresh's
+   * nth token_vault write: after it has claimed the row.
+   */
+  function interruptedAt(write: number, meanwhile: () => Promise<void>) {
+    const real = db.client();
+    let writes = 0;
+    return {
+      from(table: string) {
+        const query = real.from(table);
+        if (table !== 'token_vault') return query;
+        const upsert = query.upsert.bind(query);
+        query.upsert = ((...args: Parameters<typeof upsert>) => {
+          writes += 1;
+          if (writes !== write) return upsert(...args);
+          return {
+            then: (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) =>
+              meanwhile()
+                .then(() => upsert(...args))
+                .then(resolve, reject),
+          };
+        }) as typeof query.upsert;
+        return query;
+      },
+    } as ReturnType<typeof db.client>;
+  }
+
+  async function reconnect() {
+    // So the save's updated_at cannot fall in the same millisecond as the claim's.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await expect(
+      savePinterestConnection(db.client(), {
+        accountId: ACCOUNT,
+        account: { id: 'other', username: 'other-login', accountType: 'BUSINESS' },
+        board: { id: '999', name: 'Other board' },
+        tokens: {
+          accessToken: 'second-login-access',
+          refreshToken: 'second-login-refresh',
+          expiresAt: inDays(30),
+          refreshTokenExpiresAt: inDays(60),
+          scopes: [],
+        },
+      }),
+    ).resolves.toEqual({ success: true });
+  }
+
+  const errorLines = () => vi.mocked(console.error).mock.calls.flat().join('\n');
+
+  it('asks for a reconnect when the owner reconnects between the claim and the vault write', async () => {
+    await seed();
+    fetchMock.mockResolvedValueOnce(minted());
+    const result = await getPinterestAccessToken(interruptedAt(1, reconnect), ACCOUNT, {
+      client: CLIENT,
+      forceRefresh: true,
+    });
+    expect(result).toEqual({ ok: false, reason: 'reconnect_needed' });
+    // The old login's keys did land on top of the new login's.
+    await expect(stored('refresh')).resolves.toBe('new-refresh');
+    expect(row()).toMatchObject({ status: 'needs_action', display_name: 'other-login' });
+    expect(errorLines()).toContain('changed while a refreshed token was being stored');
+  });
+
+  it('asks for a reconnect when a reconnect is followed by a half-failed vault write', async () => {
+    await seed();
+    fetchMock.mockResolvedValueOnce(minted());
+    const client = interruptedAt(2, async () => {
+      await reconnect();
+      db.fail('token_vault', 'upsert');
+    });
+    const result = await getPinterestAccessToken(client, ACCOUNT, { client: CLIENT, forceRefresh: true });
+    expect(result).toEqual({ ok: false, reason: 'reconnect_needed' });
+    expect(row().status).toBe('needs_action');
+    expect(errorLines()).toContain('changed while a refreshed token was being stored');
   });
 
   it.each([401, 500])('leaves the connection alone on HTTP %i', async (status) => {
