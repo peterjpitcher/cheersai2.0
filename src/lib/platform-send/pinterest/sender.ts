@@ -1,7 +1,7 @@
 /**
  * Sends one pin. The PlatformSender contract is in ../senders.ts; this one is
- * built by a factory because it needs a way to force a token refresh and to
- * find the brand's default board. Server only.
+ * built by a factory because it needs a way to find the brand's default board.
+ * Server only.
  *
  * Creating a pin is not idempotent, so any answer that leaves it possible the
  * pin was made (a lost answer, a server error, a success without an id) is
@@ -9,20 +9,12 @@
  * or Pinterest's own wording.
  */
 
-import type { PinterestAccessTokenResult } from '@/lib/connections/pinterest-token';
-import {
-  PINTEREST_ID_PATTERN,
-  PinterestApiError,
-  createPinterestPin,
-  type PinterestPinInput,
-} from '@/lib/platform-send/pinterest/api';
+import { ReconnectNeededError } from '@/lib/platform-send/errors';
+import { PinterestApiError, createPinterestPin, type PinterestPinInput } from '@/lib/platform-send/pinterest/api';
 import type { PlatformSender, SendInput, SendResult } from '@/lib/platform-send/senders';
-
-export const PINTEREST_LIMITS = { title: 100, description: 800, altText: 500, link: 2048 } as const;
+import { PINTEREST_ID_PATTERN, PINTEREST_LIMITS, PIN_MESSAGES, isHttpsLink, pinLength } from '@/lib/publishing/pin';
 
 export interface PinterestSenderOptions {
-  /** A new access token for the brand, used once after a 401. */
-  refreshAccessToken: (accountId: string) => Promise<PinterestAccessTokenResult>;
   /** The board chosen when the brand connected, for a pin that names none. */
   getDefaultBoardId: (accountId: string, connectionId: string) => Promise<string | null>;
   apiBaseUrl?: string;
@@ -32,21 +24,10 @@ const failed = (code: string, reason: string): SendResult => ({ status: 'failed'
 
 const option = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
-/** Characters as Pinterest counts them, so an emoji is one and not two. */
-const length = (value: string): number => Array.from(value).length;
-
 const tooLong = (what: string, value: string, limit: number): SendResult | null =>
-  length(value) > limit
-    ? failed('too_long', `The pin ${what} is ${length(value)} characters. Pinterest allows ${limit}.`)
+  pinLength(value) > limit
+    ? failed('too_long', `The pin ${what} is ${pinLength(value)} characters. Pinterest allows ${limit}.`)
     : null;
-
-function isHttpsLink(value: string): boolean {
-  try {
-    return new URL(value).protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
 
 async function buildPin(
   input: SendInput,
@@ -57,6 +38,8 @@ async function buildPin(
   const altText = option(input.options.pinAltText);
   const description = input.body.trim();
 
+  if (!description) return { result: failed('no_content', PIN_MESSAGES.noDescription) };
+
   let boardId = option(input.options.pinBoardId);
   if (!boardId) {
     try {
@@ -66,11 +49,11 @@ async function buildPin(
     }
   }
   if (!PINTEREST_ID_PATTERN.test(boardId)) {
-    return { result: failed('board_missing', 'No Pinterest board is chosen for this pin. Choose a board, then try again.') };
+    return { result: failed('board_missing', PIN_MESSAGES.boardMissing) };
   }
 
   const imageUrl = input.mediaUrls[0];
-  if (!imageUrl) return { result: failed('image_missing', 'A pin needs an image. Add one, then try again.') };
+  if (!imageUrl) return { result: failed('image_missing', PIN_MESSAGES.noImage) };
 
   const overLimit =
     tooLong('title', title, PINTEREST_LIMITS.title) ??
@@ -79,7 +62,8 @@ async function buildPin(
     tooLong('link', link, PINTEREST_LIMITS.link);
   if (overLimit) return { result: overLimit };
 
-  if (link && !isHttpsLink(link)) {
+  if (!link) return { result: failed('link_missing', PIN_MESSAGES.linkMissing) };
+  if (!isHttpsLink(link)) {
     return { result: failed('link_not_https', 'The pin link must be a full web address starting with https.') };
   }
 
@@ -152,20 +136,19 @@ export function createPinterestSender(options: PinterestSenderOptions): Platform
       const first = await createOnce(input.accessToken, built.pin, input.signal, options.apiBaseUrl);
       if (first !== 'unauthorised') return first;
 
-      let refreshed: PinterestAccessTokenResult;
+      const reconnect: SendResult = { status: 'reconnect', reason: 'Pinterest no longer accepts the sign-in.' };
+      if (!input.refreshAccessToken) return reconnect;
+      let renewed: string;
       try {
-        refreshed = await options.refreshAccessToken(input.accountId);
-      } catch {
-        return { status: 'retry', reason: 'We could not renew the Pinterest sign-in just now.' };
-      }
-      if (!refreshed.ok) {
-        return refreshed.reason === 'try_again'
-          ? { status: 'retry', reason: 'We could not renew the Pinterest sign-in just now.' }
-          : { status: 'reconnect', reason: 'Pinterest no longer accepts the sign-in.' };
+        renewed = await input.refreshAccessToken();
+      } catch (error) {
+        return error instanceof ReconnectNeededError
+          ? reconnect
+          : { status: 'retry', reason: 'We could not renew the Pinterest sign-in just now.' };
       }
 
-      const second = await createOnce(refreshed.accessToken, built.pin, input.signal, options.apiBaseUrl);
-      return second === 'unauthorised' ? { status: 'reconnect', reason: 'Pinterest no longer accepts the sign-in.' } : second;
+      const second = await createOnce(renewed, built.pin, input.signal, options.apiBaseUrl);
+      return second === 'unauthorised' ? reconnect : second;
     },
   };
 }

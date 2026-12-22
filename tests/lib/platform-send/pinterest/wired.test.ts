@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { readPinterestVaultToken, writePinterestVaultToken } from '@/lib/connections/pinterest-persist';
+import { getPinterestAccessToken } from '@/lib/connections/pinterest-token';
 import { PINTEREST_SANDBOX_API_BASE_URL } from '@/lib/platform-send/pinterest/api';
 import { createWiredPinterestSender } from '@/lib/platform-send/pinterest/wired';
 import type { SendInput } from '@/lib/platform-send/senders';
@@ -38,22 +39,25 @@ afterEach(() => {
 });
 
 const input = (accountId = ACCOUNT): SendInput => ({
+  refreshAccessToken: async () => {
+    const token = await getPinterestAccessToken(db.client(), accountId, {
+      client: { clientId: 'app-id', clientSecret: 'app-secret', apiBaseUrl: PINTEREST_SANDBOX_API_BASE_URL },
+      forceRefresh: true,
+    });
+    if (!token.ok) throw new Error('not renewed');
+    return token.accessToken;
+  },
   accountId,
   connectionId: CONNECTION,
   accessToken: 'old-access',
+  platformAccountId: 'planner',
   body: 'A weekly planner.',
   mediaUrls: ['https://storage.example/a.jpg'],
-  options: {},
+  options: { pinLink: 'https://planandorganise.co.uk/x' },
   signal: new AbortController().signal,
 });
 
-const sender = () =>
-  createWiredPinterestSender({
-    db: db.client(),
-    clientId: 'app-id',
-    clientSecret: 'app-secret',
-    apiBaseUrl: PINTEREST_SANDBOX_API_BASE_URL,
-  });
+const sender = () => createWiredPinterestSender({ db: db.client(), apiBaseUrl: PINTEREST_SANDBOX_API_BASE_URL });
 
 describe('createWiredPinterestSender', () => {
   it('uses the stored default board and, after a 401, rotates the tokens on the same host', async () => {

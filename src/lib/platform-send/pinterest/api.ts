@@ -9,6 +9,8 @@
  * only and is never put in the error message or shown to anyone.
  */
 
+import { PINTEREST_ID_PATTERN } from '@/lib/publishing/pin';
+
 /** The production host. Pass `apiBaseUrl` to use another one. */
 export const PINTEREST_API_BASE_URL = 'https://api.pinterest.com/v5';
 /**
@@ -24,8 +26,7 @@ export const PINTEREST_MAX_BOARDS = 500;
 /** The sandbox can answer with empty pages that still carry a bookmark. */
 const MAX_BOARD_PAGES = 20;
 
-/** Board and pin ids are digits only. */
-export const PINTEREST_ID_PATTERN = /^\d{1,32}$/;
+export { PINTEREST_ID_PATTERN };
 
 export class PinterestApiError extends Error {
   constructor(

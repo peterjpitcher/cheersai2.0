@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { PinterestAccessTokenResult } from '@/lib/connections/pinterest-token';
+import { ReconnectNeededError } from '@/lib/platform-send/errors';
 import { createPinterestSender } from '@/lib/platform-send/pinterest/sender';
 import type { SendInput } from '@/lib/platform-send/senders';
 
@@ -8,9 +8,9 @@ import { ACCOUNT, CONNECTION, jsonResponse } from './test-db';
 
 const IMAGE = 'https://storage.example/signed.jpg?token=signed-secret';
 const fetchMock = vi.fn();
-const refreshAccessToken = vi.fn<(accountId: string) => Promise<PinterestAccessTokenResult>>();
+const refreshAccessToken = vi.fn<() => Promise<string>>();
 const getDefaultBoardId = vi.fn<(accountId: string, connectionId: string) => Promise<string | null>>();
-const sender = createPinterestSender({ refreshAccessToken, getDefaultBoardId });
+const sender = createPinterestSender({ getDefaultBoardId });
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -24,6 +24,8 @@ const input = (overrides: Partial<SendInput> = {}): SendInput => ({
   accountId: ACCOUNT,
   connectionId: CONNECTION,
   accessToken: 'access-token',
+  platformAccountId: 'account-1',
+  refreshAccessToken,
   body: 'A weekly planner.',
   mediaUrls: [IMAGE],
   options: { pinTitle: 'Planner', pinLink: 'https://planandorganise.co.uk/x', pinBoardId: '123', pinAltText: 'A planner' },
@@ -32,7 +34,7 @@ const input = (overrides: Partial<SendInput> = {}): SendInput => ({
 });
 
 const created = () => jsonResponse({ id: '987' }, 201);
-const renewed = (): PinterestAccessTokenResult => ({ ok: true, accessToken: 'new-token', expiresAt: 'x', refreshed: true });
+const linked = { pinLink: 'https://planandorganise.co.uk/x' };
 
 describe('sending a pin', () => {
   it('creates the pin from the variant options', async () => {
@@ -60,7 +62,7 @@ describe('sending a pin', () => {
 
   it('accepts a 200 and falls back to the default board', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ id: '987' }, 200));
-    await expect(sender.send(input({ options: {} }))).resolves.toMatchObject({ status: 'sent' });
+    await expect(sender.send(input({ options: linked }))).resolves.toMatchObject({ status: 'sent' });
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ board_id: '555' });
   });
 
@@ -71,6 +73,8 @@ describe('sending a pin', () => {
     ['long alt text', { options: { pinBoardId: '1', pinAltText: 'a'.repeat(501) } }, 'too_long'],
     ['a long link', { options: { pinBoardId: '1', pinLink: `https://a.example/${'a'.repeat(2048)}` } }, 'too_long'],
     ['an http link', { options: { pinBoardId: '1', pinLink: 'http://a.example' } }, 'link_not_https'],
+    ['no link', { options: { pinBoardId: '1' } }, 'link_missing'],
+    ['no words', { body: '  ' }, 'no_content'],
     ['a board that is not an id', { options: { pinBoardId: 'planning' } }, 'board_missing'],
   ])('refuses %s before calling Pinterest', async (_name, overrides, code) => {
     await expect(sender.send(input(overrides))).resolves.toMatchObject({ status: 'failed', code });
@@ -79,7 +83,7 @@ describe('sending a pin', () => {
 
   it('counts an emoji as one character', async () => {
     fetchMock.mockResolvedValueOnce(created());
-    const options = { pinBoardId: '1', pinTitle: '🎉'.repeat(100) };
+    const options = { ...linked, pinBoardId: '1', pinTitle: '🎉'.repeat(100) };
     await expect(sender.send(input({ options }))).resolves.toMatchObject({ status: 'sent' });
   });
 
@@ -95,34 +99,27 @@ describe('sending a pin', () => {
 describe('when Pinterest refuses', () => {
   it('refreshes once after a 401 and sends with the new token', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ code: 2 }, 401)).mockResolvedValueOnce(created());
-    refreshAccessToken.mockResolvedValueOnce(renewed());
+    refreshAccessToken.mockResolvedValueOnce('new-token');
     await expect(sender.send(input())).resolves.toMatchObject({ status: 'sent' });
-    expect(refreshAccessToken).toHaveBeenCalledWith(ACCOUNT);
+    expect(refreshAccessToken).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe('Bearer new-token');
   });
 
   it('asks for a reconnect after a second 401', async () => {
     fetchMock.mockImplementation(async () => jsonResponse({ code: 2 }, 401));
-    refreshAccessToken.mockResolvedValueOnce(renewed());
+    refreshAccessToken.mockResolvedValueOnce('new-token');
     await expect(sender.send(input())).resolves.toMatchObject({ status: 'reconnect' });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it.each([
-    ['reconnect_needed', 'reconnect'],
-    ['not_connected', 'reconnect'],
-    ['try_again', 'retry'],
-  ] as const)('after a 401, a refresh answering %s is %s', async (reason, status) => {
+  it.each<[string, Error, string]>([
+    ['the owner must reconnect', new ReconnectNeededError(), 'reconnect'],
+    ['a temporary failure', new Error('boom'), 'retry'],
+  ])('after a 401, when %s', async (_name, error, status) => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ code: 2 }, 401));
-    refreshAccessToken.mockResolvedValueOnce({ ok: false, reason });
+    refreshAccessToken.mockRejectedValueOnce(error);
     await expect(sender.send(input())).resolves.toMatchObject({ status });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('retries when the refresh itself throws', async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse({ code: 2 }, 401));
-    refreshAccessToken.mockRejectedValueOnce(new Error('boom'));
-    await expect(sender.send(input())).resolves.toMatchObject({ status: 'retry' });
   });
 
   it.each([

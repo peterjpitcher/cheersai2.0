@@ -71,6 +71,11 @@ const serverEnv = {
   // The LinkedIn company page connection. Optional: the card says it is not set up without them.
   LINKEDIN_CLIENT_ID: readOptionalEnv("LINKEDIN_CLIENT_ID"),
   LINKEDIN_CLIENT_SECRET: readOptionalEnv("LINKEDIN_CLIENT_SECRET"),
+  // The Pinterest connection, optional in the same way. The base URL is only for
+  // using Pinterest's sandbox host while the app has Trial access.
+  PINTEREST_CLIENT_ID: readOptionalEnv("PINTEREST_CLIENT_ID"),
+  PINTEREST_CLIENT_SECRET: readOptionalEnv("PINTEREST_CLIENT_SECRET"),
+  PINTEREST_API_BASE_URL: readOptionalEnv("PINTEREST_API_BASE_URL"),
   INSTAGRAM_APP_ID: readOptionalEnv("INSTAGRAM_APP_ID"),
   INSTAGRAM_APP_SECRET: readOptionalEnv("INSTAGRAM_APP_SECRET"),
   INSTAGRAM_VERIFY_TOKEN: readOptionalEnv("INSTAGRAM_VERIFY_TOKEN"),

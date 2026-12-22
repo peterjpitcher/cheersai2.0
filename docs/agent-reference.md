@@ -112,6 +112,8 @@ Route that exists but is not in `vercel.json`: `/api/cron/publish` (a 410 tombst
 | `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`, `INSTAGRAM_VERIFY_TOKEN` | Instagram app credentials and webhook verification token |
 | `META_GRAPH_VERSION`, `NEXT_PUBLIC_META_GRAPH_VERSION` | Pinned Graph API version (server and client) |
 | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` | The LinkedIn app for company page posting (server only, optional). Without both, the LinkedIn card says the connection is not set up yet. Redirect URI `${NEXT_PUBLIC_SITE_URL}/api/oauth/linkedin/callback` |
+| `PINTEREST_CLIENT_ID`, `PINTEREST_CLIENT_SECRET` | The Pinterest app for pins (server only, optional). Without both, the Pinterest card says the connection is not set up. Redirect URI `${NEXT_PUBLIC_SITE_URL}/api/oauth/pinterest/callback` |
+| `PINTEREST_API_BASE_URL` | Optional. Sign-in token calls and API calls use this host instead of `https://api.pinterest.com/v5`, for Pinterest's sandbox. Brands must reconnect after it changes |
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | OpenAI key; copy model override (default `gpt-5.5`, `DEFAULT_COPY_MODEL` in `src/lib/ai/models.ts`; image tagging keeps `gpt-4o-mini`) |
 | `RESEND_API_KEY`, `RESEND_FROM` | Transactional email; from address in the form `Name <address>` |
 | `CRON_SECRET` | Header secret for all `/api/cron/*` routes |
