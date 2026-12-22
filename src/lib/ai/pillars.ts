@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { isHospitalityBusiness } from "@/lib/ai/business-type";
+
 export const CONTENT_PILLARS = {
   food_drink: {
     label: "Food & Drink",
@@ -66,10 +68,14 @@ export const contentPillarSchema = z.enum([
  * Multi-word phrases come before single words in the alternation so they
  * match first (regex alternation is left-to-right).
  */
-const PILLAR_PATTERNS: Record<ContentPillar, RegExp> = (() => {
-  const result = {} as Record<ContentPillar, RegExp>;
+function compilePatterns(
+  keywordsFor: (key: ContentPillar) => readonly string[],
+): Partial<Record<ContentPillar, RegExp>> {
+  const result: Partial<Record<ContentPillar, RegExp>> = {};
   for (const key of CONTENT_PILLAR_KEYS) {
-    const kws = CONTENT_PILLARS[key].keywords;
+    const kws = keywordsFor(key);
+    // An empty list would compile to a pattern that matches every word boundary.
+    if (!kws.length) continue;
     // Sort longest-first so multi-word phrases get priority in alternation
     const sorted = [...kws].sort((a, b) => b.length - a.length);
     const escaped = sorted.map((kw) =>
@@ -78,7 +84,24 @@ const PILLAR_PATTERNS: Record<ContentPillar, RegExp> = (() => {
     result[key] = new RegExp(`\\b(?:${escaped.join("|")})\\b`, "gi");
   }
   return result;
-})();
+}
+
+const PILLAR_PATTERNS = compilePatterns((key) => CONTENT_PILLARS[key].keywords);
+
+/**
+ * A general business keeps the same six stored values (content_items has a CHECK
+ * on them, so a new one would need a migration) but is never scored on pub words:
+ * no food and drink, and only "event" counts as an event ("live" would catch
+ * "our new site is live").
+ */
+const GENERAL_PILLAR_PATTERNS = compilePatterns((key) => {
+  if (key === "food_drink") return [];
+  if (key === "events") return ["event"];
+  return CONTENT_PILLARS[key].keywords.filter((keyword) => keyword !== "barman");
+});
+
+/** The most neutral of the six for a general business: how the work gets done. */
+const GENERAL_DEFAULT_PILLAR: ContentPillar = "behind_scenes";
 
 /** Tie-break order: events > seasonal > customer_love > behind_scenes > people > food_drink */
 const TIE_BREAK_ORDER: ContentPillar[] = [
@@ -93,11 +116,15 @@ const TIE_BREAK_ORDER: ContentPillar[] = [
 /**
  * Infer the content pillar from the post title and prompt.
  * Uses score-based matching, pillar with the most keyword hits wins.
- * Ties broken by TIE_BREAK_ORDER. Default: food_drink.
+ * Ties broken by TIE_BREAK_ORDER. Default: food_drink, or behind_scenes for a
+ * brand that is not a hospitality venue.
  */
-export function inferContentPillar(title: string, prompt: string): ContentPillar {
+export function inferContentPillar(title: string, prompt: string, businessType?: string | null): ContentPillar {
+  const hospitality = isHospitalityBusiness(businessType);
+  const fallback: ContentPillar = hospitality ? "food_drink" : GENERAL_DEFAULT_PILLAR;
+  const patterns = hospitality ? PILLAR_PATTERNS : GENERAL_PILLAR_PATTERNS;
   const text = `${title} ${prompt}`.toLowerCase();
-  if (!text.trim()) return "food_drink";
+  if (!text.trim()) return fallback;
 
   const scores: Record<ContentPillar, number> = {
     food_drink: 0,
@@ -109,13 +136,14 @@ export function inferContentPillar(title: string, prompt: string): ContentPillar
   };
 
   for (const key of CONTENT_PILLAR_KEYS) {
-    const pattern = PILLAR_PATTERNS[key];
+    const pattern = patterns[key];
+    if (!pattern) continue;
     const matches = text.match(pattern);
     pattern.lastIndex = 0;
     scores[key] = matches?.length ?? 0;
   }
 
-  let best: ContentPillar = "food_drink";
+  let best: ContentPillar = fallback;
   let bestScore = 0;
 
   for (const key of TIE_BREAK_ORDER) {
@@ -138,6 +166,7 @@ export function inferContentPillar(title: string, prompt: string): ContentPillar
 export function buildPillarNudge(
   inferredPillar: ContentPillar,
   recentPillars: string[],
+  businessType?: string | null,
 ): string | null {
   const validRecent = recentPillars.filter(
     (p): p is ContentPillar => p in CONTENT_PILLARS,
@@ -148,7 +177,10 @@ export function buildPillarNudge(
   if (!lastTwo.every((p) => p === inferredPillar)) return null;
 
   // Suggest 2 alternative pillars
-  const alternatives = CONTENT_PILLAR_KEYS.filter((k) => k !== inferredPillar).slice(0, 2);
+  const hospitality = isHospitalityBusiness(businessType);
+  const alternatives = CONTENT_PILLAR_KEYS.filter(
+    (k) => k !== inferredPillar && (hospitality || k !== "food_drink"),
+  ).slice(0, 2);
   const altLabels = alternatives.map((k) => CONTENT_PILLARS[k].label);
 
   return `Recent posts have focused on ${CONTENT_PILLARS[inferredPillar].label}. If possible, try a different angle, e.g., frame this from the ${altLabels.join(" or ")} perspective.`;

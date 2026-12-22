@@ -1,5 +1,6 @@
 import { DateTime } from "luxon";
 
+import { isHospitalityBusiness } from "@/lib/ai/business-type";
 import {
   containsEmDash,
   removeBannedPhraseSentences,
@@ -177,6 +178,7 @@ export function applyChannelRules({
   platform,
   placement,
   scheduledFor,
+  businessType,
 }: {
   body: string;
   platform: Platform;
@@ -184,6 +186,8 @@ export function applyChannelRules({
   context?: Record<string, unknown> | null;
   advanced?: Partial<InstantPostAdvancedOptions> | null;
   scheduledFor?: Date | null;
+  /** brand_profile.business_type; left out means hospitality, so the pub checks apply. */
+  businessType?: string | null;
 }): ChannelRuleResult {
   const repairs: string[] = [];
   const contract = resolveContract({ platform, placement, advanced, context, scheduledFor });
@@ -202,7 +206,7 @@ export function applyChannelRules({
     repairs.push("blocked_tokens_removed");
   }
 
-  const allowedClaims = resolveAllowedClaimCodes(context);
+  const allowedClaims = resolveAllowedClaimCodes(context, businessType);
   const claimRemoval = stripDisallowedClaims(output, allowedClaims);
   if (claimRemoval.removedCodes.length) {
     output = claimRemoval.value;
@@ -379,6 +383,7 @@ export function lintContent({
   context,
   advanced,
   scheduledFor,
+  businessType,
 }: {
   body: string;
   platform: Platform;
@@ -386,6 +391,8 @@ export function lintContent({
   context?: Record<string, unknown> | null;
   advanced?: Partial<InstantPostAdvancedOptions> | null;
   scheduledFor?: Date | null;
+  /** brand_profile.business_type; left out means hospitality, so the pub checks apply. */
+  businessType?: string | null;
 }): LintResult {
   const contract = resolveContract({ platform, placement, advanced, context, scheduledFor });
   const issues: LintIssue[] = [];
@@ -422,7 +429,7 @@ export function lintContent({
     issues.push({ code, message: "Banned phrases detected in output.", severity: resolveSeverity(code) });
   }
 
-  const allowedClaims = resolveAllowedClaimCodes(context);
+  const allowedClaims = resolveAllowedClaimCodes(context, businessType);
   const claimIssues = detectDisallowedClaims(trimmed, allowedClaims);
   for (const issue of claimIssues) {
     const code = `claim_${issue}`;
@@ -469,7 +476,9 @@ export function lintContent({
     const ctaUrl = getContextString(context, "ctaUrl");
     if (platform === "facebook" && ctaUrl) {
       const menuUrl = getContextString(context, "screening_menu_url");
-      const verifiedTournamentMenu = context?.source === "tournament" && context?.screening_sport === "rugby_union"
+      // The verified menu link is a pub's own page, so only a hospitality brand may carry it.
+      const verifiedTournamentMenu = isHospitalityBusiness(businessType)
+        && context?.source === "tournament" && context?.screening_sport === "rugby_union"
         && ["https://www.the-anchor.pub/sunday-roast", "https://www.the-anchor.pub/food-menu"].includes(menuUrl ?? "")
         ? menuUrl : null;
       const onlyCta = urls.every((url) => url === ctaUrl || url === verifiedTournamentMenu);
@@ -975,7 +984,16 @@ function getContextStringArray(context: Record<string, unknown> | null | undefin
   return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
 }
 
-function resolveAllowedClaimCodes(context?: Record<string, unknown> | null) {
+/**
+ * Claim checks this post is excused. Kitchen and food-service times are a venue's
+ * checks: a general business's copy is never cut for them.
+ */
+function resolveAllowedClaimCodes(context?: Record<string, unknown> | null, businessType?: string | null) {
+  const venueOnly = isHospitalityBusiness(businessType) ? [] : ["food_time"];
+  return [...venueOnly, ...resolveProofPointClaimCodes(context)];
+}
+
+function resolveProofPointClaimCodes(context?: Record<string, unknown> | null) {
   const mode = getContextString(context, "proofPointMode");
   if (!mode || mode === "off") return [];
   const selected = getContextStringArray(context, "proofPointsSelected");

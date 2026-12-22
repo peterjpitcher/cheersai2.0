@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import type { ContentBrief } from '@/features/create/schemas/content-schemas';
+import { isHospitalityBusiness } from '@/lib/ai/business-type';
 import { generatePlatformCopy } from '@/lib/ai/generate';
 import { findCopyIssues, postprocessCopy, type PostprocessResult } from '@/lib/ai/postprocess';
 import { INSTAGRAM_HASHTAG_LIMIT, buildSystemPrompt, buildUserPrompt } from '@/lib/ai/prompts';
@@ -166,12 +167,14 @@ export async function writeCopy(input: WriteCopyInput): Promise<WriteCopyResult>
     brief: brief as unknown as Record<string, unknown>,
     scheduledAt,
   });
+  const generalBusiness = !isHospitalityBusiness(brand.businessType);
   const userPrompt = buildUserPrompt(brief, modifier, {
     scheduledAt,
     media: media?.length ? media : undefined,
     slotLabel,
     ...temporal,
     campaign,
+    generalBusiness,
   });
   const temperature = getTemperature(brief.contentType);
   const postprocessConfig: Parameters<typeof postprocessCopy>[1] = {
@@ -186,6 +189,7 @@ export async function writeCopy(input: WriteCopyInput): Promise<WriteCopyResult>
     allowedRelativeWording: temporal.allowedRelativeWording,
     protectedTerms: [brief.title, brief.contentType === 'event' ? brief.eventName : ''].filter(Boolean),
     eventName: brief.contentType === 'event' ? brief.eventName : null,
+    generalBusiness,
   };
 
   const first = postprocessCopy(

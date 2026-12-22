@@ -91,7 +91,9 @@ export async function getPublishReadinessIssues({
   const { promptContext, scheduledFor } = await loadContentContext({ supabase, contentId });
   const screeningIssue = await getTournamentContentIssue(supabase, accountId, promptContext);
   if (screeningIssue) issues.push({ code: 'screening_review_required', message: screeningIssue });
+  const businessType = await loadBusinessType({ supabase, accountId });
   const lint = lintContent({
+    businessType,
     body,
     platform,
     placement,
@@ -198,6 +200,30 @@ async function loadConnection({
   }
 
   return data ?? null;
+}
+
+/**
+ * The brand's business type, which decides whether the venue-only copy checks
+ * apply. Unreadable counts as unset, so the checks stay on rather than a post
+ * being refused over a profile read.
+ */
+async function loadBusinessType({
+  supabase,
+  accountId,
+}: {
+  supabase: SupabaseClient;
+  accountId: string;
+}): Promise<string | null> {
+  try {
+    const { data, error } = await supabase
+      .from("brand_profile")
+      .select("business_type")
+      .eq("account_id", accountId)
+      .maybeSingle<{ business_type: string | null }>();
+    return error ? null : (data?.business_type ?? null);
+  } catch {
+    return null;
+  }
 }
 
 async function hasVaultAccessToken(supabase: SupabaseClient, connectionId: string) {
