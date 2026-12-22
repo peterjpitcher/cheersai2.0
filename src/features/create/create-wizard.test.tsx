@@ -6,6 +6,8 @@ import type { UseFormReturn, FieldValues } from 'react-hook-form';
 import { createScheduledBatch } from '@/app/actions/content';
 import { ToastProvider } from '@/components/providers/toast-provider';
 import { CreateWizard } from '@/features/create/create-wizard';
+import { contentBriefSubmissionSchema } from '@/features/create/schemas/content-schemas';
+import type { ScheduleSlot } from '@/types/content';
 
 /**
  * The real wizard and the real Generate step. The Brief, Media and Schedule
@@ -16,6 +18,9 @@ import { CreateWizard } from '@/features/create/create-wizard';
 const REFUSAL = 'Connect LinkedIn before scheduling this post.';
 
 const platforms = vi.hoisted(() => ({ ticked: ['linkedin'] as string[] }));
+const scheduled = vi.hoisted(() => ({
+  slot: { key: 'manual:1', date: '2027-12-31', time: '11:00', source: 'manual' as const },
+}));
 
 // The shared stub in tests/setup.ts makes a new `motion.div` on every render,
 // which remounts the step and loses its state. The wizard needs a stable one.
@@ -66,7 +71,25 @@ vi.mock('@/features/create/steps/brief-step', () => ({
   ),
 }));
 vi.mock('@/features/create/steps/media-step', () => ({ MediaStep: () => null }));
-vi.mock('@/features/create/steps/schedule-step', () => ({ ScheduleStep: () => null }));
+vi.mock('@/features/create/steps/schedule-step', () => ({
+  ScheduleStep: ({
+    onPublishModeChange,
+    onSlotsChange,
+  }: {
+    onPublishModeChange: (mode: 'now' | 'schedule') => void;
+    onSlotsChange: (slots: ScheduleSlot[]) => void;
+  }) => (
+    <button
+      type="button"
+      onClick={() => {
+        onPublishModeChange('schedule');
+        onSlotsChange([scheduled.slot]);
+      }}
+    >
+      Pick a date
+    </button>
+  ),
+}));
 
 afterEach(() => {
   cleanup();
@@ -120,5 +143,37 @@ describe('<CreateWizard /> instant post, Post Now', () => {
     fireEvent.click(post);
     await waitFor(() => expect(createScheduledBatch).toHaveBeenCalledTimes(1));
     expect(await screen.findByText(REFUSAL)).toBeInTheDocument();
+  });
+});
+
+describe('<CreateWizard /> instant post, Schedule', () => {
+  it.each([
+    ['in winter (GMT)', '2027-12-31'],
+    ['in summer (BST)', '2027-07-01'],
+  ])('sends a brief the server accepts %s', async (_name, date) => {
+    platforms.ticked = ['linkedin'];
+    scheduled.slot = { ...scheduled.slot, date };
+    // The first check the server makes on the brief, then its refusal.
+    vi.mocked(createScheduledBatch).mockImplementation(async ({ contentType, brief }) => {
+      const parsed = contentBriefSubmissionSchema.safeParse({ ...brief, contentType });
+      return { error: parsed.success ? REFUSAL : parsed.error.issues[0]?.message };
+    });
+
+    await goToSchedule();
+    fireEvent.click(screen.getByRole('button', { name: 'Pick a date' }));
+    next();
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate Content' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Approve this post/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Schedule approved \(1\)/ }));
+
+    expect(await screen.findByText(REFUSAL)).toBeInTheDocument();
+
+    // Back to the Brief: Next checks the whole brief, the hidden time included.
+    for (const step of [3, 2, 1]) {
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      await screen.findByText(new RegExp(`Step ${step} of 4`));
+    }
+    next();
+    expect(await screen.findByText(/Step 2 of 4/)).toBeInTheDocument();
   });
 });

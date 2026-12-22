@@ -132,7 +132,10 @@ const baseContentSchema = z.object({
 export const instantPostBriefSchema = baseContentSchema.extend({
   contentType: z.literal('instant_post'),
   publishMode: z.enum(['now', 'schedule']),
-  scheduledFor: z.string().datetime().optional(),
+  // The wizard writes London time with its offset (+00:00 in GMT, +01:00 in
+  // BST), so a Z-only check refuses every scheduled post. A time with no zone at
+  // all is still refused.
+  scheduledFor: z.string().datetime({ offset: true }).optional(),
 });
 
 export const storyBriefSchema = baseContentSchema.extend({
