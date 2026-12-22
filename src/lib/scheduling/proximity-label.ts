@@ -4,7 +4,6 @@ import type { CampaignTiming } from "./campaign-timing";
 import { getNextWeeklyOccurrenceForDays } from "./campaign-timing";
 import { formatEventDateLong } from "@/lib/utils/date";
 import { MAX_STORY_PROMPT_LENGTH } from "@/lib/banner/text";
-import type { MetaPlatform } from '@/lib/platforms/registry';
 
 // Duplicated in supabase/functions/publish-queue/banner-label.ts — keep in sync
 export type ProximityLabel = string | null;
@@ -227,7 +226,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function readStoryBookingLink(promptContext: unknown, platform: MetaPlatform): string | null {
+function readStoryBookingLink(promptContext: unknown, platform: "facebook" | "instagram"): string | null {
   const ctaLinks = asRecord(asRecord(asRecord(promptContext)?.brief)?.ctaLinks);
   const raw = ctaLinks?.[platform];
   if (typeof raw !== "string") return null;

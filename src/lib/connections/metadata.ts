@@ -4,6 +4,7 @@
  */
 
 import type { MetaPlatform } from '@/lib/platforms/registry';
+
 export type ConnectionProvider = MetaPlatform | "gbp";
 
 export interface ConnectionMetadataResult {
