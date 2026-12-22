@@ -20,6 +20,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { MediaFrame, resolveMediaPlacement } from '@/components/media/media-frame';
 import { MediaPicker } from '@/features/create/media/media-picker';
+import { POST_NOW_SLOT_KEY } from '@/features/create/generation-context';
 import { isStoryAssetSelectable } from '@/features/create/media-attachment-selector';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PlatformBadge } from '@/components/ui/platform-badge';
@@ -346,7 +347,7 @@ export function GenerateStep({
   const effectiveSlots: ScheduleSlot[] = useMemo(() =>
     publishMode === 'now' && selectedSlots.length === 0
       ? [{
-          key: 'now',
+          key: POST_NOW_SLOT_KEY,
           date: DateTime.now().setZone(DEFAULT_TIMEZONE).toFormat('yyyy-MM-dd'),
           time: DateTime.now().setZone(DEFAULT_TIMEZONE).toFormat('HH:mm'),
           source: 'manual' as const,
@@ -381,7 +382,7 @@ export function GenerateStep({
       const existing = generatedSlotCopies.find((copy) => copy.slotKey === slot.key);
       return {
         slotKey: slot.key,
-        scheduledAt: publishMode === 'now' && slot.key === 'now' ? null : slotToIso(slot),
+        scheduledAt: publishMode === 'now' && slot.key === POST_NOW_SLOT_KEY ? null : slotToIso(slot),
         label: slot.label,
         copy: createEmptyStoryCopy(),
         warnings: [],
@@ -548,7 +549,7 @@ export function GenerateStep({
       if (!existing) {
         byKey.set(slot.key, {
           slotKey: slot.key,
-          scheduledAt: publishMode === 'now' && slot.key === 'now' ? null : slotToIso(slot),
+          scheduledAt: publishMode === 'now' && slot.key === POST_NOW_SLOT_KEY ? null : slotToIso(slot),
           label: slot.label,
           copy: null,
           warnings: [],
@@ -599,7 +600,7 @@ export function GenerateStep({
         emit();
 
         try {
-          const slotIso = publishMode === 'now' && slot.key === 'now'
+          const slotIso = publishMode === 'now' && slot.key === POST_NOW_SLOT_KEY
             ? null
             : slotToIso(slot);
           // Built when this slot's turn comes, so it sees the copy of every
@@ -695,7 +696,7 @@ export function GenerateStep({
     onSlotCopiesChange(updated);
 
     try {
-      const slotIso = publishMode === 'now' && slot.key === 'now'
+      const slotIso = publishMode === 'now' && slot.key === POST_NOW_SLOT_KEY
         ? null
         : slotToIso(slot);
       // A post rewritten on its own is told how every other post in its
@@ -1074,7 +1075,7 @@ export function GenerateStep({
 
                   {/* Date/time */}
                   <span className="text-sm font-medium text-foreground">
-                    {slot.key === 'now' ? 'Publish Now' : formatSlotHeader(slot)}
+                    {slot.key === POST_NOW_SLOT_KEY ? 'Publish Now' : formatSlotHeader(slot)}
                   </span>
 
                   {/* Label badge */}
