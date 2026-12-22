@@ -315,3 +315,32 @@ describe('validateScheduleBatch', () => {
     expect(reason).toMatch(/can be promoted from Thursday 19th November/);
   });
 });
+
+describe('scheduleContentBatch for a scheduled LinkedIn instant post with no connection', () => {
+  // The wizard's own time format: London, with its offset rather than a Z.
+  it.each([
+    ['GMT', '2027-12-31T11:00:00.000+00:00'],
+    ['BST', '2027-07-01T11:00:00.000+01:00'],
+  ])('gets as far as the connection check (%s)', async (_zone, scheduledFor) => {
+    const { db, writes } = fakeDb({ accounts: [{ id: 'acc-1', linkedin_enabled: true }] });
+
+    const result = await scheduleContentBatch(db, 'acc-1', {
+      contentType: 'instant_post',
+      brief: { title: 'News', platforms: ['linkedin'], publishMode: 'schedule', scheduledFor },
+      selectedMediaIds: [],
+      slotCopies: [
+        {
+          slotKey: 'manual:1',
+          scheduledAt: scheduledFor,
+          copy: { facebook: { body: '' }, instagram: { body: '' }, linkedin: { body: 'News from the pub.' } },
+          mediaIds: [],
+        },
+      ],
+      platforms: ['linkedin'],
+      mode: 'schedule',
+    });
+
+    expect(result).toEqual({ error: 'Connect LinkedIn before scheduling this post.' });
+    expect(writes).toEqual([]);
+  });
+});

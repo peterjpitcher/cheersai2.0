@@ -35,6 +35,7 @@ import {
   mergeLibraryItems,
   type ArtworkAttribution,
 } from '@/features/create/artwork-selection';
+import { isGenerationContextStale } from '@/features/create/generation-context';
 import type { ArtworkUiState, ArtworkUiStatus } from '@/features/create/artwork-status';
 import { GenerateStep } from '@/features/create/steps/generate-step';
 import { MediaStep } from '@/features/create/steps/media-step';
@@ -655,13 +656,7 @@ export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizar
                 libraryItems={libraryItems}
                 onLibraryUpdate={setLibraryItems}
                 bannerDefaults={bannerDefaults}
-                isContextStale={
-                  lastGenerationContext !== null && (
-                    JSON.stringify([...lastGenerationContext.mediaIds].sort()) !== JSON.stringify([...selectedMediaIds].sort()) ||
-                    JSON.stringify(lastGenerationContext.slots.map(s => `${s.key}:${s.date}:${s.time}:${s.label ?? ''}`).sort()) !==
-                    JSON.stringify(selectedSlots.map(s => `${s.key}:${s.date}:${s.time}:${s.label ?? ''}`).sort())
-                  )
-                }
+                isContextStale={isGenerationContextStale(lastGenerationContext, selectedMediaIds, selectedSlots)}
                 onGeneratedWithContext={(ctx: GenerationBatchContext) => setLastGenerationContext(ctx)}
                 onSaveDraft={async () => {
                   if (!draftId) return;
