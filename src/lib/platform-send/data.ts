@@ -97,7 +97,18 @@ export async function retryPlatformSendJob(
     .eq('id', job.id)
     .eq('state', job.state)
     .select('id');
-  if (updateError || !updated?.length) {
+  if (!updateError && !updated?.length) {
+    // The job changed under us, most likely another retry of the same post won.
+    // Leave the post alone: undoing it here would cancel that retry.
+    const { data: current } = await db
+      .from('platform_send_jobs')
+      .select('state')
+      .eq('account_id', accountId)
+      .eq('id', job.id)
+      .maybeSingle<{ state: string }>();
+    return current?.state === 'pending' ? { success: true } : failure;
+  }
+  if (updateError) {
     // Put the post back, so it does not look scheduled with nothing to send it.
     await db
       .from('content_items')
