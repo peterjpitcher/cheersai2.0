@@ -63,8 +63,8 @@ Cost: not verified for either platform; neither page read mentioned a charge.
 
 1. LinkedIn and Pinterest become real platform values. A LinkedIn post or a pin is its own content item with its own wording, image and time, like Facebook and Instagram, so the create wizard, planner and library treat it the same way. The Google route (a copy made from the Facebook post) does not fit: Plan and Organise's pins need their own title, link and tall image.
 2. Each brand only sees its own platforms. Two new super-admin switches on `accounts`, `linkedin_enabled` and `pinterest_enabled`, default off, set with the existing `setBrandFeature` screen. The Anchor never sees either.
-3. The live publish worker is not taught the new platforms. It gets one small change: it leaves LinkedIn and Pinterest content and jobs alone, where today it would mark them failed. Facebook and Instagram code in the worker is not touched.
-4. A new sender in the Next.js app sends LinkedIn and Pinterest posts, run by a new every-minute cron, built on the Google sender's proven mechanics (claim before sending, backoff, one token per run, refresh on 401) and on the existing adapter interface (`src/lib/providers/types.ts`). It works from `publish_jobs` with production's existing status names, so the planner's states, the retry screen and the hourly failure email work unchanged. It applies the billing hold and writes the publish audit log.
+3. The live publish worker is not taught the new platforms. It gets one small change, in `ensureJobsForScheduledContent`: it skips LinkedIn and Pinterest content, where today it would mark it failed. Facebook and Instagram code in the worker is not touched.
+4. A new sender in the Next.js app sends LinkedIn and Pinterest posts, run by a new every-minute cron, built on the Google sender's proven mechanics (claim before sending, backoff, one token per run, refresh on 401) and on the existing adapter interface (`src/lib/providers/types.ts`). It has its own queue table (`platform_send_jobs`, one row per content item, `account_id`-scoped, with RLS and explicit grants) and never writes a `publish_jobs` row for these platforms. That matters because the worker takes its 20 due jobs from `publish_jobs` with no platform filter and resets any job stuck for 15 minutes (`worker.ts:589-609`): sharing the table would let new-platform jobs crowd out or be re-sent by the worker. With a separate table, The Anchor's queue never contains anything new. The cost is that the planner's status, the retry screen and the hourly failure email each learn to read the second table, as they did for Google. The sender applies the billing hold and writes the publish audit log.
 5. Token refresh lives in the app, beside Google's: refresh on use, plus a daily job that renews any LinkedIn or Pinterest token that is within 14 days of expiry. The expiry warning cron learns the two new names.
 6. Wording becomes brand-aware: the quick-post prompt, default pillars and booking-line rules use the brand's business type, and only fall back to pub wording when the brand is a hospitality venue. LinkedIn and Pinterest get their own copy rules (length, hashtags, link handling), fed by the same per-platform prompt structure.
 7. Pinterest needs three new inputs per pin: a board (picked at connection time as the default, changeable per pin), a title and a destination link. It also needs a 2:3 image size (1000 x 1500) made in the browser with the others.
@@ -72,6 +72,10 @@ Cost: not verified for either platform; neither page read mentioned a charge.
 Why not the other two routes: adding the platforms to the edge function puts new sign-in and refresh code inside the 2,149-line worker that carries every Anchor post, written a second time because that function cannot share code with the app. Moving production to the newer path first is a publishing cutover for The Anchor with a status-name change and four features to port; it is worth doing one day, but not as a precondition here.
 
 ## Pieces (each ships on its own, in this order)
+
+### Piece 0: first-level access, started by Peter now
+
+Both platforms gate even test use behind an application, and Pieces 3 and 5 cannot be tested without it: LinkedIn's Community Management API Development tier is itself "initial approval", and Pinterest's developer account needs a business account and gives Trial access first. These are the first two items under "Only Peter can do".
 
 ### Piece 1: brands and brand-aware wording
 
@@ -82,7 +86,8 @@ Why not the other two routes: adding the platforms to the edge function puts new
 ### Piece 2: foundations, invisible until switched on
 
 - Migration: widen the three platform rules to add `linkedin` and `pinterest`; add `accounts.linkedin_enabled` and `accounts.pinterest_enabled` (boolean, default false). Additive only.
-- Worker: ignore the two new platforms in `ensureJobsForScheduledContent` and in job selection. Deployed and verified on The Anchor's next post before any new-platform content can exist.
+- Migration also creates `platform_send_jobs` (RLS on, grants stated, no anon access).
+- Worker: skip the two new platforms in `ensureJobsForScheduledContent`. Deployed and verified on The Anchor's next post before any new-platform content can exist. The app's enqueue step (`src/lib/publishing/queue.ts`) writes to `platform_send_jobs`, never `publish_jobs`, for these platforms.
 - Types and constants: `Platform` gains the two values; every list keyed on platform is driven from one place, filtered by the brand's switches.
 
 ### Piece 3: LinkedIn connection
@@ -101,7 +106,7 @@ Why not the other two routes: adding the platforms to the edge function puts new
 
 - Pinterest adapter: image pin with board, title, description, link and alt text. 2:3 image size. Wizard fields for title, link and board.
 
-### Piece 7: approvals
+### Piece 7: the upgrades
 
 - Record the demo videos from the working connection screens and apply for Pinterest Standard access and, if Development tier proves too small, LinkedIn Standard tier. Until Pinterest approves, pins stay visible only to the account owner.
 
@@ -111,14 +116,15 @@ TikTok, video, analytics for the two new platforms (the planner shows sent or fa
 
 ## Risks and how each is held
 
-- The Anchor's publishing. The only change on its path is the worker's ignore list. Held by: unit tests that Facebook and Instagram selection is unchanged, deploy outside a posting minute, and a check that the next Anchor post goes out.
+- The Anchor's publishing. The only change on its path is the worker's skip in `ensureJobsForScheduledContent`; `publish_jobs` never holds a new-platform row. Held by: unit tests that Facebook and Instagram selection is unchanged, deploy outside a posting minute, and a check that the next Anchor post goes out.
+- Own-brand use. TikTok refuses tools that post only to the developer's own accounts. Neither LinkedIn's nor Pinterest's pages were found to say the same, but LinkedIn describes its product as managing pages "for clients", and this was not confirmed either way. CheersAI is a product offered to venues, which is the honest description on both forms.
 - Approval refused or slow. Pinterest Standard and LinkedIn access are the platforms' decisions. Held by: building connection first so the videos can be made early; LinkedIn Development tier may be enough by itself.
 - A token that quietly dies. Held by: daily refresh, a warning 7 days ahead through the existing cron, and `needs_action` on refusal.
 - A post on the wrong brand's page. Held by: per-brand switches, and every query scoped by `account_id` as the tenancy rule requires.
 
 ## Rollback
 
-Switch the brand's platform switch off: the platform disappears from that brand and nothing new is queued. The widened rules, the two columns and the worker's ignore list are harmless when unused and stay. Each piece is a separate PR and reverts on its own.
+Switch the brand's platform switch off: the platform disappears from that brand and nothing new is queued. The widened rules, the two columns, the empty queue table and the worker's skip are harmless when unused and stay. Each piece is a separate PR and reverts on its own.
 
 ## Only Peter can do
 
