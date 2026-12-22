@@ -1,23 +1,25 @@
 'use client';
 
-import { Facebook, Globe, Instagram, Linkedin, Store } from 'lucide-react';
+import { Facebook, Globe, Instagram, Linkedin, Pin, Store } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { CreatablePlatform } from '@/lib/platforms/registry';
 
-export type PlatformKey = 'fb' | 'ig' | 'li' | CreatablePlatform | 'google';
+export type PlatformKey = 'fb' | 'ig' | 'li' | 'pin' | CreatablePlatform | 'google';
 
 /** Normalise production keys to design tokens; null for unknown/missing platforms. */
-function toDesignKey(key: PlatformKey | null | undefined): 'fb' | 'ig' | 'li' | 'google' | null {
+function toDesignKey(key: PlatformKey | null | undefined): 'fb' | 'ig' | 'li' | 'pin' | 'google' | null {
   if (key === 'facebook' || key === 'fb') return 'fb';
   if (key === 'instagram' || key === 'ig') return 'ig';
   if (key === 'linkedin' || key === 'li') return 'li';
+  if (key === 'pinterest' || key === 'pin') return 'pin';
   if (key === 'google') return 'google';
   return null;
 }
 
 // Google posts go to the venue's Google profile, shown as a shopfront.
-const platformIcons: Record<'fb' | 'ig' | 'li' | 'google', typeof Facebook> = {
+const platformIcons: Record<'fb' | 'ig' | 'li' | 'pin' | 'google', typeof Facebook> = {
   li: Linkedin,
+  pin: Pin,
   fb: Facebook,
   ig: Instagram,
   google: Store,

@@ -137,11 +137,16 @@ export function PlannerContentMediaEditor({
 
     startTransition(async () => {
       try {
-        await updatePlannerContentMedia({
+        const result = await updatePlannerContentMedia({
           contentId,
           media: selection.map((item) => ({ assetId: item.assetId })),
         });
         toast.dismiss(toastId);
+        if (result && "error" in result && result.error) {
+          setError(result.error);
+          toast.error("Media update failed", { description: result.error });
+          return;
+        }
         toast.success("Media updated", {
           description: "Attachments will refresh in the planner view.",
         });

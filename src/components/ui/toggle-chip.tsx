@@ -8,7 +8,7 @@ export interface ToggleChipProps {
   onClick?: () => void;
   icon?: React.ComponentType<{ className?: string }>;
   children: React.ReactNode;
-  tone?: 'fb' | 'ig' | 'li' | 'orange';
+  tone?: 'fb' | 'ig' | 'li' | 'pin' | 'orange';
   count?: number;
   className?: string;
 }
@@ -17,6 +17,7 @@ const toneActiveStyles: Record<string, string> = {
   fb: "bg-[var(--c-fb-bg)] text-[var(--c-fb)] border-[var(--c-fb)]",
   ig: "bg-[var(--c-ig-bg)] text-[var(--c-ig)] border-[var(--c-ig)]",
   li: "bg-[var(--c-li-bg)] text-[var(--c-li)] border-[var(--c-li)]",
+  pin: "bg-[var(--c-pin-bg)] text-[var(--c-pin)] border-[var(--c-pin)]",
   orange: "border-[var(--c-orange)] text-[var(--c-orange)]",
 };
 

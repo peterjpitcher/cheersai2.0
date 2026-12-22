@@ -35,7 +35,7 @@ import type { ResolvedConfig } from "@/lib/banner/config";
 import { useNowMinute } from "@/lib/hooks/use-now-minute";
 import { extractCampaignTiming } from "@/lib/scheduling/campaign-timing";
 import { getProximityLabel } from "@/lib/scheduling/proximity-label";
-import type { CreatablePlatform } from '@/lib/platforms/registry';
+import { isMetaPlatform, type CreatablePlatform } from '@/lib/platforms/registry';
 
 const EDITABLE_STATUSES = new Set<PlannerContentDetail["status"]>([
   "draft",
@@ -43,6 +43,8 @@ const EDITABLE_STATUSES = new Set<PlannerContentDetail["status"]>([
   "queued",
   "failed",
 ]);
+
+const PLATFORM_INITIALS = { facebook: "F", instagram: "IG", linkedin: "in", pinterest: "P" } as const;
 
 const PLATFORM_THEME: Record<
   CreatablePlatform,
@@ -70,6 +72,12 @@ const PLATFORM_THEME: Record<
     badge: "bg-[var(--c-li-bg)] text-[var(--c-li)]",
     frame: "border-[var(--c-li-bg)] bg-white",
     subheader: "text-[var(--c-li)]",
+  },
+  pinterest: {
+    shell: "border-[var(--c-pin-bg)] bg-white",
+    badge: "bg-[var(--c-pin-bg)] text-[var(--c-pin)]",
+    frame: "border-[var(--c-pin-bg)] bg-white",
+    subheader: "text-[var(--c-pin)]",
   },
 };
 
@@ -280,7 +288,7 @@ export function PlannerContentComposer({ detail, ownerTimezone, mediaLibrary }: 
           </MediaFrame>
 
           {/* LinkedIn is sent the image as it is, so there is no banner to set. */}
-          {detail.platform !== "linkedin" && (
+          {isMetaPlatform(detail.platform) && (
             <BannerControls
               contentItemId={detail.id}
               status={status}
@@ -295,7 +303,7 @@ export function PlannerContentComposer({ detail, ownerTimezone, mediaLibrary }: 
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
                 <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-200 text-xs font-bold text-slate-600">
-                  {detail.platform === "facebook" ? "F" : detail.platform === "linkedin" ? "in" : "IG"}
+                  {detail.platform ? PLATFORM_INITIALS[detail.platform] : "?"}
                 </span>
                 <span>{detail.campaign?.name ?? "Untitled campaign"}</span>
               </div>

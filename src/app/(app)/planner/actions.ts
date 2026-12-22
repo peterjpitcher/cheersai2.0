@@ -29,6 +29,7 @@ import { CREATABLE_PLATFORMS, isBlockedPlatform } from '@/lib/platforms/registry
 import type { CreatablePlatform, Platform } from '@/lib/platforms/registry';
 import { retryPlatformSendJob } from '@/lib/platform-send/data';
 import { isSendPlatform } from '@/lib/platform-send/model';
+import { sendMediaProblem } from '@/lib/publishing/send-media';
 import { readSendJobForSchedule } from '@/lib/platform-send/planner';
 
 const logger = createLogger("planner");
@@ -562,7 +563,7 @@ export async function deletePlannerContent(payload: unknown) {
     };
   }
 
-  // LinkedIn has no publish job: its send job says whether it is out, or may be.
+  // LinkedIn and Pinterest have no publish job: the send job says whether it is out, or may be.
   if (isSendPlatform(content.platform)) {
     const { job, refusal } = await readSendJobForSchedule(accountId, contentId, supabase);
     // A post being sent cannot be taken back by any button. A sent or unconfirmed
@@ -761,10 +762,10 @@ export async function updatePlannerContentMedia(payload: unknown) {
 
   const { data: content, error: fetchError } = await supabase
     .from("content_items")
-    .select("id, account_id, placement, status")
+    .select("id, account_id, placement, status, platform")
     .eq("id", contentId)
     .eq("account_id", accountId)
-    .maybeSingle<{ id: string; account_id: string; placement: "feed" | "story"; status: string }>();
+    .maybeSingle<{ id: string; account_id: string; placement: "feed" | "story"; status: string; platform: string | null }>();
 
   if (fetchError) {
     throw fetchError;
@@ -821,6 +822,12 @@ export async function updatePlannerContentMedia(payload: unknown) {
     if (asset?.processed_status !== "ready") {
       throw new Error("Select ready media assets only.");
     }
+  }
+
+  // LinkedIn's and Pinterest's own media rules. Returned, not thrown, so the owner sees the reason.
+  if (isSendPlatform(content.platform)) {
+    const problem = sendMediaProblem(content.platform, mediaIds.map((id) => assetById.get(id)?.media_type));
+    if (problem) return { error: problem };
   }
 
   if (content.placement === "story") {
@@ -1691,7 +1698,7 @@ export async function createPlannerContent(payload: unknown) {
   const { platform, placement } = createSchema.parse(payload);
   const { supabase, accountId, features } = await requireEntitledContext('create');
 
-  // LinkedIn needs the brand's switch, and has no stories.
+  // LinkedIn and Pinterest need the brand's switch, and have no stories.
   if (isBlockedPlatform(platform, features) || (isSendPlatform(platform) && placement === "story")) {
     throw new Error("This platform is not available for this brand.");
   }

@@ -122,9 +122,26 @@ Built 22 December 2026, not yet tried against live LinkedIn. The worker's schedu
 
 - Sign-in with Pinterest, board picker, tokens in the vault, daily refresh job, connection card, disconnect.
 
+Built 22 December 2026, not yet tried against live Pinterest. Decisions:
+
+- Scopes asked for: `boards:read`, `pins:read`, `pins:write` and `user_accounts:read`.
+- One board is connected straight away; several are offered on `/connections/choose-board`. An account with no board saves nothing and says to make one first. "Change board" signs in again.
+- A sign-in without a refresh token is refused. `/api/cron/refresh-platform-tokens` renews tokens daily, including for brands since switched off, and the expiry email warns 7 days before the refresh token runs out.
+- Disconnect clears our keys and keeps the row. It does not revoke access at Pinterest.
+- `PINTEREST_CLIENT_ID` and `PINTEREST_CLIENT_SECRET` are optional: without them the card says Pinterest is not set up. `PINTEREST_API_BASE_URL` exists in case Trial access writes must use the sandbox host.
+
 ### Piece 6: Pinterest publishing
 
 - Pinterest adapter: image pin with board, title, description, link and alt text. 2:3 image size. Wizard fields for title, link and board.
+
+Built 22 December 2026, not yet tried against live Pinterest. Pins made with Trial access are visible only to the account owner until Standard access is approved. Decisions:
+
+- The 2:3 size (1000 x 1500) is the whole image over a blurred, darkened copy of itself, as for stories, so designed graphics are not cut at the sides. It is made and recorded only for a brand with Pinterest switched on, and a failed pin size never loses the other sizes; other brands' uploads are unchanged. An older upload has no such size and is sent the tallest it has: the story frame first, which is taller than 2:3 and which Pinterest may trim in the feed, then the 4:5 frame.
+- A pin needs exactly one image, also when Facebook or Instagram are selected with it, and has no story and no banner.
+- The destination link is https and required. It starts as the post's link, else the brand's website. The board starts as the connection's default.
+- The description is a separate AI call: under 500 characters (limit 800), a title under 100, at most 3 hashtags.
+- Title, link, board and alt text are stored in the variant's `preview_data` when the post is scheduled. Editing the post afterwards changes the wording and image, not these four. Signing in to a different Pinterest account leaves old board ids on pins already scheduled, which Pinterest will refuse.
+- Scheduling now asks for story media only when a Facebook or Instagram story will really be made, and checks the LinkedIn and Pinterest media rules before writing anything.
 
 ### Piece 7: the upgrades
 

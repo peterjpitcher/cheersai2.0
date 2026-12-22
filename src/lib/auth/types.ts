@@ -14,9 +14,9 @@ export interface BrandFeatures {
    * (tasks/SPEC-gbp-posting-reintroduction.md, D10).
    */
   googlePosts: boolean;
-  /** LinkedIn posting (accounts.linkedin_enabled). Nothing can be created for it until it is built. */
+  /** LinkedIn company page posting (accounts.linkedin_enabled): connect, create, schedule and send. */
   linkedin: boolean;
-  /** Pinterest posting (accounts.pinterest_enabled). Nothing can be created for it until it is built. */
+  /** Pinterest posting (accounts.pinterest_enabled): connect, create, schedule and send pins. */
   pinterest: boolean;
 }
 

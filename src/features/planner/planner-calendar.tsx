@@ -32,6 +32,7 @@ const PLATFORM_STYLES: Record<string, React.CSSProperties> = {
   facebook: { backgroundColor: 'color-mix(in srgb, var(--c-fb) 10%, transparent)', color: 'var(--c-fb)', border: '1px solid color-mix(in srgb, var(--c-fb) 30%, transparent)' },
   instagram: { backgroundColor: 'color-mix(in srgb, var(--c-ig) 12%, transparent)', color: 'var(--c-ig)', border: '1px solid color-mix(in srgb, var(--c-ig) 30%, transparent)' },
   linkedin: { backgroundColor: 'color-mix(in srgb, var(--c-li) 10%, transparent)', color: 'var(--c-li)', border: '1px solid color-mix(in srgb, var(--c-li) 30%, transparent)' },
+  pinterest: { backgroundColor: 'color-mix(in srgb, var(--c-pin) 10%, transparent)', color: 'var(--c-pin)', border: '1px solid color-mix(in srgb, var(--c-pin) 30%, transparent)' },
 };
 
 const STATUS_TEXT_STYLES: Record<string, React.CSSProperties> = {

@@ -298,9 +298,10 @@ export function describePublishFailure(input: PublishFailureInput): PublishFailu
     message: MESSAGES[kind](words, isStory),
   });
 
-  // LinkedIn posts are sent by the app, which already records its reasons in plain words.
-  if (platform === "linkedin") {
-    return { kind: "owner_message", message: text || "LinkedIn did not accept this post. Try again, or contact Cheers support." };
+  // LinkedIn and Pinterest posts are sent by the app, which already records its reasons in plain words.
+  if (platform === "linkedin" || platform === "pinterest") {
+    const name = platform === "linkedin" ? "LinkedIn" : "Pinterest";
+    return { kind: "owner_message", message: text || `${name} did not accept this post. Try again, or contact Cheers support.` };
   }
 
   // A retired platform (removed in June 2026, "gbp" in the data); its old failures still sit in history.

@@ -41,9 +41,10 @@ export function toDesignStatus(status: ContentStatus): DesignStatus {
 }
 
 /** Map full platform name to PlatformDot key */
-function toPlatformKey(p: ChannelKey): 'fb' | 'ig' | 'li' | 'google' {
+function toPlatformKey(p: ChannelKey): 'fb' | 'ig' | 'li' | 'pin' | 'google' {
   if (p === 'facebook') return 'fb';
   if (p === 'linkedin') return 'li';
+  if (p === 'pinterest') return 'pin';
   if (p === 'google') return 'google';
   return 'ig';
 }
@@ -69,7 +70,7 @@ function getItemCaption(item: CalendarDisplayItem): string | null {
   // Try facebook body, then instagram
   const meta = generatedCopy.facebook?.body ?? generatedCopy.instagram?.body ?? null;
   // A LinkedIn only post has empty Facebook and Instagram bodies.
-  return meta || (generatedCopy.linkedin?.body ?? meta);
+  return meta || (generatedCopy.linkedin?.body ?? generatedCopy.pinterest?.body ?? meta);
 }
 
 interface DayGroup {

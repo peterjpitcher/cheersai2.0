@@ -106,31 +106,37 @@ async function notifyExpiringConnections(): Promise<{
     return ms > nowMs && ms < windowEndMs;
   });
 
-  // LinkedIn is warned about only for a brand that has it switched on: when its
-  // access token is running out with no usable refresh token to renew it, or when
-  // the refresh token itself is running out. With no LinkedIn row this asks the
-  // database nothing more.
-  const linkedIn = expiringConnections.filter((c) => c.provider === "linkedin");
+  // LinkedIn and Pinterest are warned about only for a brand that has them
+  // switched on: when an access token is running out with no usable refresh token
+  // to renew it, or when the refresh token itself is running out. With no such
+  // row this asks the database nothing more.
   const quiet = new Set<string>();
   // Connection id to the date its refresh token runs out, when that is near.
   const refreshEnding = new Map<string, string>();
-  if (linkedIn.length) {
+  const appSent = expiringConnections.filter((c) => c.provider === "linkedin" || c.provider === "pinterest");
+  for (const [platform, switchColumn] of [
+    ["linkedin", "linkedin_enabled"],
+    ["pinterest", "pinterest_enabled"],
+  ] as const) {
+    const rows = appSent.filter((c) => c.provider === platform);
+    if (!rows.length) continue;
+    const label = PLATFORM_LABELS[platform];
     const { data: tokens, error: tokensError } = await service
       .from("token_vault")
       .select("social_connection_id")
-      .in("social_connection_id", linkedIn.map((c) => c.id))
+      .in("social_connection_id", rows.map((c) => c.id))
       .eq("token_type", "refresh");
     const { data: brands, error: brandsError } = await service
       .from("accounts")
       .select("id")
-      .in("id", linkedIn.map((c) => c.account_id))
-      .eq("linkedin_enabled", true);
+      .in("id", rows.map((c) => c.account_id))
+      .eq(switchColumn, true);
     const { data: details, error: detailsError } = await service
       .from("social_connections")
       .select("id, metadata")
-      .in("id", linkedIn.map((c) => c.id));
+      .in("id", rows.map((c) => c.id));
     if (detailsError) {
-      console.warn("[notify-expiring-connections] LinkedIn metadata lookup failed:", detailsError.message);
+      console.warn(`[notify-expiring-connections] ${label} metadata lookup failed:`, detailsError.message);
     }
     const refreshExpiry = new Map(
       ((details ?? []) as Array<{ id: string; metadata: { refreshTokenExpiresAt?: unknown } | null }>).map((row) => [
@@ -140,26 +146,26 @@ async function notifyExpiringConnections(): Promise<{
     );
     if (tokensError || brandsError) {
       // Warn rather than stay silent when either lookup fails.
-      console.warn("[notify-expiring-connections] LinkedIn lookups failed:", (tokensError ?? brandsError)?.message);
-    } else {
-      const renewable = new Set((tokens ?? []).map((row) => (row as { social_connection_id: string }).social_connection_id));
-      const switchedOn = new Set((brands ?? []).map((row) => (row as { id: string }).id));
-      for (const c of linkedIn) {
-        if (!switchedOn.has(c.account_id)) {
-          quiet.add(c.id);
-          continue;
-        }
-        const expiry = refreshExpiry.get(c.id) ?? "";
-        // NaN (nothing stored, or unreadable) fails both comparisons.
-        const ms = Date.parse(expiry);
-        if (ms > nowMs && ms < windowEndMs) refreshEnding.set(c.id, expiry);
-        else if (renewable.has(c.id) && !(ms <= nowMs)) quiet.add(c.id);
+      console.warn(`[notify-expiring-connections] ${label} lookups failed:`, (tokensError ?? brandsError)?.message);
+      continue;
+    }
+    const renewable = new Set((tokens ?? []).map((row) => (row as { social_connection_id: string }).social_connection_id));
+    const switchedOn = new Set((brands ?? []).map((row) => (row as { id: string }).id));
+    for (const c of rows) {
+      if (!switchedOn.has(c.account_id)) {
+        quiet.add(c.id);
+        continue;
       }
+      const expiry = refreshExpiry.get(c.id) ?? "";
+      // NaN (nothing stored, or unreadable) fails both comparisons.
+      const ms = Date.parse(expiry);
+      if (ms > nowMs && ms < windowEndMs) refreshEnding.set(c.id, expiry);
+      else if (renewable.has(c.id) && !(ms <= nowMs)) quiet.add(c.id);
     }
   }
   const toWarn = [
     ...connectionsInWindow,
-    ...linkedIn.filter((c) => refreshEnding.has(c.id) && !connectionsInWindow.includes(c)),
+    ...appSent.filter((c) => refreshEnding.has(c.id) && !connectionsInWindow.includes(c)),
   ].filter((c) => !quiet.has(c.id));
 
   let notified = 0;

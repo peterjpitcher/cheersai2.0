@@ -18,7 +18,7 @@ import { PlatformBadge } from '@/components/ui/platform-badge';
 import type { ContentType } from '@/types/content';
 import type { CreatablePlatform } from '@/lib/platforms/registry';
 import { useAuth } from '@/components/providers/auth-provider';
-import { PLATFORM_LABELS, creatablePlatformsForBrand } from '@/lib/platforms/registry';
+import { PLATFORM_LABELS, creatablePlatformsForBrand, isMetaPlatform } from '@/lib/platforms/registry';
 
 import { InstantPostFields } from '@/features/create/forms/instant-post-fields';
 import { StoryFields } from '@/features/create/forms/story-fields';
@@ -97,9 +97,9 @@ export function BriefStep({
   const hasCampaignPlacements = contentType === 'event' || contentType === 'promotion';
   const placementKey = selectedPlacements.join('|');
 
-  // LinkedIn has no stories, so a story never offers it.
+  // LinkedIn and Pinterest have no stories, so a story never offers them.
   const availablePlatforms = creatablePlatformsForBrand(useAuth()?.features).filter(
-    (platform) => contentType !== 'story' || platform !== 'linkedin',
+    (platform) => contentType !== 'story' || isMetaPlatform(platform),
   );
 
   useEffect(() => {

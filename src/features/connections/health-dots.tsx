@@ -18,14 +18,15 @@ const HEALTH_COLORS: Record<ConnectionHealth, string> = {
 };
 
 // Google ('gbp') only ever has a summary for a brand with the googlePosts switch.
-// LinkedIn likewise, only for a brand with LinkedIn switched on.
-const PLATFORM_ORDER: ConnectionHealthProvider[] = [...META_PLATFORMS, 'linkedin', 'gbp'];
+// LinkedIn and Pinterest likewise, only for a brand with them switched on.
+const PLATFORM_ORDER: ConnectionHealthProvider[] = [...META_PLATFORMS, 'linkedin', 'pinterest', 'gbp'];
 
 const PLATFORM_NAMES: Record<ConnectionHealthProvider, string> = {
   facebook: 'facebook',
   instagram: 'instagram',
   gbp: 'Google',
   linkedin: 'LinkedIn',
+  pinterest: 'Pinterest',
 };
 
 interface ConnectionHealthDotsProps {

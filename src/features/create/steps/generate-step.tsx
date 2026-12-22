@@ -38,7 +38,13 @@ import type {
   ScheduleSlot,
   SlotGeneratedCopy,
 } from '@/types/content';
-import { toPlatformCopy } from '@/lib/ai/platform-copy';
+import { loadPinterestPinDefaults } from '@/app/(app)/connections/pinterest-wizard-actions';
+import { PinFields } from '@/features/create/steps/pin-fields';
+import { keepPinFields, toPlatformCopy } from '@/lib/ai/platform-copy';
+import type { PinterestPinDefaults } from '@/lib/connections/pinterest-pin-defaults';
+import { isSendPlatform } from '@/lib/platform-send/model';
+import { PIN_MESSAGES, pinFieldProblem, resolvePinLink } from '@/lib/publishing/pin';
+import { sendMediaProblem } from '@/lib/publishing/send-media';
 import { BannerOverlay } from '@/features/planner/banner-overlay';
 import { bannerConfigResolver, FIXED_BANNER_POSITION, FIXED_BANNER_BG, FIXED_BANNER_TEXT } from '@/lib/banner/config';
 import type { AccountBannerDefaults, ResolvedConfig } from '@/lib/banner/config';
@@ -433,6 +439,47 @@ export function GenerateStep({
 
   const isBusy = isSubmitting || isSavingDraft || isScheduling || isQueueing || isGeneratingBatch;
 
+  // The boards, default board and website a pin's fields start from.
+  const [pinDefaults, setPinDefaults] = useState<PinterestPinDefaults | null>(null);
+  const wantsPins = !isStorySchedule && platforms.includes('pinterest');
+  useEffect(() => {
+    if (!wantsPins) return;
+    let cancelled = false;
+    loadPinterestPinDefaults()
+      .then((defaults) => {
+        if (!cancelled) setPinDefaults(defaults);
+      })
+      // The server fills the default board and link itself, and says if it cannot.
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [wantsPins]);
+
+  // LinkedIn's and Pinterest's own rules, on the approved posts. The server checks them again.
+  const sendProblems: string[] = [];
+  if (!isStorySchedule) {
+    for (const sc of generatedSlotCopies) {
+      if (!sc.approved || sc.status !== 'ready' || !sc.copy) continue;
+      const types = (sc.mediaIds ?? selectedMediaIds).map(
+        (id) => libraryItems?.find((item) => item.id === id)?.mediaType ?? 'image',
+      );
+      for (const platform of platforms.filter(isSendPlatform)) {
+        const problem = sendMediaProblem(platform, types);
+        if (problem) sendProblems.push(problem);
+      }
+      const pin = sc.copy.pinterest;
+      if (platforms.includes('pinterest') && pin) {
+        // Defaults not loaded: an untouched link or board is left to the server.
+        const link = pin.link ?? (pinDefaults ? resolvePinLink(undefined, contentBrief.ctaLinks?.facebook, pinDefaults.websiteUrl) : undefined);
+        const problem = pinFieldProblem({ title: pin.title ?? '', link: link ?? 'https://pending.invalid', altText: pin.altText ?? '' });
+        if (problem) sendProblems.push(problem);
+        if (pinDefaults && !pin.boardId && !pinDefaults.defaultBoardId) sendProblems.push(PIN_MESSAGES.boardMissing);
+      }
+    }
+  }
+  const sendBlockers = [...new Set(sendProblems)];
+
   // Count ready / approved vs total
   const readyCount = generatedSlotCopies.filter(sc => sc.status === 'ready').length;
   const approvedCount = generatedSlotCopies.filter(sc => sc.approved && sc.status === 'ready' && sc.copy).length;
@@ -449,7 +496,7 @@ export function GenerateStep({
             sc.copy &&
             // Only copy generated with LinkedIn leaves Facebook or Instagram blank
             // on purpose; without it they behave as they always have.
-            (platform === 'linkedin' || sc.copy.linkedin !== undefined) &&
+            (isSendPlatform(platform) || sc.copy.linkedin !== undefined || sc.copy.pinterest !== undefined) &&
             needsCopy(platform, sc.copy[platform]),
         ),
       );
@@ -546,6 +593,8 @@ export function GenerateStep({
 
     const tasks = targets.map((slot) =>
       async () => {
+        // Read before anything clears it, so the owner's pin choices survive.
+        const previousCopy = generatedSlotCopies.find((sc) => sc.slotKey === slot.key)?.copy;
         byKey.set(slot.key, { ...byKey.get(slot.key)!, status: 'generating' });
         emit();
 
@@ -580,7 +629,7 @@ export function GenerateStep({
             byKey.set(slot.key, {
               ...prev,
               status: 'ready',
-              copy: toPlatformCopy(result.data.copy),
+              copy: keepPinFields(previousCopy, toPlatformCopy(result.data.copy)),
               warnings: result.data.warnings,
               error: undefined,
               job: campaign?.job,
@@ -666,6 +715,7 @@ export function GenerateStep({
         ? await regenerateWithModifier(contentId, contentBrief, modifier, context)
         : await generateContent(contentId, contentBrief, context);
 
+      const previousCopy = generatedSlotCopies.find((sc) => sc.slotKey === slotKey)?.copy;
       const finalCopies = generatedSlotCopies.map(sc => {
         if (sc.slotKey !== slotKey) return sc;
         if (result.error) {
@@ -675,7 +725,7 @@ export function GenerateStep({
           return {
             ...sc,
             status: 'ready' as const,
-            copy: toPlatformCopy(result.data.copy),
+            copy: keepPinFields(previousCopy, toPlatformCopy(result.data.copy)),
             warnings: result.data.warnings,
             error: undefined,
             job: campaign?.job,
@@ -884,6 +934,21 @@ export function GenerateStep({
             No {platformsWithoutCopy.map((platform) => PLATFORM_LABELS[platform]).join(' or ')} copy yet for at least one
             approved post. Press Regenerate All to write it.
           </p>
+        </div>
+      )}
+
+      {sendBlockers.length > 0 && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg p-3 text-sm"
+          style={{ background: 'var(--c-orange-soft)', border: '1px solid var(--c-orange)', borderRadius: 'var(--r-lg)', color: 'var(--c-ink)' }}
+        >
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <ul>
+            {sendBlockers.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -1226,8 +1291,8 @@ export function GenerateStep({
                                   className="rounded-md border-border bg-muted"
                                 >
                                   {primary && primary.mediaType === 'image' && primary.previewUrl ? (
-                                    // LinkedIn is sent the image without a banner.
-                                    slotBannerConfig && platform !== 'linkedin' ? (
+                                    // LinkedIn and Pinterest are sent the image without a banner.
+                                    slotBannerConfig && !isSendPlatform(platform) ? (
                                       <BannerOverlay
                                         mediaUrl={primary.previewUrl}
                                         config={slotBannerConfig}
@@ -1290,6 +1355,16 @@ export function GenerateStep({
                                     }}
                                   />
                                 </div>
+                                {platform === 'pinterest' && slotCopy.copy?.pinterest ? (
+                                  <PinFields
+                                    slotKey={slot.key}
+                                    copy={slotCopy.copy.pinterest}
+                                    postLink={contentBrief.ctaLinks?.facebook}
+                                    defaults={pinDefaults}
+                                    disabled={isApproved || isBusy}
+                                    onChange={(field, value) => handleEditCopy(slot.key, 'pinterest', field, value)}
+                                  />
+                                ) : null}
                               </div>
                             );
                           })}
@@ -1444,6 +1519,7 @@ export function GenerateStep({
               approvedCount === 0 ||
               blockStoryScheduling ||
               platformsWithoutCopy.length > 0 ||
+              sendBlockers.length > 0 ||
               (!isStorySchedule && isContextStale)
             }
             size="lg"
@@ -1470,6 +1546,7 @@ export function GenerateStep({
               approvedCount === 0 ||
               blockStoryScheduling ||
               platformsWithoutCopy.length > 0 ||
+              sendBlockers.length > 0 ||
               (!isStorySchedule && isContextStale)
             }
             size="lg"

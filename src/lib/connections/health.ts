@@ -52,8 +52,8 @@ export function deriveConnectionHealth(
     return options.hasRefreshToken ? 'green' : 'red';
   }
 
-  // A stored LinkedIn refresh token renews the access token when it is used.
-  if (platform === 'linkedin' && options.hasRefreshToken) return 'green';
+  // A stored LinkedIn or Pinterest refresh token renews the access token.
+  if ((platform === 'linkedin' || platform === 'pinterest') && options.hasRefreshToken) return 'green';
 
   if (!tokenExpiresAt) {
     return NEVER_EXPIRING_PLATFORMS.includes(platform) ? 'green' : 'amber';
@@ -101,11 +101,11 @@ export async function getConnectionHealthSummaries(): Promise<ConnectionHealthSu
 
   // Google is for brands with the googlePosts switch only (decision D10): for
   // every other brand a stored Google row is not shown anywhere.
-  // LinkedIn is for brands with its switch only; Pinterest has no connection yet.
+  // LinkedIn and Pinterest are for brands with their switches only.
   const rows = (data as HealthRow[])
     .filter((row) => !isBlockedPlatform(row.provider, ctx.features))
     .filter((row) => row.provider !== 'gbp' || activeBrandHasGooglePosts(ctx));
-  const refreshableIds = rows.filter((row) => row.provider === 'gbp' || row.provider === 'linkedin').map((row) => row.id);
+  const refreshableIds = rows.filter((row) => ['gbp', 'linkedin', 'pinterest'].includes(row.provider)).map((row) => row.id);
   const withRefreshToken = new Set<string>();
   if (refreshableIds.length) {
     const { data: vaultRows, error: vaultError } = await supabase

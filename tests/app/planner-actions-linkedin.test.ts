@@ -8,7 +8,7 @@ import {
   updatePlannerContentSchedule,
 } from '@/app/(app)/planner/actions';
 
-/** A LinkedIn post in the planner: scheduled and retried, never given a publish job. */
+/** A LinkedIn post or a pin in the planner: scheduled and retried, never given a publish job. */
 
 const CONTENT_ID = '0b6f5f4e-1c2d-4a3b-9e8f-7a6b5c4d3e2f';
 
@@ -25,7 +25,7 @@ const retry = vi.hoisted(() => vi.fn(async () => ({ success: true })));
 vi.mock('@/lib/auth/server', () => ({
   requireAuthContext: async () => ({
     accountId: 'account-1',
-    features: { linkedin: state.linkedin },
+    features: { linkedin: state.linkedin, pinterest: state.linkedin },
     supabase: {
       from: (table: string) => {
         state.tables.push(table);
@@ -92,7 +92,11 @@ beforeEach(() => {
   };
 });
 
-describe('a LinkedIn post in the planner', () => {
+describe.each(['linkedin', 'pinterest'] as const)('a %s post in the planner', (platform) => {
+  beforeEach(() => {
+    state.row.platform = platform;
+  });
+
   it('is scheduled on approval with a time and no publish job', async () => {
     await approveDraftContent({ contentId: CONTENT_ID });
 
@@ -164,7 +168,7 @@ describe('a LinkedIn post in the planner', () => {
     await approveDraftContent({ contentId: CONTENT_ID });
     await expect(reschedule()).resolves.toHaveProperty('error');
     await expect(retryPlannerSend({ contentId: CONTENT_ID })).resolves.toHaveProperty('error');
-    await expect(createPlannerContent({ platform: 'linkedin', placement: 'feed' })).rejects.toThrow();
+    await expect(createPlannerContent({ platform, placement: 'feed' })).rejects.toThrow();
 
     expect(state.writes).toEqual([]);
     expect(retry).not.toHaveBeenCalled();
@@ -172,7 +176,7 @@ describe('a LinkedIn post in the planner', () => {
   });
 
   it('is never created as a story', async () => {
-    await expect(createPlannerContent({ platform: 'linkedin', placement: 'story' })).rejects.toThrow();
+    await expect(createPlannerContent({ platform, placement: 'story' })).rejects.toThrow();
     expect(state.writes).toEqual([]);
   });
 });

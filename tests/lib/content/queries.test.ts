@@ -119,7 +119,7 @@ describe('content queries', () => {
 
   it.each([
     ['linkedin', 'linkedin'],
-    ['pinterest', null],
+    ['pinterest', 'pinterest'],
     ['gbp', null],
   ])('reads a %s row as platform %s', async (stored, expected) => {
     const query = createQueryMock({ data: makeContentRow({ platform: stored }), error: null });

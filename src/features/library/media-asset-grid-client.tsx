@@ -22,7 +22,9 @@ import { LazyImageRow } from "@/features/library/lazy-image-row";
 import { MediaAssetEditor } from "@/features/library/media-asset-editor";
 import { groupMediaAssetsByTag, UNTITLED_MEDIA_TAG } from "@/features/library/media-groups";
 import { MediaReplaceButton } from "@/features/library/media-replace-button";
+import { useAuth } from "@/components/providers/auth-provider";
 import { generateImageDerivatives } from "@/lib/library/client-derivatives";
+import { uploadPinVariant } from "@/lib/library/upload-pin-variant";
 import type { MediaAssetSummary } from "@/lib/library/data";
 import { formatUkDate } from "@/lib/utils/date";
 
@@ -78,6 +80,7 @@ export function MediaAssetGridClient({
   assets,
   availableTags,
 }: MediaAssetGridClientProps) {
+  const pinterest = useAuth()?.features?.pinterest === true;
   /* --- state --- */
   const [library, setLibrary] = useState<MediaAssetSummary[]>(assets);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -190,7 +193,7 @@ export function MediaAssetGridClient({
 
         if (mediaType === "image" && derivativeUploadUrls) {
           try {
-            const { blobs: derivatives, aspectClass: detectedClass } = await generateImageDerivatives(file);
+            const { blobs: derivatives, aspectClass: detectedClass } = await generateImageDerivatives(file, { pinterest });
             aspectClass = detectedClass;
             const variantEntries = Object.entries(derivativeUploadUrls) as Array<
               [keyof typeof derivativeUploadUrls, { uploadUrl: string; storagePath: string; contentType: string }]
@@ -201,6 +204,10 @@ export function MediaAssetGridClient({
               if (!info) continue;
               const blob = derivatives[variantKey];
               if (!blob) continue;
+              if (variantKey === "pin") {
+                if (await uploadPinVariant(info, blob)) uploadedVariants.pin = info.storagePath;
+                continue;
+              }
 
               const uploadResponse = await fetch(info.uploadUrl, {
                 method: "PUT",
@@ -799,7 +806,7 @@ export function MediaAssetGridClient({
                   const statusLabel = STATUS_LABEL[asset.processedStatus];
                   const isSelected = selectedIds.has(asset.id);
                   // Usage count: count how many derived variants exist as a proxy
-                  const usageCount = Object.keys(asset.derivedVariants ?? {}).length;
+                  const usageCount = Object.keys(asset.derivedVariants ?? {}).filter((key) => key !== "pin").length;
 
                   return (
                     <article

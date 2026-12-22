@@ -19,7 +19,7 @@ import { requireEntitledContext } from '@/lib/billing/entitlement-server';
 import { ownerMessage } from '@/lib/errors/owner-message';
 import { createLogger } from '@/lib/logging';
 import { toLoggableError } from '@/lib/logging/to-error';
-import { isCreatablePlatform, isUnbuiltPlatform } from '@/lib/platforms/registry';
+import { isCreatablePlatform } from '@/lib/platforms/registry';
 import type { CreatablePlatform } from '@/lib/platforms/registry';
 
 const logger = createLogger('content');
@@ -554,8 +554,6 @@ export async function getCalendarItemsAction(
           mediaType: previewRef.mediaType,
         };
       }
-
-      if (isUnbuiltPlatform(row.platform)) continue;
       const platform = row.platform as CalendarItemDisplay['platform'];
       const status = row.status as CalendarItemDisplay['status'];
 

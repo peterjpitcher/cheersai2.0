@@ -8,7 +8,9 @@ import { MediaLibraryPickerGrid } from '@/features/library/media-library-picker-
 import { validateMediaFile } from '@/lib/media/upload';
 import type { MediaAssetSummary } from '@/lib/library/data';
 import { finaliseMediaUpload, requestMediaUpload } from '@/app/(app)/library/actions';
+import { useAuth } from '@/components/providers/auth-provider';
 import { generateImageDerivatives } from '@/lib/library/client-derivatives';
+import { uploadPinVariant } from '@/lib/library/upload-pin-variant';
 import clsx from 'clsx';
 
 // ---------------------------------------------------------------------------
@@ -63,6 +65,7 @@ export function MediaUploadPanel({
   showLibraryTab = true,
   uploadTags = [],
 }: MediaUploadPanelProps): React.JSX.Element {
+  const pinterest = useAuth()?.features?.pinterest === true;
   const [activeTab, setActiveTab] = useState('dropzone');
   const [isDragging, setIsDragging] = useState(false);
   const [uploading, setUploading] = useState<UploadingFile[]>([]);
@@ -155,7 +158,7 @@ export function MediaUploadPanel({
         if (mediaType === 'image' && derivativeUploadUrls) {
           try {
             const { blobs: derivatives, aspectClass: detectedClass } =
-              await generateImageDerivatives(file);
+              await generateImageDerivatives(file, { pinterest });
             aspectClass = detectedClass;
             const uploadedVariants: Record<string, string> = {};
 
@@ -165,6 +168,10 @@ export function MediaUploadPanel({
               if (!info) continue;
               const blob = derivatives[variant as keyof typeof derivatives];
               if (!blob) continue;
+              if (variant === 'pin') {
+                if (await uploadPinVariant(info, blob)) uploadedVariants.pin = info.storagePath;
+                continue;
+              }
 
               const derivativeResponse = await fetch(info.uploadUrl, {
                 method: 'PUT',

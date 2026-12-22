@@ -8,7 +8,6 @@ import {
   isBlockedPlatform,
   isMetaPlatform,
   isPlatform,
-  isUnbuiltPlatform,
   platformsForBrand,
 } from '@/lib/platforms/registry';
 
@@ -34,8 +33,9 @@ describe('platform registry', () => {
     expect(platformsForBrand(ON)).toEqual(['facebook', 'instagram', 'linkedin', 'pinterest']);
   });
 
-  it('offers LinkedIn to a switched-on brand only, and never Pinterest yet', () => {
-    expect(creatablePlatformsForBrand(ON)).toEqual(['facebook', 'instagram', 'linkedin']);
+  it('offers LinkedIn and Pinterest to a switched-on brand only', () => {
+    expect(creatablePlatformsForBrand(ON)).toEqual(['facebook', 'instagram', 'linkedin', 'pinterest']);
+    expect(creatablePlatformsForBrand({ linkedin: false, pinterest: true })).toEqual(['facebook', 'instagram', 'pinterest']);
     expect(creatablePlatformsForBrand(OFF)).toEqual(['facebook', 'instagram']);
     expect(creatablePlatformsForBrand(null)).toEqual(['facebook', 'instagram']);
   });
@@ -43,7 +43,8 @@ describe('platform registry', () => {
   it('blocks a platform the brand may not act on, and leaves unknown values alone', () => {
     expect(isBlockedPlatform('linkedin', OFF)).toBe(true);
     expect(isBlockedPlatform('linkedin', ON)).toBe(false);
-    expect(isBlockedPlatform('pinterest', ON)).toBe(true);
+    expect(isBlockedPlatform('pinterest', ON)).toBe(false);
+    expect(isBlockedPlatform('pinterest', OFF)).toBe(true);
     expect(isBlockedPlatform('facebook', OFF)).toBe(false);
     expect(isBlockedPlatform(null, OFF)).toBe(false);
     expect(isBlockedPlatform('gbp', OFF)).toBe(false);
@@ -55,8 +56,5 @@ describe('platform registry', () => {
     expect(isPlatform(null)).toBe(false);
     expect(isMetaPlatform('instagram')).toBe(true);
     expect(isMetaPlatform('pinterest')).toBe(false);
-    expect(isUnbuiltPlatform('pinterest')).toBe(true);
-    expect(isUnbuiltPlatform('facebook')).toBe(false);
-    expect(isUnbuiltPlatform(null)).toBe(false);
   });
 });

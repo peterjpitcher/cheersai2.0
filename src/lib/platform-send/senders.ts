@@ -6,8 +6,11 @@
  * path and cannot say "unconfirmed" or "reconnect".
  */
 
+import type { SupabaseClient } from '@supabase/supabase-js';
+
 import { linkedInSender } from '@/lib/platform-send/linkedin/sender';
 import type { SendPlatform } from '@/lib/platform-send/model';
+import { createWiredPinterestSender } from '@/lib/platform-send/pinterest/wired';
 
 export interface SendInput {
   accountId: string;
@@ -48,8 +51,15 @@ export interface PlatformSender {
   send(input: SendInput): Promise<SendResult>;
 }
 
-const SENDERS: Partial<Record<SendPlatform, PlatformSender>> = { linkedin: linkedInSender };
+/** What a sender built per run needs. Without it only the LinkedIn sender exists. */
+export interface SenderContext {
+  /** Service-role client. */
+  db: SupabaseClient;
+  /** The host the Pinterest tokens came from. */
+  pinterestApiBaseUrl?: string;
+}
 
-export function getPlatformSender(platform: SendPlatform): PlatformSender | undefined {
-  return SENDERS[platform];
+export function getPlatformSender(platform: SendPlatform, context?: SenderContext): PlatformSender | undefined {
+  if (platform === 'linkedin') return linkedInSender;
+  return context ? createWiredPinterestSender({ db: context.db, apiBaseUrl: context.pinterestApiBaseUrl }) : undefined;
 }

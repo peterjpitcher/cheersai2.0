@@ -281,3 +281,41 @@ describe("updatePlannerContentMedia", () => {
     );
   });
 });
+
+describe("updatePlannerContentMedia for LinkedIn and Pinterest", () => {
+  const contentId = "11111111-1111-4111-8111-111111111111";
+  const first = "22222222-2222-4222-8222-222222222222";
+  const second = "33333333-3333-4333-8333-333333333333";
+
+  beforeEach(() => {
+    vi.resetModules();
+    requireAuthContextMock.mockReset();
+  });
+
+  it.each([
+    ["pinterest", ["image", "image"], "A pin carries one image"],
+    ["pinterest", ["video"], "not a video"],
+    ["linkedin", ["video"], "LinkedIn posts can only carry images"],
+  ])("refuses %s media that cannot be sent (%s)", async (platform, types, words) => {
+    const ids = [first, second].slice(0, types.length);
+    const { supabase, calls } = createSupabaseMock({
+      content_items: [
+        { data: { id: contentId, account_id: "account-1", placement: "feed", status: "scheduled", platform }, error: null },
+      ],
+      content_variants: [{ data: { media_ids: [] }, error: null }],
+      media_assets: [
+        {
+          data: ids.map((id, index) => ({ id, media_type: types[index], processed_status: "ready", derived_variants: {} })),
+          error: null,
+        },
+      ],
+    });
+    requireAuthContextMock.mockResolvedValue({ accountId: "account-1", supabase });
+
+    const { updatePlannerContentMedia } = await import("@/app/(app)/planner/actions");
+    const result = await updatePlannerContentMedia({ contentId, media: ids.map((assetId) => ({ assetId })) });
+
+    expect(result).toEqual({ error: expect.stringContaining(words) });
+    expect(calls.filter((call) => ["upsert", "insert", "delete", "update"].includes(call.method))).toEqual([]);
+  });
+});

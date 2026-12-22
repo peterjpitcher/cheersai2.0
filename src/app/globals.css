@@ -47,12 +47,14 @@
   --c-fb: #1B4DB1;    --c-fb-bg: #DDE7F5;
   --c-ig: #B72A6B;    --c-ig-bg: #F8DEEA;
   --c-li: #0A5B9E;    --c-li-bg: #DCEBF7;
+  --c-pin: #B5121B;   --c-pin-bg: #FBE0E2;
   --c-google: #1E7A46; --c-google-bg: #DDF1E4;
 
   /* Backward-compatible platform aliases */
   --platform-fb: #1B4DB1;    --platform-fb-bg: #DDE7F5;
   --platform-ig: #B72A6B;    --platform-ig-bg: #F8DEEA;
   --platform-li: #0A5B9E;    --platform-li-bg: #DCEBF7;
+  --platform-pin: #B5121B;   --platform-pin-bg: #FBE0E2;
 
   /* ── Radius tokens ── */
   --r-xs: 3px;  --r-sm: 4px;   --r-md: 6px;
@@ -133,6 +135,8 @@
   --color-ig-bg: var(--c-ig-bg);
   --color-li: var(--c-li);
   --color-li-bg: var(--c-li-bg);
+  --color-pin: var(--c-pin);
+  --color-pin-bg: var(--c-pin-bg);
 
   /* ── Semantic colour mappings (shadcn compat) ── */
   --color-background: var(--background);

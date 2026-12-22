@@ -14,8 +14,11 @@ import { buildPreviewData, composePublishBody, needsCopy } from '@/lib/publishin
 import { readPlatformCtaLinks } from '@/lib/publishing/copy-rules';
 import { enqueueAndDispatch } from '@/lib/publishing/queue';
 import type { ContentType, Platform, PlatformCopy } from '@/types/content';
-import { isCreatablePlatform, type CreatablePlatform } from '@/lib/platforms/registry';
+import { preparePins, type PinCopy } from '@/lib/content/schedule-pins';
+import { isBlockedPlatform, isCreatablePlatform, type CreatablePlatform } from '@/lib/platforms/registry';
 import { isSendPlatform } from '@/lib/platform-send/model';
+import { PIN_MESSAGES } from '@/lib/publishing/pin';
+import { sendMediaProblem } from '@/lib/publishing/send-media';
 
 /**
  * Scheduling a batch of posts: the one path that writes planner content for
@@ -107,7 +110,7 @@ function resolveBatchPlacements(
 /**
  * The requested platforms that can be scheduled. The list comes from the client,
  * and the database accepts LinkedIn and Pinterest, so anything this brand may
- * not use is dropped here, before any write. LinkedIn needs the brand's switch,
+ * not use is dropped here, before any write. Those two need the brand's switch,
  * read from the database; a failed read counts as off.
  */
 async function schedulablePlatforms(
@@ -115,16 +118,23 @@ async function schedulablePlatforms(
   accountId: string,
   platforms: Platform[],
 ): Promise<CreatablePlatform[]> {
-  let linkedIn = false;
-  if (platforms.includes('linkedin')) {
+  let switches = { linkedin: false, pinterest: false };
+  if (platforms.some(isSendPlatform)) {
     const { data, error } = await supabase
       .from('accounts')
-      .select('linkedin_enabled')
+      .select('linkedin_enabled, pinterest_enabled')
       .eq('id', accountId)
-      .maybeSingle<{ linkedin_enabled: boolean | null }>();
-    linkedIn = !error && data?.linkedin_enabled === true;
+      .maybeSingle<{ linkedin_enabled: boolean | null; pinterest_enabled: boolean | null }>();
+    if (!error) {
+      switches = { linkedin: data?.linkedin_enabled === true, pinterest: data?.pinterest_enabled === true };
+    }
   }
-  return platforms.filter(isCreatablePlatform).filter((platform) => platform !== 'linkedin' || linkedIn);
+  return platforms.filter(isCreatablePlatform).filter((platform) => !isBlockedPlatform(platform, switches));
+}
+
+/** LinkedIn and Pinterest have no stories. */
+function takesPlacement(platform: CreatablePlatform, placement: 'feed' | 'story'): boolean {
+  return placement === 'feed' || !isSendPlatform(platform);
 }
 
 // ---------------------------------------------------------------------------
@@ -259,16 +269,19 @@ export async function scheduleContentBatch(
   const placements = resolveBatchPlacements(contentType, brief);
 
   const eligiblePlatforms = await schedulablePlatforms(supabase, accountId, platforms);
-  if (!eligiblePlatforms.length) {
+  // The rows that would really be written. Checked before any write.
+  const makes = (placement: 'feed' | 'story'): boolean =>
+    placements.includes(placement) && eligiblePlatforms.some((platform) => takesPlacement(platform, placement));
+  if (!makes('feed') && !makes('story')) {
     return { error: 'Select Facebook or Instagram when scheduling stories.' };
   }
-  // LinkedIn never goes out without words. Checked before any write.
-  if (
-    eligiblePlatforms.includes('linkedin') &&
-    placements.includes('feed') &&
-    slotCopies.some((slot) => needsCopy('linkedin', slot.copy.linkedin))
-  ) {
+  const sendPlatforms = makes('feed') ? eligiblePlatforms.filter(isSendPlatform) : [];
+  // LinkedIn and Pinterest never go out without words.
+  if (sendPlatforms.includes('linkedin') && slotCopies.some((slot) => needsCopy('linkedin', slot.copy.linkedin))) {
     return { error: 'A LinkedIn post has no words. Write or generate the LinkedIn copy, then try again.' };
+  }
+  if (sendPlatforms.includes('pinterest') && slotCopies.some((slot) => needsCopy('pinterest', slot.copy.pinterest))) {
+    return { error: PIN_MESSAGES.noDescription };
   }
 
   // Trust boundary: media ids arrive from the client and are written straight
@@ -279,13 +292,14 @@ export async function scheduleContentBatch(
     new Set(slotCopies.flatMap((slot) => slot.mediaIds ?? selectedMediaIds)),
   );
 
+  const mediaTypes = new Map<string, string | null>();
   if (submittedMediaIds.length > 0) {
     const { data: ownedMedia, error: ownedMediaError } = await supabase
       .from('media_assets')
-      .select('id')
+      .select('id, media_type')
       .eq('account_id', accountId)
       .in('id', submittedMediaIds)
-      .returns<Array<{ id: string }>>();
+      .returns<Array<{ id: string; media_type: string | null }>>();
 
     if (ownedMediaError) {
       logger.error('createScheduledBatch media ownership check failed', toLoggableError(ownedMediaError), { accountId });
@@ -298,6 +312,28 @@ export async function scheduleContentBatch(
       // UUID exists on another account.
       return { error: 'One or more selected images are not available. Reselect your media.' };
     }
+    for (const row of ownedMedia ?? []) mediaTypes.set(row.id, row.media_type);
+  }
+
+  // LinkedIn's and Pinterest's own media rules, so the owner is told now rather
+  // than when the post is sent.
+  for (const platform of sendPlatforms) {
+    for (const slot of slotCopies) {
+      const types = (slot.mediaIds ?? selectedMediaIds).map((id) => mediaTypes.get(id));
+      const problem = sendMediaProblem(platform, types);
+      if (problem) return { error: problem };
+    }
+  }
+
+  let pins: PinCopy[] = [];
+  if (sendPlatforms.includes('pinterest')) {
+    const prepared = await preparePins(supabase, accountId, {
+      slotCopies,
+      postLink: readPlatformCtaLinks(brief).facebook ?? undefined,
+      contentType,
+    });
+    if (!prepared.ok) return { error: prepared.error };
+    pins = prepared.pins;
   }
 
   // Stories have a hard media contract the publish worker enforces: exactly one
@@ -319,7 +355,7 @@ export async function scheduleContentBatch(
   // feed post and write nothing at all. Story-only batches keep the count check:
   // there the extra images have nowhere to go, so the user must be told rather
   // than silently truncated.
-  if (placements.includes('story')) {
+  if (makes('story')) {
     const storyOnlyBatch = !placements.includes('feed');
     const storySlotMedia = slotCopies.map((slot) => slot.mediaIds ?? selectedMediaIds);
 
@@ -461,9 +497,8 @@ export async function scheduleContentBatch(
     });
     for (const placement of placements) {
       for (const platform of eligiblePlatforms) {
-        // LinkedIn has no stories.
-        if (platform === 'linkedin' && placement === 'story') continue;
-        // The app sends LinkedIn itself from a scheduled post with a time, also
+        if (!takesPlacement(platform, placement)) continue;
+        // The app sends LinkedIn and Pinterest itself from a scheduled post with a time, also
         // for "publish now": it never waits in a queued state.
         const appSent = isSendPlatform(platform);
         contentRows.push({
@@ -531,7 +566,7 @@ export async function scheduleContentBatch(
   const variantPayloads = insertedItems.map((item, index) => {
     const { slotIdx, platform, placement } = slotPlatformIndex[index];
     const slot = slotCopies[slotIdx];
-    const copy = slot.copy[platform];
+    const copy = platform === 'pinterest' ? pins[slotIdx] : slot.copy[platform];
     // A Facebook post's own link, when the management app made one for its slot.
     const postLink = platform === 'facebook' ? input.facebookPostLinks?.get(slot.slotKey) : undefined;
     const slotCtaLinks = postLink ? { ...ctaLinks, facebook: postLink } : ctaLinks;
@@ -572,7 +607,7 @@ export async function scheduleContentBatch(
     // its own date, but the strip prints a proximity label, not a date, and
     // no static artwork can say TONIGHT or THIS FRIDAY.
     const autoOverlayForEvent = contentType === 'event';
-    // LinkedIn is sent the image as it is: nothing draws a banner on it.
+    // LinkedIn and Pinterest are sent the image as it is: nothing draws a banner on it.
     const banner = !isSendPlatform(platform) && (overlay !== null || autoOverlayForEvent);
 
     return {

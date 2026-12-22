@@ -84,13 +84,14 @@ Vercel Cron (`vercel.json`; Vercel evaluates schedules in UTC), all authenticate
 | `/api/cron/publish-scheduler` | every minute | promote due `publish_jobs` to `queued` and dispatch to QStash |
 | `/api/cron/google-wording` | every 2 minutes | Writes Google wording with the AI for Google posts still waiting for it (`wording_source` `awaiting_ai`), two a run, checked against the Facebook copy so no fact is added; falls back to the Facebook wording after three refused drafts (`tasks/SPEC-gbp-separate-posts.md` D15). Calls nothing outside the database when nothing is waiting |
 | `/api/cron/google-posts` | every minute | Google versions of Facebook feed posts, for brands with the Google switch and an active Google connection only: create them for new posts, send the due ones, check Google's moderation state, raise Google alerts (`tasks/SPEC-gbp-posting-reintroduction.md` D12). Separate from `publish-scheduler`; does nothing outside the database while no brand qualifies |
-| `/api/cron/platform-send` | every minute | LinkedIn and Pinterest sender, from `platform_send_jobs`: makes jobs for scheduled posts and sends the due ones, for brands with the platform switch on or unfinished jobs. No sender is registered yet, so it sends nothing. Does nothing outside the database while no brand qualifies |
+| `/api/cron/platform-send` | every minute | LinkedIn and Pinterest sender, from `platform_send_jobs`: makes jobs for scheduled posts and sends the due ones, for brands with the platform switch on or unfinished jobs. Does nothing outside the database while no brand qualifies |
 | `/api/cron/notify-failures` | hourly at :30 | alert on publish failures (reads `publish_jobs` only, so never Google versions) |
 | `/api/cron/retry-capi-conversions` | hourly at :20 | retry booking-conversion sends |
 | `/api/cron/purge-trash` | 03:15 daily | purge soft-deleted content |
 | `/api/cron/data-retention` | 03:45 daily | enforce the data retention periods (`public.run_data_retention`), then email the operator any offboarded brand past its purge date (`docs/runbooks/data-retention.md`) |
 | `/api/cron/sync-meta-campaigns` | 06:00 daily | pull Meta campaign performance |
 | `/api/cron/optimise-meta-campaigns` | 06:30 daily | run the campaign optimiser |
+| `/api/cron/refresh-platform-tokens` | 07:30 daily | renew Pinterest tokens before they lapse |
 | `/api/cron/notify-expiring-connections` | 08:00 daily | warn about expiring tokens |
 | `/api/cron/check-event-order` | 06:45 daily | in-app notice for scheduled event posts that break the event-order rule (`tasks/SPEC-daily-event-order-check.md`) |
 | `/api/cron/sync-post-results` | 05:15 daily | store each published feed post's Meta results for Analytics (`tasks/SPEC-post-results.md`) |
@@ -112,6 +113,8 @@ Route that exists but is not in `vercel.json`: `/api/cron/publish` (a 410 tombst
 | `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`, `INSTAGRAM_VERIFY_TOKEN` | Instagram app credentials and webhook verification token |
 | `META_GRAPH_VERSION`, `NEXT_PUBLIC_META_GRAPH_VERSION` | Pinned Graph API version (server and client) |
 | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` | The LinkedIn app for company page posting (server only, optional). Without both, the LinkedIn card says the connection is not set up yet. Redirect URI `${NEXT_PUBLIC_SITE_URL}/api/oauth/linkedin/callback` |
+| `PINTEREST_CLIENT_ID`, `PINTEREST_CLIENT_SECRET` | The Pinterest app for pins (server only, optional). Without both, the Pinterest card says the connection is not set up. Redirect URI `${NEXT_PUBLIC_SITE_URL}/api/oauth/pinterest/callback` |
+| `PINTEREST_API_BASE_URL` | Optional. Sign-in token calls and API calls use this host instead of `https://api.pinterest.com/v5`, for Pinterest's sandbox. Brands must reconnect after it changes |
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | OpenAI key; copy model override (default `gpt-5.5`, `DEFAULT_COPY_MODEL` in `src/lib/ai/models.ts`; image tagging keeps `gpt-4o-mini`) |
 | `RESEND_API_KEY`, `RESEND_FROM` | Transactional email; from address in the form `Name <address>` |
 | `CRON_SECRET` | Header secret for all `/api/cron/*` routes |

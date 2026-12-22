@@ -9,6 +9,7 @@ import { ConnectionDiagnostics } from "@/features/connections/connection-diagnos
 import { GoogleConnectionCard } from "@/features/connections/google-connection-card";
 import { ConnectionOAuthHandler } from "@/features/connections/connection-oauth-handler";
 import { LinkedInConnectionCard } from "@/features/connections/linkedin-connection-card";
+import { PinterestConnectionCard } from "@/features/connections/pinterest-connection-card";
 import { AdAccountSetup } from "@/features/campaigns/AdAccountSetup";
 import { MetaConversionSetup } from "@/features/campaigns/MetaConversionSetup";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -47,6 +48,7 @@ export default async function ConnectionsPage() {
             {/* Brands with the googlePosts switch only (decision D10); renders nothing otherwise. */}
             {features.googlePosts ? <GoogleConnectionCard canManage={isOwner(ctx)} /> : null}
             {features.linkedin ? <LinkedInConnectionCard canManage={isOwner(ctx)} /> : null}
+            {features.pinterest ? <PinterestConnectionCard canManage={isOwner(ctx)} /> : null}
           </ConnectionCards>
         </section>
 
