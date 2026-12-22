@@ -9,6 +9,7 @@ import {
   deletePlannerContent,
   publishPlannerContentNow,
   restorePlannerContent,
+  retryPlannerSend,
 } from "@/app/(app)/planner/actions";
 import { useToast } from "@/components/providers/toast-provider";
 import { Button, type ButtonProps } from "@/components/ui/button";
@@ -150,6 +151,41 @@ export function CancelPostButton({ contentId }: CancelPostButtonProps): React.JS
   return (
     <Button type="button" variant="danger" size="md" icon={Trash2} onClick={handleClick} disabled={isPending}>
       {isPending ? "Cancelling…" : "Cancel this post"}
+    </Button>
+  );
+}
+
+/**
+ * Retry for a post the app sends itself (LinkedIn). An unconfirmed send may
+ * already be on the page, so it asks first.
+ */
+export function RetrySendButton({ contentId, unconfirmed }: { contentId: string; unconfirmed: boolean }): React.JSX.Element {
+  const router = useRouter();
+  const toast = useToast();
+  const [isPending, startTransition] = useTransition();
+
+  const handleClick = () => {
+    if (unconfirmed && !window.confirm("Check the LinkedIn page first. If the post is already there, sending it again will post it twice. Send it again?")) {
+      return;
+    }
+    startTransition(async () => {
+      try {
+        const result = await retryPlannerSend({ contentId });
+        if (result.error) {
+          toast.error("Could not retry", { description: result.error });
+          return;
+        }
+        toast.success("Queued again", { description: "It should go out within a couple of minutes." });
+        router.refresh();
+      } catch {
+        toast.error("Could not retry", { description: "Please try again." });
+      }
+    });
+  };
+
+  return (
+    <Button type="button" variant="secondary" size="md" icon={RefreshCw} onClick={handleClick} disabled={isPending}>
+      {isPending ? "Queueing..." : "Retry"}
     </Button>
   );
 }

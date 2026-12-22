@@ -7,7 +7,8 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { detectConflicts, type Conflict } from '@/lib/scheduling/conflicts';
 import type { MaterialisedSlot } from '@/lib/scheduling/materialise';
-import type { ContentItem, ContentStatus, MetaPlatform } from '@/types/content';
+import type { ContentItem, ContentStatus } from '@/types/content';
+import type { CreatablePlatform } from '@/lib/platforms/registry';
 import { CalendarCell, type CalendarDisplayItem } from '@/features/planner/calendar-cell';
 import { StatusFilters } from '@/features/planner/status-filters';
 import { PostDrawer } from '@/features/planner/post-drawer';
@@ -68,7 +69,7 @@ export function PlannerCalendar({
   const [statusFilter, setStatusFilter] = useState<ContentStatus[]>(
     initialStatus ? [initialStatus as ContentStatus] : [],
   );
-  const [platformFilter, setPlatformFilter] = useState<MetaPlatform[]>([]);
+  const [platformFilter, setPlatformFilter] = useState<CreatablePlatform[]>([]);
 
   // Drawer state
   const [drawerContentId, setDrawerContentId] = useState<string | null>(null);
@@ -81,7 +82,7 @@ export function PlannerCalendar({
     });
   }, []);
 
-  const handlePlatformChange = useCallback((platforms: MetaPlatform[]) => {
+  const handlePlatformChange = useCallback((platforms: CreatablePlatform[]) => {
     startTransition(() => {
       setPlatformFilter(platforms);
     });
@@ -116,7 +117,7 @@ export function PlannerCalendar({
       if (platformFilter.length > 0 && 'bodyDraft' in item) {
         const draft = item.bodyDraft as Record<string, unknown> | null;
         const platforms = Array.isArray(draft?.platforms) ? (draft.platforms as string[]) : [];
-        if (!platforms.some((p) => platformFilter.includes(p as MetaPlatform))) {
+        if (!platforms.some((p) => platformFilter.includes(p as CreatablePlatform))) {
           return false;
         }
       }

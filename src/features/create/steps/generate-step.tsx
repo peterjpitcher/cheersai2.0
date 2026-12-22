@@ -23,6 +23,7 @@ import { MediaPicker } from '@/features/create/media/media-picker';
 import { isStoryAssetSelectable } from '@/features/create/media-attachment-selector';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PlatformBadge } from '@/components/ui/platform-badge';
+import { PLATFORM_LABELS, type CreatablePlatform } from '@/lib/platforms/registry';
 import { generateContent, regenerateWithModifier } from '@/app/actions/ai-generate';
 import { campaignSlotPlan, planCampaignJobs } from '@/features/create/steps/campaign-plan';
 import { GENERATION_BATCH_SIZE, selectNextGenerationBatch } from '@/features/create/steps/generation-batch';
@@ -33,7 +34,6 @@ import { useToast } from '@/components/providers/toast-provider';
 import type { ContentBrief } from '@/features/create/schemas/content-schemas';
 import type {
   GenerationBatchContext,
-  MetaPlatform,
   PlatformCopy,
   ScheduleSlot,
   SlotGeneratedCopy,
@@ -106,6 +106,7 @@ function storyCopySignature(copies: SlotGeneratedCopy[]): string {
       bannerTextOverride: copy.bannerTextOverride ?? null,
       facebookBody: copy.copy?.facebook.body ?? null,
       instagramBody: copy.copy?.instagram.body ?? null,
+      linkedinBody: copy.copy?.linkedin?.body ?? null,
     })),
   );
 }
@@ -282,7 +283,7 @@ export function GenerateStep({
   onLibraryUpdate,
   bannerDefaults,
 }: GenerateStepProps): React.JSX.Element {
-  const platforms = (contentBrief.platforms ?? []) as MetaPlatform[];
+  const platforms = (contentBrief.platforms ?? []) as CreatablePlatform[];
   const contentPlacement =
     "placement" in contentBrief && typeof contentBrief.placement === "string"
       ? contentBrief.placement
@@ -687,7 +688,7 @@ export function GenerateStep({
   // -----------------------------------------------------------------------
 
   const handleEditCopy = useCallback(
-    (slotKey: string, platform: MetaPlatform, field: string, value: string) => {
+    (slotKey: string, platform: CreatablePlatform, field: string, value: string) => {
       const updated = generatedSlotCopies.map(sc => {
         if (sc.slotKey !== slotKey || !sc.copy) return sc;
         return {
@@ -801,8 +802,8 @@ export function GenerateStep({
           <h3 className="text-lg font-semibold text-foreground">Ready to generate</h3>
           <p className="text-sm text-muted-foreground max-w-md">
             {totalCount === 1
-              ? `Click Generate to create AI-powered content for ${platforms.map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(', ')}.`
-              : `Click Generate All to create content for ${totalCount} schedule slot${totalCount === 1 ? '' : 's'} across ${platforms.map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(', ')}.`
+              ? `Click Generate to create AI-powered content for ${platforms.map((p) => PLATFORM_LABELS[p]).join(', ')}.`
+              : `Click Generate All to create content for ${totalCount} schedule slot${totalCount === 1 ? '' : 's'} across ${platforms.map((p) => PLATFORM_LABELS[p]).join(', ')}.`
             }
           </p>
         </div>
@@ -1195,7 +1196,8 @@ export function GenerateStep({
                                   className="rounded-md border-border bg-muted"
                                 >
                                   {primary && primary.mediaType === 'image' && primary.previewUrl ? (
-                                    slotBannerConfig ? (
+                                    // LinkedIn is sent the image without a banner.
+                                    slotBannerConfig && platform !== 'linkedin' ? (
                                       <BannerOverlay
                                         mediaUrl={primary.previewUrl}
                                         config={slotBannerConfig}

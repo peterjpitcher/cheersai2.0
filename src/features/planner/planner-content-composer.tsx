@@ -35,7 +35,7 @@ import type { ResolvedConfig } from "@/lib/banner/config";
 import { useNowMinute } from "@/lib/hooks/use-now-minute";
 import { extractCampaignTiming } from "@/lib/scheduling/campaign-timing";
 import { getProximityLabel } from "@/lib/scheduling/proximity-label";
-import type { MetaPlatform } from '@/lib/platforms/registry';
+import type { CreatablePlatform } from '@/lib/platforms/registry';
 
 const EDITABLE_STATUSES = new Set<PlannerContentDetail["status"]>([
   "draft",
@@ -45,7 +45,7 @@ const EDITABLE_STATUSES = new Set<PlannerContentDetail["status"]>([
 ]);
 
 const PLATFORM_THEME: Record<
-  MetaPlatform,
+  CreatablePlatform,
   {
     shell: string;
     badge: string;
@@ -64,6 +64,12 @@ const PLATFORM_THEME: Record<
     badge: "bg-[#FEE7F8] text-[#C2338B]",
     frame: "border-[#F5D8EA] bg-white",
     subheader: "text-[#C2338B]/75",
+  },
+  linkedin: {
+    shell: "border-[var(--c-li-bg)] bg-white",
+    badge: "bg-[var(--c-li-bg)] text-[var(--c-li)]",
+    frame: "border-[var(--c-li-bg)] bg-white",
+    subheader: "text-[var(--c-li)]",
   },
 };
 
@@ -273,20 +279,23 @@ export function PlannerContentComposer({ detail, ownerTimezone, mediaLibrary }: 
             </div>
           </MediaFrame>
 
-          <BannerControls
-            contentItemId={detail.id}
-            status={status}
-            accountDefaults={detail.accountBannerDefaults}
-            overrides={detail.bannerOverrides}
-            autoLabel={bannerLabel}
-            onUpdate={setBannerOverride}
-          />
+          {/* LinkedIn is sent the image as it is, so there is no banner to set. */}
+          {detail.platform !== "linkedin" && (
+            <BannerControls
+              contentItemId={detail.id}
+              status={status}
+              accountDefaults={detail.accountBannerDefaults}
+              overrides={detail.bannerOverrides}
+              autoLabel={bannerLabel}
+              onUpdate={setBannerOverride}
+            />
+          )}
 
           <div className="rounded-2xl border border-black/5 bg-white px-4 py-3">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
                 <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-200 text-xs font-bold text-slate-600">
-                  {detail.platform === "facebook" ? "F" : "IG"}
+                  {detail.platform === "facebook" ? "F" : detail.platform === "linkedin" ? "in" : "IG"}
                 </span>
                 <span>{detail.campaign?.name ?? "Untitled campaign"}</span>
               </div>

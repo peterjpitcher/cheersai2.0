@@ -30,6 +30,7 @@ import { createLogger } from '@/lib/logging';
 import { raisePlatformAlert, type PlatformAlertKind } from '@/lib/platform-send/alerts';
 import { checkPlatformBrand, type PlatformSendBrand } from '@/lib/platform-send/brands';
 import type { PlatformSendDeps } from '@/lib/platform-send/deps';
+import { ReconnectNeededError } from '@/lib/platform-send/errors';
 import {
   ENTITLEMENT_HOLD,
   PLATFORM_SEND_COLUMNS,
@@ -413,12 +414,33 @@ type Content =
   | { ok: false; reason: 'no_content' | 'media_missing' }
   | { ok: false; reason: 'media_unavailable' };
 
+interface AssetRow {
+  id: string;
+  storage_path: string;
+  derived_variants: Record<string, unknown> | null;
+  aspect_class?: string | null;
+}
+
+/**
+ * Which stored file a platform is sent. LinkedIn gets the upload's prepared
+ * JPEG in the frame nearest its own shape (landscape, else the 4:5 one), so a
+ * wide photo is not cropped to portrait and an unusual file type never reaches
+ * it. Others get the same choice resolveMediaUrls makes for a Meta feed post.
+ */
+function storedImage(asset: AssetRow, platform: SendPlatform): string {
+  const derived = asset.derived_variants ?? {};
+  const keys =
+    platform === 'linkedin' ? [asset.aspect_class === 'landscape' ? 'landscape' : 'square'] : ['feed', 'banner'];
+  const chosen = keys.map((key) => derived[key]).find((value): value is string => typeof value === 'string' && value.length > 0);
+  return chosen ?? asset.storage_path;
+}
+
 /**
  * The post's wording and signed image links. content_variants has no
  * account_id: it is reached only through a content item already read for this
  * brand. Images are read with the brand filter.
  */
-async function loadContent(ctx: RunContext, contentItemId: string): Promise<Content> {
+async function loadContent(ctx: RunContext, contentItemId: string, platform: SendPlatform): Promise<Content> {
   const { db } = ctx.deps;
   const { data: variant, error } = await db
     .from('content_variants')
@@ -434,22 +456,17 @@ async function loadContent(ctx: RunContext, contentItemId: string): Promise<Cont
   if (mediaIds.length) {
     const { data: assets, error: assetsError } = await db
       .from('media_assets')
-      .select('id, storage_path, derived_variants')
+      .select('id, storage_path, derived_variants, aspect_class')
       .eq('account_id', ctx.accountId)
       .in('id', mediaIds);
     if (assetsError) return { ok: false, reason: 'media_unavailable' };
     const byId = new Map(
-      ((assets ?? []) as Array<{ id: string; storage_path: string; derived_variants: Record<string, unknown> | null }>).map(
-        (asset) => [asset.id, asset],
-      ),
+      ((assets ?? []) as AssetRow[]).map((asset) => [asset.id, asset]),
     );
     for (const mediaId of mediaIds) {
       const asset = byId.get(mediaId);
       if (!asset) return { ok: false, reason: 'media_missing' };
-      // The same choice resolveMediaUrls makes for a feed post.
-      const derived = asset.derived_variants ?? {};
-      const chosen = [derived.feed, derived.banner].find((value): value is string => typeof value === 'string' && value.length > 0);
-      const stored = chosen ?? asset.storage_path;
+      const stored = storedImage(asset, platform);
       const path = stored.startsWith(`${MEDIA_BUCKET}/`) ? stored.slice(MEDIA_BUCKET.length + 1) : stored;
       const { data: signed, error: signError } = await db.storage.from(MEDIA_BUCKET).createSignedUrl(path, SIGNED_URL_TTL_SECONDS);
       if (signError || !signed?.signedUrl) return { ok: false, reason: 'media_unavailable' };
@@ -459,13 +476,42 @@ async function loadContent(ctx: RunContext, contentItemId: string): Promise<Cont
   return { ok: true, body, mediaUrls, options: variant?.preview_data ?? {} };
 }
 
-function accessToken(ctx: RunContext, connectionId: string): Promise<string> {
+function accessToken(ctx: RunContext, connectionId: string, platform: SendPlatform): Promise<string> {
   let token = ctx.tokens.get(connectionId);
   if (!token) {
-    token = ctx.deps.getAccessToken(connectionId);
+    token = ctx.deps.getAccessToken(connectionId, { accountId: ctx.accountId, platform });
     ctx.tokens.set(connectionId, token);
   }
   return token;
+}
+
+function renewToken(ctx: RunContext, connectionId: string, platform: SendPlatform): Promise<string> {
+  const token = ctx.deps.getAccessToken(connectionId, { accountId: ctx.accountId, platform, forceRefresh: true });
+  // Later jobs in this run use the new one.
+  ctx.tokens.set(connectionId, token);
+  return token;
+}
+
+/** Stops this platform for the run, marks the connection and fails the job with a reconnect alert. */
+async function needsReconnect(
+  ctx: RunContext,
+  job: PlatformSendJobRow,
+  from: PlatformSendState,
+  { connectionId, detail, since }: { connectionId: string; detail: string; since: string },
+): Promise<void> {
+  ctx.stopped.add(job.platform);
+  const { error } = await ctx.deps.db
+    .from('social_connections')
+    .update({ status: 'needs_action', updated_at: iso(nowMs(ctx)) })
+    .eq('account_id', ctx.accountId)
+    .eq('id', connectionId);
+  if (error) logError(ctx, 'could not mark a connection as needing action', error.message, { jobId: job.id });
+  await fail(ctx, job, from, {
+    code: 'reconnect_needed',
+    message: `${PLATFORM_SEND_REASONS.reconnect_needed} ${detail}`.trim().slice(0, REASON_LIMIT),
+    alertKind: 'reconnect',
+    since,
+  });
 }
 
 /** A sender's own words, shortened and with the token taken out. */
@@ -508,7 +554,7 @@ async function sendOne(ctx: RunContext, { job: found, sender }: DueJob): Promise
   }
 
   const attempts = job.attempts + 1;
-  const content = await loadContent(ctx, job.content_item_id);
+  const content = await loadContent(ctx, job.content_item_id, job.platform);
   if (!content.ok) {
     if (content.reason === 'media_unavailable') {
       await retryLater(ctx, job, 'pending', { code: content.reason, message: PLATFORM_SEND_REASONS[content.reason], attempts });
@@ -520,8 +566,12 @@ async function sendOne(ctx: RunContext, { job: found, sender }: DueJob): Promise
 
   let token: string;
   try {
-    token = await accessToken(ctx, check.connectionId);
+    token = await accessToken(ctx, check.connectionId, job.platform);
   } catch (error) {
+    if (error instanceof ReconnectNeededError) {
+      await needsReconnect(ctx, job, 'pending', { connectionId: check.connectionId, detail: '', since: iso(nowMs(ctx)) });
+      return;
+    }
     logError(ctx, 'could not read an access token', error, { jobId: job.id });
     await retryLater(ctx, job, 'pending', {
       code: 'token_unavailable',
@@ -549,6 +599,8 @@ async function sendOne(ctx: RunContext, { job: found, sender }: DueJob): Promise
       accountId: ctx.accountId,
       connectionId: check.connectionId,
       accessToken: token,
+      platformAccountId: check.platformAccountId,
+      refreshAccessToken: () => renewToken(ctx, check.connectionId, job.platform),
       body: content.body,
       mediaUrls: content.mediaUrls,
       options: content.options,
@@ -595,22 +647,13 @@ async function sendOne(ctx: RunContext, { job: found, sender }: DueJob): Promise
         since: claimedAt,
       });
       return;
-    case 'reconnect': {
-      ctx.stopped.add(job.platform);
-      const { error } = await db
-        .from('social_connections')
-        .update({ status: 'needs_action', updated_at: iso(nowMs(ctx)) })
-        .eq('account_id', ctx.accountId)
-        .eq('id', check.connectionId);
-      if (error) logError(ctx, 'could not mark a connection as needing action', error.message, { jobId: job.id });
-      await fail(ctx, job, 'sending', {
-        code: 'reconnect_needed',
-        message: `${PLATFORM_SEND_REASONS.reconnect_needed} ${safeReason(result.reason, token)}`.slice(0, REASON_LIMIT),
-        alertKind: 'reconnect',
+    case 'reconnect':
+      await needsReconnect(ctx, job, 'sending', {
+        connectionId: check.connectionId,
+        detail: safeReason(result.reason, token),
         since: claimedAt,
       });
       return;
-    }
   }
 }
 

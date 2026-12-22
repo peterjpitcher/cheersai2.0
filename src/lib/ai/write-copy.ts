@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ContentBrief } from '@/features/create/schemas/content-schemas';
 import { isHospitalityBusiness } from '@/lib/ai/business-type';
 import { generatePlatformCopy } from '@/lib/ai/generate';
+import { generateLinkedInCopy } from '@/lib/ai/linkedin-copy';
 import { findCopyIssues, postprocessCopy, type PostprocessResult } from '@/lib/ai/postprocess';
 import { INSTAGRAM_HASHTAG_LIMIT, buildSystemPrompt, buildUserPrompt } from '@/lib/ai/prompts';
 import type { CampaignSlotPlan } from '@/lib/ai/slot-jobs';
@@ -145,8 +146,51 @@ function deriveAspectClass(
  * its campaign plan: a question it may not ask, an opening or question reused),
  * the model rewrites once with the problems listed; anything still wrong after
  * that is returned as a warning for the owner rather than blocking the post.
+ *
+ * LinkedIn, when the brief names it, is written by its own call and added to
+ * the result. The caller has already checked the brand may use it.
  */
 export async function writeCopy(input: WriteCopyInput): Promise<WriteCopyResult> {
+  const platforms = input.brief.platforms as readonly string[];
+  if (!platforms.includes('linkedin')) return writeMetaCopy(input);
+
+  const meta = platforms.some((platform) => platform !== 'linkedin') ? await writeMetaCopy(input) : null;
+  const temporal =
+    meta?.temporal ??
+    buildGenerationTemporalContext({
+      contentType: input.brief.contentType,
+      brief: input.brief as unknown as Record<string, unknown>,
+      scheduledAt: input.scheduledAt,
+    });
+  const temperature = meta?.temperature ?? getTemperature(input.brief.contentType);
+  const linkedIn = await generateLinkedInCopy({
+    brand: input.brand,
+    accountId: input.accountId,
+    temperature,
+    // Without the CTA links: the link is added when the post is put together.
+    userPrompt: buildUserPrompt({ ...input.brief, ctaLinks: undefined }, input.modifier, {
+      scheduledAt: input.scheduledAt,
+      media: input.media?.length ? input.media : undefined,
+      slotLabel: input.slotLabel,
+      ...temporal,
+      generalBusiness: !isHospitalityBusiness(input.brand.businessType),
+    }),
+  });
+  const copy = meta?.processed.copy ?? {
+    facebook: { body: '', cta_text: null, hashtags: null },
+    instagram: { body: '', hashtags: null, link_in_bio_line: null },
+  };
+  return {
+    processed: {
+      copy: { ...copy, linkedin: linkedIn.copy },
+      warnings: [...(meta?.processed.warnings ?? []), ...linkedIn.warnings],
+    },
+    temporal,
+    temperature,
+  };
+}
+
+async function writeMetaCopy(input: WriteCopyInput): Promise<WriteCopyResult> {
   const { brief, brand, accountId, scheduledAt, slotLabel, media, modifier, campaign } = input;
   const voiceConfig: BrandVoiceConfig = {
     tone: brief.tone,

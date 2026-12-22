@@ -58,6 +58,8 @@ export interface ContentItemVersion {
 /** AI-generated platform-specific copy */
 export interface PlatformCopy {
   facebook: { body: string; ctaText?: string; hashtags?: string[]; publishBodyOverride?: string };
+  /** Present only when the post is also going to the brand's LinkedIn page. */
+  linkedin?: { body: string; hashtags?: string[]; publishBodyOverride?: string };
   instagram: { body: string; hashtags?: string[]; linkInBioLine?: string; publishBodyOverride?: string };
 }
 

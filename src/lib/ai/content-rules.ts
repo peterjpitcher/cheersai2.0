@@ -12,9 +12,9 @@ import { BANNED_PHRASES, detectBannedPhrases, reduceHype, scrubBannedPhrases } f
 import type { InstantPostAdvancedOptions } from "@/lib/create/schema";
 import { DEFAULT_TIMEZONE } from "@/lib/constants";
 import { containsDirectLink, extractDirectLinks, stripDirectLinks, stripDirectLinkSentences } from "@/lib/utils/social-links";
-import type { MetaPlatform } from '@/lib/platforms/registry';
+import type { CreatablePlatform } from '@/lib/platforms/registry';
 
-export type Platform = MetaPlatform;
+export type Platform = CreatablePlatform;
 export type Placement = "feed" | "story";
 
 export type LintSeverity = "error" | "warning";
@@ -154,7 +154,9 @@ export function resolveContract({
   const maxHashtags =
     platform === "instagram"
       ? includeHashtags ? 6 : 0
-      : includeHashtags ? 3 : 0;
+      : platform === "linkedin"
+        ? includeHashtags ? 5 : 0
+        : includeHashtags ? 3 : 0;
 
   const maxEmojis = includeEmojis ? 3 : 0;
 
@@ -166,7 +168,8 @@ export function resolveContract({
     maxHashtags,
     maxEmojis,
     maxWords: platform === "instagram" ? resolveCaptionWordLimit(context) : undefined,
-    maxChars: undefined,
+    // LinkedIn's own limit on a post's wording.
+    maxChars: platform === "linkedin" ? 3000 : undefined,
     allowLinkInBio: platform === "instagram" && hasLink,
     hasLink,
   };
@@ -241,11 +244,11 @@ export function applyChannelRules({
     repairs.push(dayNormalized.action);
   }
 
-  const proofPointResult = applyProofPoints({
-    body: output,
-    platform,
-    context,
-  });
+  // Proof points are a venue's claims written for Meta: LinkedIn takes none.
+  const proofPointResult =
+    platform === "linkedin"
+      ? { value: output, removedIds: [] as string[], used: null }
+      : applyProofPoints({ body: output, platform, context });
   if (proofPointResult.removedIds.length) {
     repairs.push("proof_points_removed");
   }
@@ -259,7 +262,7 @@ export function applyChannelRules({
   const withoutUrls =
     platform === "instagram"
       ? stripDirectLinkSentences(output)
-      : containsDirectLink(output)
+      : platform !== "linkedin" && containsDirectLink(output)
         ? stripDirectLinks(output)
         : output;
   if (withoutUrls !== output) {
@@ -419,7 +422,8 @@ export function lintContent({
     issues.push({ code, message: "Blocked tokens detected in output.", severity: resolveSeverity(code) });
   }
 
-  const proofPointLint = lintProofPoints({ body: trimmed, platform, context });
+  const proofPointLint =
+    platform === "linkedin" ? { issues: [] } : lintProofPoints({ body: trimmed, platform, context });
   for (const issue of proofPointLint.issues) {
     issues.push({ code: issue, message: "Proof point rules were violated.", severity: resolveSeverity(issue) });
   }
@@ -473,7 +477,7 @@ export function lintContent({
     }
   }
 
-  if (hasUrl) {
+  if (hasUrl && platform !== "linkedin") {
     const ctaUrl = getContextString(context, "ctaUrl");
     if (platform === "facebook" && ctaUrl) {
       const menuUrl = getContextString(context, "screening_menu_url");

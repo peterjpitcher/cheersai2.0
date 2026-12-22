@@ -18,9 +18,20 @@ import { loadBrandProfile, loadMediaMetadata, writeCopy } from '@/lib/ai/write-c
 import { requireEntitledContext } from '@/lib/billing/entitlement-server';
 import { ownerMessage } from '@/lib/errors/owner-message';
 import { createLogger } from '@/lib/logging';
+import { isBlockedPlatform } from '@/lib/platforms/registry';
+import type { BrandFeatures } from '@/lib/auth/types';
 import { toLoggableError } from '@/lib/logging/to-error';
 
 const logger = createLogger('ai-generate');
+
+/**
+ * The brief without any platform this brand may not use: a server action takes
+ * any payload, so the browser's choice is never trusted.
+ */
+function allowedBrief(brief: ContentBrief, features: BrandFeatures | undefined): ContentBrief {
+  if (!brief.platforms?.some((platform) => isBlockedPlatform(platform, features))) return brief;
+  return { ...brief, platforms: brief.platforms.filter((platform) => !isBlockedPlatform(platform, features)) } as ContentBrief;
+}
 
 const AI_OWNER_MESSAGE_SET = new Set<string>(Object.values(AI_OWNER_MESSAGES));
 
@@ -92,7 +103,8 @@ export async function generateContent(
   context?: GenerationContextInput,
 ): Promise<{ data?: PostprocessResult; error?: string }> {
   try {
-    const { supabase, accountId } = await requireEntitledContext('create');
+    const { supabase, accountId, features } = await requireEntitledContext('create');
+    brief = allowedBrief(brief, features);
 
     const plan = checkCampaignPlan(brief, context?.campaign);
     if (!plan.ok) {
@@ -161,7 +173,8 @@ export async function regenerateWithModifier(
   context?: GenerationContextInput,
 ): Promise<{ data?: PostprocessResult; error?: string }> {
   try {
-    const { supabase, accountId } = await requireEntitledContext('create');
+    const { supabase, accountId, features } = await requireEntitledContext('create');
+    brief = allowedBrief(brief, features);
 
     const plan = checkCampaignPlan(brief, context?.campaign);
     if (!plan.ok) {

@@ -5,7 +5,7 @@ import { evaluateConnectionMetadata } from "@/lib/connections/metadata";
 import { hasTokenValue } from "@/lib/connections/readiness";
 import { lintContent } from "@/lib/ai/content-rules";
 import type { InstantPostAdvancedOptions } from "@/lib/create/schema";
-import type { MetaPlatform } from '@/lib/platforms/registry';
+import type { CreatablePlatform, MetaPlatform } from '@/lib/platforms/registry';
 
 type Provider = MetaPlatform;
 type Placement = "feed" | "story";
@@ -19,7 +19,7 @@ interface PublishReadinessParams {
   supabase: SupabaseClient;
   accountId: string;
   contentId: string;
-  platform: Provider;
+  platform: CreatablePlatform;
   placement: Placement;
 }
 
@@ -40,6 +40,10 @@ export async function getPublishReadinessIssues({
   platform,
   placement,
 }: PublishReadinessParams): Promise<PublishReadinessIssue[]> {
+  if (platform === "linkedin") {
+    return getLinkedInReadinessIssues({ supabase, accountId, contentId, platform, placement });
+  }
+
   const issues: PublishReadinessIssue[] = [];
 
   const connection = await loadConnection({ supabase, accountId, platform });
@@ -161,6 +165,75 @@ export async function getPublishReadinessIssues({
     }
   }
 
+  return issues;
+}
+
+/**
+ * LinkedIn's own rules: a connected company page, wording within its limit, up
+ * to 20 images (none is fine: a text or link post), and no stories or video.
+ */
+async function getLinkedInReadinessIssues({
+  supabase,
+  accountId,
+  contentId,
+  placement,
+}: PublishReadinessParams): Promise<PublishReadinessIssue[]> {
+  if (placement === "story") {
+    return [{ code: "story_unsupported", message: "LinkedIn has no stories." }];
+  }
+  const issues: PublishReadinessIssue[] = [];
+
+  const { data: connection, error } = await supabase
+    .from("social_connections")
+    .select("id, status, platform_account_id")
+    .eq("account_id", accountId)
+    .eq("provider", "linkedin")
+    .maybeSingle<{ id: string; status: string | null; platform_account_id: string | null }>();
+  if (error) throw error;
+  if (!connection) {
+    issues.push({ code: "connection_missing", message: "Connect LinkedIn before scheduling this post." });
+  } else if (
+    connection.status !== "active" ||
+    !connection.platform_account_id ||
+    !(await hasVaultAccessToken(supabase, connection.id))
+  ) {
+    issues.push({ code: "connection_needs_action", message: "LinkedIn needs reconnecting before scheduling." });
+  }
+
+  const { body, mediaIds } = await loadVariantData({ supabase, contentId });
+  const { promptContext, scheduledFor } = await loadContentContext({ supabase, contentId });
+  if (!body.trim().length) {
+    issues.push({ code: "body_missing", message: "Add post copy before scheduling." });
+  }
+  const lint = lintContent({
+    businessType: await loadBusinessType({ supabase, accountId }),
+    body,
+    platform: "linkedin",
+    placement,
+    context: promptContext,
+    advanced: (promptContext?.advanced as Partial<InstantPostAdvancedOptions>) ?? undefined,
+    scheduledFor,
+  });
+  if (!lint.pass) {
+    const tooLong = lint.issues.some((issue) => issue.code === "char_limit");
+    issues.push({
+      code: "lint_failed",
+      message: tooLong
+        ? "LinkedIn posts can be up to 3,000 characters. Shorten it before scheduling."
+        : "Post copy failed quality checks. Regenerate the content before scheduling.",
+    });
+  }
+
+  if (mediaIds.length > 20) {
+    issues.push({ code: "media_count", message: "LinkedIn posts can carry up to 20 images." });
+  } else if (mediaIds.length) {
+    const assets = await loadMediaAssets({ supabase, accountId, mediaIds });
+    if (assets.length !== mediaIds.length) {
+      issues.push({ code: "media_missing_assets", message: "One or more media assets are missing. Reattach media before scheduling." });
+    } else if (assets.some((asset) => asset.media_type !== "image")) {
+      issues.push({ code: "media_type", message: "LinkedIn posts can only carry images here, not video." });
+    }
+  }
   return issues;
 }
 

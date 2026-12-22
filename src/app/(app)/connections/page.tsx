@@ -8,6 +8,7 @@ import { ConnectionCards } from "@/features/connections/connection-cards";
 import { ConnectionDiagnostics } from "@/features/connections/connection-diagnostics";
 import { GoogleConnectionCard } from "@/features/connections/google-connection-card";
 import { ConnectionOAuthHandler } from "@/features/connections/connection-oauth-handler";
+import { LinkedInConnectionCard } from "@/features/connections/linkedin-connection-card";
 import { AdAccountSetup } from "@/features/campaigns/AdAccountSetup";
 import { MetaConversionSetup } from "@/features/campaigns/MetaConversionSetup";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -45,6 +46,7 @@ export default async function ConnectionsPage() {
           <ConnectionCards canDisconnect={isOwner(ctx)} canChangePage={isOwner(ctx)}>
             {/* Brands with the googlePosts switch only (decision D10); renders nothing otherwise. */}
             {features.googlePosts ? <GoogleConnectionCard canManage={isOwner(ctx)} /> : null}
+            {features.linkedin ? <LinkedInConnectionCard canManage={isOwner(ctx)} /> : null}
           </ConnectionCards>
         </section>
 

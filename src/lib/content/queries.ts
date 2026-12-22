@@ -13,7 +13,7 @@
 
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import type { ContentItem, ContentStatus } from '@/types/content';
-import { isMetaPlatform } from '@/lib/platforms/registry';
+import { isCreatablePlatform } from '@/lib/platforms/registry';
 
 // ---------------------------------------------------------------------------
 // Mapper: snake_case DB row -> camelCase ContentItem
@@ -38,7 +38,7 @@ function mapContentItem(row: Record<string, unknown>): ContentItem {
       (row.ai_generation_params as Record<string, unknown>) ?? null,
     thumbnailUrl: null,
     placement: row.placement === 'story' ? 'story' : 'feed',
-    platform: isMetaPlatform(row.platform) ? row.platform : null,
+    platform: isCreatablePlatform(row.platform) ? row.platform : null,
     createdAt: new Date(row.created_at as string),
     updatedAt: new Date(row.updated_at as string),
   };

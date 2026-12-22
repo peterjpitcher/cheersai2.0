@@ -7,7 +7,8 @@
  * sent to the publish pipeline.
  */
 
-import type { ContentType, PlatformCopy, MetaPlatform, PlatformCtaLinks } from '@/types/content';
+import type { CreatablePlatform } from '@/lib/platforms/registry';
+import type { ContentType, PlatformCopy, PlatformCtaLinks } from '@/types/content';
 import {
   normalizeHashtags,
   resolvePlatformCtaUrl,
@@ -16,7 +17,7 @@ import {
 } from '@/lib/publishing/copy-rules';
 
 /** Union of all platform-specific copy shapes */
-type PlatformCopyEntry = PlatformCopy[MetaPlatform];
+type PlatformCopyEntry = NonNullable<PlatformCopy[CreatablePlatform]>;
 
 interface ComposeOptions {
   ctaLinks?: PlatformCtaLinks | null;
@@ -30,9 +31,10 @@ interface ComposeOptions {
  *
  * - Facebook: body + ctaText + hashtags
  * - Instagram: body + linkInBioLine + hashtags
+ * - LinkedIn: body + link line (when a link is set and not already in the body) + hashtags
  */
 export function composePublishBody(
-  platform: MetaPlatform,
+  platform: CreatablePlatform,
   copy: PlatformCopyEntry,
   options: ComposeOptions = {},
 ): string {
@@ -59,6 +61,15 @@ export function composePublishBody(
     if (hashtags?.length) parts.push(hashtags.join(' '));
   }
 
+  if (platform === 'linkedin') {
+    if (ctaUrl && !body.includes(ctaUrl)) {
+      const label = sanitizeCtaText(options.ctaLabel?.trim()) || 'Find out more';
+      parts.push(`${label.replace(/[:.!?]+$/g, '')}: ${ctaUrl}`);
+    }
+    const hashtags = normalizeHashtags(copy.hashtags, 'linkedin');
+    if (hashtags?.length) parts.push(hashtags.join(' '));
+  }
+
   if (platform === 'instagram') {
     const ig = copy as PlatformCopy['instagram'];
     const linkLine = sanitizeCtaText(ig.linkInBioLine?.trim() || (ctaUrl ? defaultLinkInBioLine(options.contentType) : ''));
@@ -76,7 +87,7 @@ export function composePublishBody(
  * optional slot context for the publishing pipeline.
  */
 export function buildPreviewData(
-  platform: MetaPlatform,
+  platform: CreatablePlatform,
   copy: PlatformCopyEntry,
   slotContext?: { slotLabel?: string; slotKey?: string; brief?: Record<string, unknown> },
   options: ComposeOptions = {},

@@ -8,6 +8,8 @@ import { z } from "zod";
 import { ownsBrand, requireOwnerContext } from "@/lib/auth/roles";
 import { activeBrandHasGooglePosts } from "@/lib/connections/google-access";
 import { GOOGLE_CONNECT_MESSAGES } from "@/lib/connections/google-messages";
+import { activeBrandHasLinkedIn } from "@/lib/connections/linkedin-access";
+import { LINKEDIN_CONNECT_MESSAGES } from "@/lib/connections/linkedin-messages";
 import { evaluateConnectionMetadata } from "@/lib/connections/metadata";
 import { CONNECT_MESSAGES } from "@/lib/connections/messages";
 import { buildOAuthRedirectUrl } from "@/lib/connections/oauth";
@@ -51,7 +53,7 @@ type Provider = z.infer<typeof providerSchema>;
  * (./google-actions.ts); everything else in this file is Facebook and
  * Instagram only and refuses "gbp" at the schema.
  */
-const disconnectProviderSchema = z.enum(["facebook", "instagram", "gbp"]);
+const disconnectProviderSchema = z.enum(["facebook", "instagram", "gbp", "linkedin"]);
 
 const metadataKeyMap: Record<Provider, string> = {
   facebook: "pageId",
@@ -352,6 +354,10 @@ export async function disconnectProvider(
   if (provider === "gbp" && !activeBrandHasGooglePosts(ctx)) {
     logger.warn("Google disconnect refused: the brand does not have Google posting", { accountId });
     return { success: false, error: GOOGLE_CONNECT_MESSAGES.notAvailable };
+  }
+  if (provider === "linkedin" && !activeBrandHasLinkedIn(ctx)) {
+    logger.warn("LinkedIn disconnect refused: the brand does not have LinkedIn", { accountId });
+    return { success: false, error: LINKEDIN_CONNECT_MESSAGES.notAvailable };
   }
   const supabase = createServiceSupabaseClient();
 

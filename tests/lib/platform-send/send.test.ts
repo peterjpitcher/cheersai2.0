@@ -49,17 +49,33 @@ describe('sending', () => {
     expect(world.send).toHaveBeenCalledTimes(1);
   });
 
-  it('signs the images of this brand only, preferring the feed size', async () => {
+  it('signs the images of this brand only, picking the LinkedIn size nearest their shape', async () => {
     const world = createWorld();
     const image = '55555555-5555-4555-8555-555555555555';
+    const wide = '66666666-6666-4666-8666-666666666666';
     world.db.seed('media_assets', [
-      { id: image, account_id: ACCOUNT, storage_path: 'a/original.jpg', media_type: 'image', derived_variants: { feed: 'a/feed.jpg' } },
+      {
+        id: image,
+        account_id: ACCOUNT,
+        storage_path: 'a/original.jpg',
+        media_type: 'image',
+        aspect_class: 'square',
+        derived_variants: { square: 'a/square.jpg', landscape: 'a/landscape.jpg' },
+      },
+      {
+        id: wide,
+        account_id: ACCOUNT,
+        storage_path: 'a/wide.png',
+        media_type: 'image',
+        aspect_class: 'landscape',
+        derived_variants: { square: 'a/wide-square.jpg', landscape: 'a/wide-landscape.jpg' },
+      },
     ]);
-    world.addPost({ mediaIds: [image] });
+    world.addPost({ mediaIds: [image, wide] });
 
     await runPlatformSendCron(world.deps);
 
-    expect(world.db.signed.map((entry) => entry.path)).toEqual(['a/feed.jpg']);
+    expect(world.db.signed.map((entry) => entry.path)).toEqual(['a/square.jpg', 'a/wide-landscape.jpg']);
   });
 
   it('fails a post whose image belongs to another brand', async () => {
@@ -207,8 +223,8 @@ describe('sending', () => {
     expect(summary.stepFailures).toBe(0);
   });
 
-  it('registers no sender yet', () => {
-    expect(getPlatformSender('linkedin')).toBeUndefined();
+  it('registers the LinkedIn sender, and none for Pinterest yet', () => {
+    expect(getPlatformSender('linkedin')?.platform).toBe('linkedin');
     expect(getPlatformSender('pinterest')).toBeUndefined();
   });
 

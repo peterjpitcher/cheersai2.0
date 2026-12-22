@@ -4,11 +4,12 @@ import { useTransition } from "react";
 
 import { initiateOAuthConnect } from "@/app/(app)/connections/actions";
 import { initiateGoogleConnect } from "@/app/(app)/connections/google-actions";
+import { initiateLinkedInConnect } from "@/app/(app)/connections/linkedin-actions";
 import { useToast } from "@/components/providers/toast-provider";
 import type { MetaPlatform } from '@/lib/platforms/registry';
 
 interface ConnectionOAuthButtonProps {
-  provider: MetaPlatform | "gbp";
+  provider: MetaPlatform | "gbp" | "linkedin";
   status: "active" | "expiring" | "needs_action";
   /** False when nothing is stored yet (never connected, or disconnected). */
   hasAccessToken: boolean;
@@ -26,13 +27,20 @@ export function ConnectionOAuthButton({ provider, status, hasAccessToken }: Conn
   const [isPending, startTransition] = useTransition();
   const toast = useToast();
 
-  // Facebook and Instagram both sign in through Facebook; Google has its own sign-in.
-  const failedTitle = provider === "gbp" ? "Could not open Google" : "Could not open Facebook";
+  // Facebook and Instagram both sign in through Facebook; Google and LinkedIn have their own.
+  const signInName = provider === "gbp" ? "Google" : provider === "linkedin" ? "LinkedIn" : "Facebook";
+  const failedTitle = `Could not open ${signInName}`;
+  const accessibleName = provider === "gbp" || provider === "linkedin" ? signInName : provider;
 
   const handleClick = () => {
     startTransition(async () => {
       try {
-        const result = provider === "gbp" ? await initiateGoogleConnect() : await initiateOAuthConnect(provider);
+        const result =
+          provider === "gbp"
+            ? await initiateGoogleConnect()
+            : provider === "linkedin"
+              ? await initiateLinkedInConnect()
+              : await initiateOAuthConnect(provider);
         if (!result?.success || !result?.redirectUrl) {
           toast.error(failedTitle, { description: result?.error ?? TRY_AGAIN });
           return;
@@ -55,7 +63,7 @@ export function ConnectionOAuthButton({ provider, status, hasAccessToken }: Conn
       type="button"
       onClick={handleClick}
       disabled={isPending}
-      aria-label={`${label} for ${provider === "gbp" ? "Google" : provider}`}
+      aria-label={`${label} for ${accessibleName}`}
       className="rounded-full border px-4 py-2 text-sm font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
       style={{ borderColor: "var(--c-ink)", backgroundColor: "var(--c-ink)" }}
     >

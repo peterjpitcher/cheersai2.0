@@ -11,11 +11,10 @@ import type {
   ConnectionHealth,
   ConnectionHealthProvider,
   ConnectionHealthSummary,
-  ProviderPlatform,
 } from '@/types/providers';
 import { requireAuthContext } from '@/lib/auth/server';
 import { activeBrandHasGooglePosts } from '@/lib/connections/google-access';
-import { isUnbuiltPlatform } from '@/lib/platforms/registry';
+import { isBlockedPlatform } from '@/lib/platforms/registry';
 
 const EXPIRY_WARNING_DAYS = 7;
 const EXPIRY_WARNING_MS = EXPIRY_WARNING_DAYS * 24 * 60 * 60 * 1000;
@@ -25,7 +24,7 @@ const EXPIRY_WARNING_MS = EXPIRY_WARNING_DAYS * 24 * 60 * 60 * 1000;
  * via Facebook Login uses the same Page token model.
  * A null token_expires_at for these platforms means "indefinite", not "unknown".
  */
-const NEVER_EXPIRING_PLATFORMS: ProviderPlatform[] = ['facebook', 'instagram'];
+const NEVER_EXPIRING_PLATFORMS: ConnectionHealthProvider[] = ['facebook', 'instagram'];
 
 /**
  * Derive the health status of a connection based on its status and token expiry.
@@ -52,6 +51,9 @@ export function deriveConnectionHealth(
   if (platform === 'gbp') {
     return options.hasRefreshToken ? 'green' : 'red';
   }
+
+  // A stored LinkedIn refresh token renews the access token when it is used.
+  if (platform === 'linkedin' && options.hasRefreshToken) return 'green';
 
   if (!tokenExpiresAt) {
     return NEVER_EXPIRING_PLATFORMS.includes(platform) ? 'green' : 'amber';
@@ -99,17 +101,17 @@ export async function getConnectionHealthSummaries(): Promise<ConnectionHealthSu
 
   // Google is for brands with the googlePosts switch only (decision D10): for
   // every other brand a stored Google row is not shown anywhere.
-  // LinkedIn and Pinterest have no health rules until their connections are built.
+  // LinkedIn is for brands with its switch only; Pinterest has no connection yet.
   const rows = (data as HealthRow[])
-    .filter((row) => !isUnbuiltPlatform(row.provider))
+    .filter((row) => !isBlockedPlatform(row.provider, ctx.features))
     .filter((row) => row.provider !== 'gbp' || activeBrandHasGooglePosts(ctx));
-  const googleIds = rows.filter((row) => row.provider === 'gbp').map((row) => row.id);
+  const refreshableIds = rows.filter((row) => row.provider === 'gbp' || row.provider === 'linkedin').map((row) => row.id);
   const withRefreshToken = new Set<string>();
-  if (googleIds.length) {
+  if (refreshableIds.length) {
     const { data: vaultRows, error: vaultError } = await supabase
       .from('token_vault')
       .select('social_connection_id')
-      .in('social_connection_id', googleIds)
+      .in('social_connection_id', refreshableIds)
       .eq('token_type', 'refresh');
     if (vaultError) throw vaultError;
     for (const row of (vaultRows ?? []) as Array<{ social_connection_id: string | null }>) {

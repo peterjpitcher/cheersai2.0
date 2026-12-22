@@ -106,12 +106,41 @@ async function notifyExpiringConnections(): Promise<{
     return ms > nowMs && ms < windowEndMs;
   });
 
+  // LinkedIn is warned about only for a brand that has it switched on, and only
+  // when there is no refresh token to renew the access token by itself. With no
+  // LinkedIn row in the window this asks the database nothing more.
+  const linkedIn = connectionsInWindow.filter((c) => c.provider === "linkedin");
+  const quiet = new Set<string>();
+  if (linkedIn.length) {
+    const { data: tokens, error: tokensError } = await service
+      .from("token_vault")
+      .select("social_connection_id")
+      .in("social_connection_id", linkedIn.map((c) => c.id))
+      .eq("token_type", "refresh");
+    const { data: brands, error: brandsError } = await service
+      .from("accounts")
+      .select("id")
+      .in("id", linkedIn.map((c) => c.account_id))
+      .eq("linkedin_enabled", true);
+    if (tokensError || brandsError) {
+      // Warn rather than stay silent when either lookup fails.
+      console.warn("[notify-expiring-connections] LinkedIn lookups failed:", (tokensError ?? brandsError)?.message);
+    } else {
+      const renewable = new Set((tokens ?? []).map((row) => (row as { social_connection_id: string }).social_connection_id));
+      const switchedOn = new Set((brands ?? []).map((row) => (row as { id: string }).id));
+      for (const c of linkedIn) {
+        if (renewable.has(c.id) || !switchedOn.has(c.account_id)) quiet.add(c.id);
+      }
+    }
+  }
+  const toWarn = connectionsInWindow.filter((c) => !quiet.has(c.id));
+
   let notified = 0;
   let emailed = 0;
   let skipped = 0;
   let errors = 0;
 
-  for (const connection of connectionsInWindow) {
+  for (const connection of toWarn) {
     try {
       // Prefer token_expires_at (v2); fall back to legacy expires_at
       const effectiveExpiry = (connection.token_expires_at ?? connection.expires_at)!;
@@ -220,7 +249,7 @@ async function notifyExpiringConnections(): Promise<{
   return {
     status: errors > 0 ? 500 : 200,
     body: {
-      processed: connectionsInWindow.length,
+      processed: toWarn.length,
       notified,
       emailed,
       skipped,

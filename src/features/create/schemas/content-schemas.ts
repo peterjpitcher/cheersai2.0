@@ -14,7 +14,7 @@ import { z } from 'zod';
 
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { EVENT_FACT_LIMITS } from '@/lib/management-app/event-facts';
-import { META_PLATFORMS } from '@/lib/platforms/registry';
+import { CREATABLE_PLATFORMS, META_PLATFORMS } from '@/lib/platforms/registry';
 
 /** What the owner sees when an offer's dates cannot work. */
 export const OFFER_DATE_MESSAGES = {
@@ -81,7 +81,7 @@ const baseContentSchema = z.object({
   title: z.string().min(1, 'Title is required').max(200),
   prompt: z.string().default(''),
   platforms: z
-    .array(z.enum(META_PLATFORMS))
+    .array(z.enum(CREATABLE_PLATFORMS))
     .min(1, 'Select at least one platform'),
   // Fine-tune controls (D-04 progressive disclosure defaults)
   tone: z
