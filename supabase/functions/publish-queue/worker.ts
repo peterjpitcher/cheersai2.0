@@ -157,6 +157,12 @@ function isSupportedPublishPlatform(platform: ProviderPlatform): platform is "fa
     return SUPPORTED_PUBLISH_PLATFORMS.has(platform);
 }
 
+/**
+ * Platforms the app sends itself. The worker leaves their scheduled content
+ * completely alone: no job, not marked failed, no notification.
+ */
+const APP_SENT_PLATFORMS = new Set<string>(["linkedin", "pinterest"]);
+
 function unsupportedPlatformMessage(platform: ProviderPlatform) {
     return `Unsupported publishing platform: ${platform}`;
 }
@@ -688,7 +694,8 @@ export class PublishQueueWorker {
         }
 
         const unsupportedContent = scheduledContent.filter(
-            (row: ScheduledContentRow) => !isSupportedPublishPlatform(row.platform),
+            (row: ScheduledContentRow) =>
+                !isSupportedPublishPlatform(row.platform) && !APP_SENT_PLATFORMS.has(row.platform),
         );
         if (unsupportedContent.length) {
             await this.resolveUnsupportedScheduledContent(unsupportedContent, nowIso);
