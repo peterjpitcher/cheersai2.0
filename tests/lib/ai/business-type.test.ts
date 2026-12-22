@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { nameEventInBookingLine } from "@/lib/ai/booking-line";
 import { isHospitalityBusiness } from "@/lib/ai/business-type";
 import { applyChannelRules, lintContent } from "@/lib/ai/content-rules";
 import { generatePlatformCopy } from "@/lib/ai/generate";
 import { buildPillarNudge, inferContentPillar } from "@/lib/ai/pillars";
 import { buildInstantPostPrompt, buildSystemPrompt } from "@/lib/ai/prompts";
+import { SLOT_JOBS } from "@/lib/ai/slot-jobs";
 import { toBrandProfile, writeCopy } from "@/lib/ai/write-copy";
 import type { InstantPostInput } from "@/lib/create/schema";
 import { VENUE_TYPES } from "@/lib/signup/venue-form";
@@ -126,6 +128,56 @@ describe("a general business", () => {
       );
       expect(prompts).not.toMatch(PUB_WORDING);
       expect(result.processed.copy.instagram.link_in_bio_line).toBe("Details in bio.");
+    });
+  });
+
+  describe("on an event campaign", () => {
+    const brief = {
+      contentType: "event",
+      title: "Planning webinar",
+      prompt: "An hour on weekly plans.",
+      platforms: ["facebook", "instagram"],
+      tone: "friendly_warm",
+      lengthPreference: "standard",
+      includeHashtags: true,
+      includeEmojis: true,
+      ctaStyle: "default",
+      placements: ["feed"],
+      proofPoints: [],
+      ctaLinks: { facebook: "https://example.com/w", instagram: "https://example.com/w" },
+      eventName: "Planning Webinar",
+      eventDate: "2026-11-18",
+      eventTime: "19:00",
+    } as unknown as ContentBrief;
+
+    it.each(SLOT_JOBS)("assumes no booking or night out (%s)", async (job) => {
+      vi.mocked(generatePlatformCopy).mockReset();
+      vi.mocked(generatePlatformCopy).mockResolvedValue({
+        facebook: { body: "Our webinar is Wednesday.", cta_text: null, hashtags: [] },
+        instagram: { body: "Our webinar is Wednesday.", hashtags: [], link_in_bio_line: "" },
+      });
+      const result = await writeCopy({
+        brief,
+        brand: brandFor(SOFTWARE),
+        accountId: "account-1",
+        scheduledAt: "2026-11-16T09:00:00Z",
+        campaign: { job, position: 2, total: 3, earlierOpenings: [], earlierQuestions: [], allowQuestion: true },
+      });
+      const prompt = vi.mocked(generatePlatformCopy).mock.calls[0][0].userPrompt;
+      expect(prompt).not.toMatch(/Book now|"Book Planning|the night|eating here|how to book/i);
+      expect(result.processed.copy.instagram.link_in_bio_line).toBe(
+        "Find out more about Planning Webinar through the link in our bio.",
+      );
+    });
+
+    it("keeps a booking the model's line supplied", () => {
+      const options = { generalBusiness: true };
+      expect(nameEventInBookingLine("Link in bio to book.", "Planning Webinar", options)).toBe(
+        "Book Planning Webinar through the link in our bio.",
+      );
+      expect(nameEventInBookingLine("Save a place through the link in our bio.", "Planning Webinar", options)).toBe(
+        "For Planning Webinar, save a place through the link in our bio.",
+      );
     });
   });
 

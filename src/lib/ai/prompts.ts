@@ -537,7 +537,7 @@ const PLATFORM_RULES = HOSPITALITY_PLATFORM_RULES.join('\n');
 // The same rules without the event and venue wording, for a general business.
 const GENERAL_PLATFORM_RULES = [
   HOSPITALITY_PLATFORM_RULES[0],
-  'Instagram: target 45-90 words. First line must hook within 125 characters. Use short line breaks. Put hashtags only in instagram.hashtags and booking wording only in instagram.link_in_bio_line. Name the subject of the post in the caption itself, because people search Instagram by those words.',
+  'Instagram: target 45-90 words. First line must hook within 125 characters. Use short line breaks. Put hashtags only in instagram.hashtags and call-to-action wording only in instagram.link_in_bio_line. Name the subject of the post in the caption itself, because people search Instagram by those words.',
   'Questions: ask at most one, and only when it is about the subject of the post and gives people something real to answer. Most posts need none. Never ask "Who\'s coming?", "Who\'s ready?" or "Who are you bringing?", and never ask people to tag, share, like or comment.',
   HOSPITALITY_PLATFORM_RULES[3],
 ].join('\n');
@@ -772,6 +772,7 @@ export function buildUserPrompt(
     brief.contentType,
     brief.ctaLinks,
     brief.contentType === 'event' ? brief.eventName : null,
+    context?.generalBusiness,
   );
   if (ctaInstruction) {
     sections.push(ctaInstruction);
@@ -842,7 +843,7 @@ export function buildUserPrompt(
   }
 
   if (context?.campaign) {
-    sections.push(renderCampaignPlan(context.campaign));
+    sections.push(renderCampaignPlan(context.campaign, context.generalBusiness));
   }
 
   // Media metadata from the create wizard (selected before generation)
@@ -1004,10 +1005,15 @@ function quoteList(values: string[]): string {
   return `${quoted.slice(0, -1).join(', ')} or ${quoted[quoted.length - 1]}`;
 }
 
-function buildCtaInstruction(contentType: ContentType, ctaLinks?: PlatformCtaLinks | null, eventName?: string | null) {
+function buildCtaInstruction(
+  contentType: ContentType,
+  ctaLinks?: PlatformCtaLinks | null,
+  eventName?: string | null,
+  generalBusiness?: boolean,
+) {
   const links = ctaLinks ?? {};
   const lines: string[] = [];
-  const defaultFacebookLabel = contentType === 'event' ? 'Book now' : 'Learn more';
+  const defaultFacebookLabel = generalBusiness ? 'Find out more' : contentType === 'event' ? 'Book now' : 'Learn more';
 
   if (links.facebook) {
     lines.push(
@@ -1022,7 +1028,7 @@ function buildCtaInstruction(contentType: ContentType, ctaLinks?: PlatformCtaLin
     if (eventName?.trim()) {
       // The bio page lists every upcoming event, so the line must say which one (booking-line.ts).
       lines.push(
-        `instagram.link_in_bio_line must name the event, by its name or the part of it before a colon, because the bio page lists several events: for example "Book ${bookingName(eventName)} through the link in our bio."`,
+        `instagram.link_in_bio_line must name the event, by its name or the part of it before a colon, because the bio page lists several events: for example "${generalBusiness ? 'Find out more about' : 'Book'} ${bookingName(eventName)} through the link in our bio."${generalBusiness ? ' Only mention booking if the brief says people need to book.' : ''}`,
       );
     }
   }

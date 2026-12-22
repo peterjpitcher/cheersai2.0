@@ -494,7 +494,9 @@ export function postprocessCopy(
   // (booking-line.ts). Settled before the body is tidied, so the body never keeps its own.
   const eventName = config.eventName?.trim();
   if (hasInstagramLink && eventName) {
-    instagramLinkInBioLine = nameEventInBookingLine(instagramLinkInBioLine, eventName);
+    instagramLinkInBioLine = nameEventInBookingLine(instagramLinkInBioLine, eventName, {
+      generalBusiness: config.generalBusiness,
+    });
   }
   const instagramSanitised = sanitiseInstagramBody(
     instagram,

@@ -149,7 +149,21 @@ export function questionAllowed(position: number): boolean {
   return position % 2 === 0;
 }
 
-export function describeSlotJob(job: SlotJob, host?: string | null): string {
+/**
+ * The jobs whose wording assumes a night out at a venue, reworded for a general
+ * business. The others read the same for anyone.
+ */
+const GENERAL_JOB_DESCRIPTIONS: Partial<Record<SlotJob, (host: string) => string>> = {
+  announce: () => 'Announce the event to people hearing about it for the first time: what it is, when, and the one detail that makes it worth their time.',
+  how_it_works: () => 'Explain how it works for someone who is new to it: what happens, how long it runs, and what it costs and how to take part if the brief says.',
+  meet_the_host: (host) => `Lead with the host, ${host}, and what they bring to it, saying nothing about them that the brief does not.`,
+  eat_first: () => 'Lead with the food the brief describes, using only those details.',
+  last_call: () => 'A last reminder before the day: what is left to know and what to do next.',
+};
+
+export function describeSlotJob(job: SlotJob, host?: string | null, generalBusiness = false): string {
+  const general = generalBusiness ? GENERAL_JOB_DESCRIPTIONS[job] : undefined;
+  if (general) return general(host?.trim() || 'the host');
   switch (job) {
     case 'announce':
       return 'Announce the event to people hearing about it for the first time: what it is, when, and the one detail that makes it worth booking.';
@@ -185,10 +199,10 @@ export const SLOT_JOB_LABELS: Record<SlotJob, string> = {
 };
 
 /** The campaign-plan block of the user prompt. */
-export function renderCampaignPlan(plan: CampaignSlotPlan): string {
+export function renderCampaignPlan(plan: CampaignSlotPlan, generalBusiness = false): string {
   const lines = [
     `Campaign plan: this is post ${plan.position} of ${plan.total} for this event.`,
-    `This post's job: ${describeSlotJob(plan.job, plan.host)}`,
+    `This post's job: ${describeSlotJob(plan.job, plan.host, generalBusiness)}`,
   ];
   // "Other", not "earlier": a post rewritten on its own is shown the later posts too.
   if (plan.earlierOpenings.length) {

@@ -133,11 +133,25 @@ function placeName(line: string, name: string): string | null {
 /**
  * The line to publish: kept as written when it names the event; otherwise the name goes where
  * the line says what to book, or, when it does not, in front ("For <name>, ...").
+ *
+ * A general business (not a hospitality venue) is not assumed to take bookings: the line only
+ * says "Book" when the model's own line did, which the prompt allows only if the brief does.
  */
-export function nameEventInBookingLine(line: string | null | undefined, eventName: string): string {
+export function nameEventInBookingLine(
+  line: string | null | undefined,
+  eventName: string,
+  options: { generalBusiness?: boolean } = {},
+): string {
   const name = bookingName(eventName);
   const trimmed = line?.trim() ?? "";
-  if (!trimmed || GENERIC_LINE.test(trimmed)) return `Book ${name} through the link in our bio.`;
+  if (!trimmed || GENERIC_LINE.test(trimmed)) {
+    return options.generalBusiness && !/\bbook/i.test(trimmed)
+      ? `Find out more about ${name} through the link in our bio.`
+      : `Book ${name} through the link in our bio.`;
+  }
   if (bookingLineNamesEvent(trimmed, eventName)) return trimmed;
+  // Placing the name "at" or "for" reads a venue booking into the line, so a general business
+  // takes it in front instead.
+  if (options.generalBusiness) return `For ${name}, ${lowerFirstWord(trimmed)}`;
   return placeName(trimmed, name) ?? `For ${name}, ${lowerFirstWord(trimmed)}`;
 }
