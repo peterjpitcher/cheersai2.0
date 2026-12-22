@@ -14,10 +14,12 @@ const REDACTED = "[redacted]";
 // Postgres quotes the row it refused: Key (name)=(value), Failing row contains (...), and invalid input
 // syntax for type uuid: "the value". A refused post, brief or conversion row would be quoted whole.
 const DB_KEY_VALUE = /\bKey \([^)]*\)=\([^)]*\)/g;
-const DB_FAILING_ROW = /\bFailing row contains \(.*\)/g;
+// [\s\S], not ., so that a post with line breaks is removed whole.
+const DB_FAILING_ROW = /\bFailing row contains \([\s\S]*\)/g;
 const DB_BAD_INPUT = /(\binvalid input (?:syntax|value) for [^:"\n]*: )"[^"]*"/g;
 // JSON.parse quotes the start of the text it could not read: Unexpected token 'a', "text..." is not valid JSON.
-const JSON_SNIPPET = /(\bUnexpected token [^,\n]*, )"[^"]*"( is not valid JSON)/g;
+// Newer Node cuts a long text short: "text"... is not valid JSON.
+const JSON_SNIPPET = /(\bUnexpected token [^,\n]*, )"[^"]*"((?:\.\.\.)? is not valid JSON)/g;
 // An internet address, such as a visitor's recorded by the booking conversions ingest.
 const IPV4 = /(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])/g;
 const IPV6 = /(?<![\w:])(?:[0-9a-f]{1,4}:){4,7}[0-9a-f]{1,4}(?![\w:])/gi; // five groups or more, so a time such as 12:30:45 is kept

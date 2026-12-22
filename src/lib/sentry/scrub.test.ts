@@ -146,6 +146,13 @@ describe("free text and refused rows", () => {
     expect(out).not.toContain("coeliac");
   });
 
+  it("should remove a refused row whose text runs over several lines, and a shortened JSON quote", () => {
+    const out = scrubText(`violates check constraint "x" Failing row contains (1, Line one\n${POST}\nline three, draft)`);
+    expect(out).not.toContain("coeliac");
+    expect(out).toContain("Failing row contains ([redacted])");
+    expect(scrubText(`Unexpected token 'G', "${POST}"... is not valid JSON`)).not.toContain("coeliac");
+  });
+
   it("should keep a time of day", () => {
     expect(scrubText("timed out at 12:30:45")).toBe("timed out at 12:30:45");
   });
