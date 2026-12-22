@@ -562,7 +562,7 @@ export async function deletePlannerContent(payload: unknown) {
     };
   }
 
-  // LinkedIn has no publish job: its send job says whether it is out, or may be.
+  // LinkedIn and Pinterest have no publish job: the send job says whether it is out, or may be.
   if (isSendPlatform(content.platform)) {
     const { job, refusal } = await readSendJobForSchedule(accountId, contentId, supabase);
     // A post being sent cannot be taken back by any button. A sent or unconfirmed
@@ -1691,7 +1691,7 @@ export async function createPlannerContent(payload: unknown) {
   const { platform, placement } = createSchema.parse(payload);
   const { supabase, accountId, features } = await requireEntitledContext('create');
 
-  // LinkedIn needs the brand's switch, and has no stories.
+  // LinkedIn and Pinterest need the brand's switch, and have no stories.
   if (isBlockedPlatform(platform, features) || (isSendPlatform(platform) && placement === "story")) {
     throw new Error("This platform is not available for this brand.");
   }

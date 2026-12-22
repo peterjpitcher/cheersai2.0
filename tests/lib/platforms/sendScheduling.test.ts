@@ -1,0 +1,193 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { scheduleContentBatch } from '@/lib/content/schedule-batch';
+import type { Platform, PlatformCopy } from '@/types/content';
+
+/** Scheduling LinkedIn posts and pins: stories, media rules, pin fields, never a publish job. */
+
+const enqueueAndDispatch = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/publishing/queue', () => ({ enqueueAndDispatch }));
+
+type Row = Record<string, unknown>;
+
+interface World {
+  switchedOn?: boolean;
+  board?: string | null;
+  website?: string | null;
+  media?: Array<{ id: string; media_type: string }>;
+}
+
+function recordingDb({ switchedOn = true, board = '999', website = 'https://example.test', media = [] }: World = {}) {
+  const writes: Array<{ table: string; rows: Row[] }> = [];
+  const from = (table: string) => {
+    let data: Row[] = table === 'media_assets' ? media : [];
+    const write = (next: Row | Row[]) => {
+      const rows = Array.isArray(next) ? next : [next];
+      writes.push({ table, rows });
+      data = rows.map((row, index) => ({ id: `${table}-${index + 1}`, ...row }));
+      return builder;
+    };
+    const single = async () => {
+      if (table === 'accounts') return { data: { linkedin_enabled: switchedOn, pinterest_enabled: switchedOn }, error: null };
+      if (table === 'social_connections') {
+        return { data: board ? { status: 'active', metadata: { defaultBoardId: board } } : null, error: null };
+      }
+      if (table === 'link_in_bio_profiles') return { data: { website_url: website }, error: null };
+      return { data: data[0] ?? null, error: null };
+    };
+    const builder = {
+      select: () => builder,
+      eq: () => builder,
+      in: () => builder,
+      returns: () => builder,
+      delete: () => builder,
+      insert: write,
+      upsert: write,
+      single,
+      maybeSingle: single,
+      then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data, error: null }).then(resolve),
+    };
+    return builder;
+  };
+  const rows = (table: string): Row[] => writes.filter((write) => write.table === table).flatMap((write) => write.rows);
+  return { db: { from } as unknown as SupabaseClient, writes, rows };
+}
+
+const IMAGE = { id: 'image-1', media_type: 'image' };
+const SECOND = { id: 'image-2', media_type: 'image' };
+const VIDEO = { id: 'video-1', media_type: 'video' };
+
+function batch(
+  platforms: Platform[],
+  {
+    mediaIds = [],
+    placements,
+    pin,
+  }: { mediaIds?: string[]; placements?: Array<'feed' | 'story'>; pin?: Partial<NonNullable<PlatformCopy['pinterest']>> } = {},
+) {
+  return {
+    contentType: 'instant_post' as const,
+    brief: { title: 'Quiz night', prompt: 'Quiz on Monday', publishMode: 'schedule', platforms, ...(placements ? { placements } : {}) },
+    selectedMediaIds: mediaIds,
+    slotCopies: [
+      {
+        slotKey: 'slot-1',
+        scheduledAt: '2099-01-05T11:00:00.000Z',
+        label: 'Quiz',
+        copy: {
+          facebook: { body: 'Quiz on Monday.' },
+          instagram: { body: 'Quiz on Monday.' },
+          linkedin: { body: 'Quiz on Monday.' },
+          pinterest: { body: 'Quiz on Monday.', title: 'Quiz night', ...pin },
+        },
+        mediaIds,
+      },
+    ],
+    platforms,
+    mode: 'schedule' as const,
+  };
+}
+
+beforeEach(() => enqueueAndDispatch.mockReset());
+
+describe('story media with the default feed and story placements', () => {
+  it('is not asked of a LinkedIn only post with no picture', async () => {
+    const { db, rows } = recordingDb();
+
+    const result = await scheduleContentBatch(db, 'acc-1', batch(['linkedin'], { placements: ['feed', 'story'] }));
+
+    expect(result.success).toBe(true);
+    expect(rows('content_items').map((row) => row.placement)).toEqual(['feed']);
+  });
+
+  it('is not asked for a story of a pin', async () => {
+    const { db, rows } = recordingDb({ media: [IMAGE] });
+
+    const result = await scheduleContentBatch(
+      db,
+      'acc-1',
+      batch(['pinterest'], { mediaIds: ['image-1'], placements: ['feed', 'story'] }),
+    );
+
+    expect(result.success).toBe(true);
+    expect(rows('content_items').map((row) => [row.platform, row.placement])).toEqual([['pinterest', 'feed']]);
+  });
+
+  it('is still asked when a Facebook story would be made', async () => {
+    const { db, writes } = recordingDb();
+
+    const result = await scheduleContentBatch(db, 'acc-1', batch(['facebook', 'linkedin'], { placements: ['feed', 'story'] }));
+
+    expect(result.error).toContain('Stories require one processed image');
+    expect(writes).toEqual([]);
+  });
+});
+
+describe('media rules checked before anything is written', () => {
+  it.each([
+    ['LinkedIn with a video', 'linkedin', [VIDEO], 'LinkedIn posts can only carry images'],
+    ['a pin with no image', 'pinterest', [], 'A pin needs an image'],
+    ['a pin with a video', 'pinterest', [VIDEO], 'not a video'],
+    ['a pin with two images', 'pinterest', [IMAGE, SECOND], 'A pin carries one image'],
+  ] as const)('refuses %s', async (_label, platform, media, words) => {
+    const { db, writes } = recordingDb({ media: [...media] });
+
+    const result = await scheduleContentBatch(db, 'acc-1', batch([platform], { mediaIds: media.map((item) => item.id) }));
+
+    expect(result.error).toContain(words);
+    expect(writes).toEqual([]);
+    expect(enqueueAndDispatch).not.toHaveBeenCalled();
+  });
+
+  it('gives the pin the first image of a Facebook carousel', async () => {
+    const { db, rows } = recordingDb({ media: [IMAGE, SECOND] });
+
+    await scheduleContentBatch(db, 'acc-1', batch(['facebook', 'pinterest'], { mediaIds: ['image-1', 'image-2'] }));
+
+    expect(rows('content_variants').map((row) => row.media_ids)).toEqual([['image-1', 'image-2'], ['image-1']]);
+    expect(enqueueAndDispatch.mock.calls.map(([job]) => (job as { platform: string }).platform)).toEqual(['facebook']);
+  });
+});
+
+describe('a pin', () => {
+  const schedule = async (world: World, pin?: Partial<NonNullable<PlatformCopy['pinterest']>>) => {
+    const db = recordingDb({ media: [IMAGE], ...world });
+    const result = await scheduleContentBatch(db.db, 'acc-1', batch(['pinterest'], { mediaIds: ['image-1'], pin }));
+    return { ...db, result };
+  };
+
+  it('is stored with its board and link filled in, and never given a publish job', async () => {
+    const { result, rows, writes } = await schedule({});
+
+    expect(result.success).toBe(true);
+    expect(rows('content_items')[0]).toMatchObject({ platform: 'pinterest', status: 'scheduled' });
+    expect(rows('content_variants')[0]).toMatchObject({
+      banner_enabled: false,
+      preview_data: expect.objectContaining({ pinTitle: 'Quiz night', pinBoardId: '999', pinLink: 'https://example.test', pinAltText: '' }),
+    });
+    expect(writes.map((write) => write.table)).not.toContain('publish_jobs');
+    expect(enqueueAndDispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no board anywhere', { board: null }, undefined, 'board'],
+    ['no link anywhere', { website: null }, undefined, 'link'],
+    ['a link the owner emptied', {}, { link: '' }, 'link'],
+    ['a title over 100 characters', {}, { title: 'x'.repeat(101) }, 'title'],
+    ['no description', {}, { body: '' }, 'description'],
+  ])('writes nothing with %s', async (_label, world, pin, words) => {
+    const { result, writes } = await schedule(world as World, pin);
+
+    expect(result.error?.toLowerCase()).toContain(words);
+    expect(writes).toEqual([]);
+  });
+
+  it('writes nothing for a brand with Pinterest switched off', async () => {
+    const { result, writes } = await schedule({ switchedOn: false });
+
+    expect(result.error).toBeTruthy();
+    expect(writes).toEqual([]);
+    expect(enqueueAndDispatch).not.toHaveBeenCalled();
+  });
+});

@@ -60,6 +60,18 @@ export interface PlatformCopy {
   facebook: { body: string; ctaText?: string; hashtags?: string[]; publishBodyOverride?: string };
   /** Present only when the post is also going to the brand's LinkedIn page. */
   linkedin?: { body: string; hashtags?: string[]; publishBodyOverride?: string };
+  /** Present only when the post is also going to the brand's Pinterest account. `body` is the pin description. */
+  pinterest?: {
+    body: string;
+    hashtags?: string[];
+    publishBodyOverride?: string;
+    title?: string;
+    /** Destination link. Left out means the post's link or the brand's website. */
+    link?: string;
+    /** Left out means the connection's default board. */
+    boardId?: string;
+    altText?: string;
+  };
   instagram: { body: string; hashtags?: string[]; linkInBioLine?: string; publishBodyOverride?: string };
 }
 

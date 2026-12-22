@@ -223,7 +223,27 @@ describe('sending', () => {
     expect(summary.stepFailures).toBe(0);
   });
 
-  it('registers the LinkedIn sender, and none for Pinterest yet', () => {
+  it.each([
+    ['its 2:3 pin size', { pin: 'a/pin.jpg', story: 'a/story.jpg', square: 'a/square.jpg' }, 'a/pin.jpg'],
+    ['the tallest size an older upload has', { story: 'a/story.jpg', square: 'a/square.jpg' }, 'a/story.jpg'],
+    ['the square when that is all there is', { square: 'a/square.jpg', landscape: 'a/landscape.jpg' }, 'a/square.jpg'],
+    ['the original when there are no sizes', {}, 'a/original.jpg'],
+  ])('sends a pin %s', async (_label, variants, path) => {
+    const world = createWorld();
+    world.db.tables.accounts[0].pinterest_enabled = true;
+    world.db.tables.social_connections[0].provider = 'pinterest';
+    const image = '55555555-5555-4555-8555-555555555555';
+    world.db.seed('media_assets', [
+      { id: image, account_id: ACCOUNT, storage_path: 'a/original.jpg', media_type: 'image', derived_variants: variants },
+    ]);
+    world.addPost({ platform: 'pinterest', mediaIds: [image] });
+
+    await runPlatformSendCron(world.deps);
+
+    expect(world.db.signed.map((entry) => entry.path)).toEqual([path]);
+  });
+
+  it('has no Pinterest sender without the database it needs', () => {
     expect(getPlatformSender('linkedin')?.platform).toBe('linkedin');
     expect(getPlatformSender('pinterest')).toBeUndefined();
   });

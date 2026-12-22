@@ -2,7 +2,7 @@
 
 import { storyLayout } from "@/lib/media/story-layout";
 
-type DerivativeKey = "square" | "story" | "landscape";
+type DerivativeKey = "square" | "story" | "landscape" | "pin";
 
 export type AspectClass = "square" | "story" | "landscape";
 
@@ -15,6 +15,8 @@ const VARIANT_DIMENSIONS: Record<DerivativeKey, { width: number; height: number 
   square: { width: 1080, height: 1350 },
   story: { width: 1080, height: 1920 },
   landscape: { width: 1920, height: 1080 },
+  // Pinterest's recommended 2:3.
+  pin: { width: 1000, height: 1500 },
 };
 
 export async function generateImageDerivatives(file: File): Promise<DerivativeResult> {
@@ -25,8 +27,8 @@ export async function generateImageDerivatives(file: File): Promise<DerivativeRe
   for (const [key, { width, height }] of Object.entries(VARIANT_DIMENSIONS) as Array<
     [DerivativeKey, { width: number; height: number }]
   >) {
-    derivatives[key] = key === "story"
-      ? await renderStoryVariant(image, width, height)
+    derivatives[key] = key === "story" || key === "pin"
+      ? await renderWholeImageVariant(image, width, height)
       : await renderVariant(image, width, height);
   }
 
@@ -67,11 +69,11 @@ async function renderVariant(image: HTMLImageElement, width: number, height: num
 const BLUR_DOWNSCALE = 24;
 
 /**
- * The story version: the whole image over a blurred, darkened copy of itself,
- * unless the image is already story-shaped (src/lib/media/story-layout.ts).
+ * The story and pin versions: the whole image over a blurred, darkened copy of
+ * itself, unless the image is already that shape (src/lib/media/story-layout.ts).
  * Cropping the middle cut the words off designed graphics.
  */
-async function renderStoryVariant(image: HTMLImageElement, width: number, height: number): Promise<Blob> {
+async function renderWholeImageVariant(image: HTMLImageElement, width: number, height: number): Promise<Blob> {
   const imageWidth = image.naturalWidth || image.width;
   const imageHeight = image.naturalHeight || image.height;
   const layout = storyLayout(imageWidth, imageHeight, { width, height });

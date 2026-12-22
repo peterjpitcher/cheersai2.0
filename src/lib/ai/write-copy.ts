@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ContentBrief } from '@/features/create/schemas/content-schemas';
 import { isHospitalityBusiness } from '@/lib/ai/business-type';
 import { generatePlatformCopy } from '@/lib/ai/generate';
+import { generatePinterestCopy } from '@/lib/ai/pinterest-copy';
 import { generateLinkedInCopy } from '@/lib/ai/linkedin-copy';
 import { findCopyIssues, postprocessCopy, type PostprocessResult } from '@/lib/ai/postprocess';
 import { INSTAGRAM_HASHTAG_LIMIT, buildSystemPrompt, buildUserPrompt } from '@/lib/ai/prompts';
@@ -147,15 +148,16 @@ function deriveAspectClass(
  * the model rewrites once with the problems listed; anything still wrong after
  * that is returned as a warning for the owner rather than blocking the post.
  *
- * LinkedIn, when the brief names it, is written by its own call and added to
- * the result. The caller has already checked the brand may use it.
+ * LinkedIn and Pinterest, when the brief names them, are each written by their
+ * own call and added to the result. The caller has already checked the brand may
+ * use them.
  */
 export async function writeCopy(input: WriteCopyInput): Promise<WriteCopyResult> {
   const platforms = input.brief.platforms as readonly string[];
-  if (!platforms.includes('linkedin')) return writeMetaCopy(input);
+  if (!platforms.includes('linkedin') && !platforms.includes('pinterest')) return writeMetaCopy(input);
 
-  // The Meta call is given exactly the brief it would have had without LinkedIn.
-  const metaPlatforms = input.brief.platforms.filter((platform) => platform !== 'linkedin');
+  // The Meta call is given exactly the brief it would have had without the others.
+  const metaPlatforms = input.brief.platforms.filter((platform) => platform !== 'linkedin' && platform !== 'pinterest');
   const meta = metaPlatforms.length
     ? await writeMetaCopy({ ...input, brief: { ...input.brief, platforms: metaPlatforms } as ContentBrief })
     : null;
@@ -167,14 +169,14 @@ export async function writeCopy(input: WriteCopyInput): Promise<WriteCopyResult>
       scheduledAt: input.scheduledAt,
     });
   const temperature = meta?.temperature ?? getTemperature(input.brief.contentType);
-  const linkedIn = await generateLinkedInCopy({
+  const shared = (platform: 'linkedin' | 'pinterest') => ({
     brand: input.brand,
     accountId: input.accountId,
     temperature,
     includeHashtags: input.brief.includeHashtags !== false,
     includeEmojis: input.brief.includeEmojis !== false,
     // Without the CTA links: the link is added when the post is put together.
-    userPrompt: buildUserPrompt({ ...input.brief, platforms: ['linkedin'], ctaLinks: undefined } as ContentBrief, input.modifier, {
+    userPrompt: buildUserPrompt({ ...input.brief, platforms: [platform], ctaLinks: undefined } as ContentBrief, input.modifier, {
       scheduledAt: input.scheduledAt,
       media: input.media?.length ? input.media : undefined,
       slotLabel: input.slotLabel,
@@ -182,14 +184,20 @@ export async function writeCopy(input: WriteCopyInput): Promise<WriteCopyResult>
       generalBusiness: !isHospitalityBusiness(input.brand.businessType),
     }),
   });
+  const linkedIn = platforms.includes('linkedin') ? await generateLinkedInCopy(shared('linkedin')) : null;
+  const pinterest = platforms.includes('pinterest') ? await generatePinterestCopy(shared('pinterest')) : null;
   const copy = meta?.processed.copy ?? {
     facebook: { body: '', cta_text: null, hashtags: null },
     instagram: { body: '', hashtags: null, link_in_bio_line: null },
   };
   return {
     processed: {
-      copy: { ...copy, linkedin: linkedIn.copy },
-      warnings: [...(meta?.processed.warnings ?? []), ...linkedIn.warnings],
+      copy: {
+        ...copy,
+        ...(linkedIn ? { linkedin: linkedIn.copy } : {}),
+        ...(pinterest ? { pinterest: pinterest.copy } : {}),
+      },
+      warnings: [...(meta?.processed.warnings ?? []), ...(linkedIn?.warnings ?? []), ...(pinterest?.warnings ?? [])],
     },
     temporal,
     temperature,

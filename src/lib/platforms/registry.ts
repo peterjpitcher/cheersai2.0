@@ -3,9 +3,8 @@
  * brand may use (tasks/SPEC-linkedin-pinterest-and-new-brands.md, Piece 2).
  * Pure and safe to import from client components.
  *
- * LinkedIn is built: a switched-on brand can connect a company page, create
- * posts and have the platform-send cron send them. Pinterest is groundwork
- * only: nothing can create, schedule or send content for it yet.
+ * LinkedIn and Pinterest are per brand: a switched-on brand can connect them,
+ * create posts and have the platform-send cron send them.
  * Not to be confused with src/lib/providers/registry.ts, the publish adapters.
  */
 
@@ -19,9 +18,9 @@ export type Platform = (typeof PLATFORMS)[number];
 export const META_PLATFORMS = ['facebook', 'instagram'] as const;
 export type MetaPlatform = (typeof META_PLATFORMS)[number];
 
-/** The platforms content can be made for. Pinterest joins when it can be sent. */
-export const CREATABLE_PLATFORMS = ['facebook', 'instagram', 'linkedin'] as const;
-export type CreatablePlatform = (typeof CREATABLE_PLATFORMS)[number];
+/** The platforms content can be made for: all of them, subject to the brand's switches. */
+export const CREATABLE_PLATFORMS = PLATFORMS;
+export type CreatablePlatform = Platform;
 
 export const PLATFORM_LABELS: Record<Platform, string> = {
   facebook: 'Facebook',
@@ -45,14 +44,6 @@ export function isCreatablePlatform(value: unknown): value is CreatablePlatform 
 }
 
 /**
- * A real platform value that nothing can publish yet. Use it to skip such a row
- * while leaving a missing or unknown value to whatever already happens.
- */
-export function isUnbuiltPlatform(value: unknown): value is Exclude<Platform, CreatablePlatform> {
-  return isPlatform(value) && !isCreatablePlatform(value);
-}
-
-/**
  * The platforms a brand's switches allow: Facebook and Instagram always,
  * LinkedIn and Pinterest only when switched on. No switches means Meta only.
  */
@@ -64,19 +55,15 @@ export function platformsForBrand(features?: PlatformSwitches | null): Platform[
   });
 }
 
-/**
- * The platforms a brand may pick, schedule or filter by: allowed by its
- * switches and able to have content made for it.
- */
+/** The platforms a brand may pick, schedule or filter by. */
 export function creatablePlatformsForBrand(features?: PlatformSwitches | null): CreatablePlatform[] {
-  return platformsForBrand(features).filter(isCreatablePlatform);
+  return platformsForBrand(features);
 }
 
 /**
- * A real platform value this brand may not act on: its switch is off, or nothing
- * can publish it yet. A missing or unknown value is left to whatever already
- * happens.
+ * A real platform value this brand may not act on, because its switch is off.
+ * A missing or unknown value is left to whatever already happens.
  */
 export function isBlockedPlatform(value: unknown, features?: PlatformSwitches | null): boolean {
-  return isPlatform(value) && !(creatablePlatformsForBrand(features) as Platform[]).includes(value);
+  return isPlatform(value) && !platformsForBrand(features).includes(value);
 }

@@ -17,13 +17,13 @@ function renderFor(features: { linkedin: boolean; pinterest: boolean }) {
 }
 
 describe('platform pickers', () => {
-  it('add LinkedIn for a switched-on brand, and never Pinterest yet', () => {
+  it('add LinkedIn and Pinterest for a switched-on brand', () => {
     renderFor({ linkedin: true, pinterest: true });
 
     expect(screen.getByRole('button', { name: 'Facebook' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Instagram' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'LinkedIn' })).toBeDefined();
-    expect(screen.queryByRole('button', { name: 'Pinterest' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Pinterest' })).toBeDefined();
   });
 
   it('show a brand with the switches off nothing new', () => {
@@ -31,5 +31,6 @@ describe('platform pickers', () => {
 
     expect(screen.getByRole('button', { name: 'Facebook' })).toBeDefined();
     expect(screen.queryByRole('button', { name: 'LinkedIn' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Pinterest' })).toBeNull();
   });
 });

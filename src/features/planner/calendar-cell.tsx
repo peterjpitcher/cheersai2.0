@@ -95,9 +95,10 @@ export function toDesignStatus(status: string): DesignStatus {
 }
 
 /** Map full platform name to PlatformDot key */
-function toPlatformKey(p: ChannelKey): 'fb' | 'ig' | 'li' | 'google' {
+function toPlatformKey(p: ChannelKey): 'fb' | 'ig' | 'li' | 'pin' | 'google' {
   if (p === 'facebook') return 'fb';
   if (p === 'linkedin') return 'li';
+  if (p === 'pinterest') return 'pin';
   if (p === 'google') return 'google';
   return 'ig';
 }
@@ -105,6 +106,7 @@ function toPlatformKey(p: ChannelKey): 'fb' | 'ig' | 'li' | 'google' {
 function formatPlatformLabel(platform: ChannelKey): string {
   if (platform === 'facebook') return 'Facebook';
   if (platform === 'linkedin') return 'LinkedIn';
+  if (platform === 'pinterest') return 'Pinterest';
   if (platform === 'google') return 'Google';
   return 'Instagram';
 }

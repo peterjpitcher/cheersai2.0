@@ -12,6 +12,7 @@ const PLATFORM_HASHTAG_LIMIT: Record<CreatablePlatform, number> = {
   facebook: 5,
   instagram: 5,
   linkedin: 5,
+  pinterest: 3,
 };
 
 export function readPlatformCtaLinks(brief: Record<string, unknown>): PlatformCtaLinks {
@@ -34,8 +35,8 @@ export function readPlatformCtaLinks(brief: Record<string, unknown>): PlatformCt
 }
 
 export function resolvePlatformCtaUrl(platform: CreatablePlatform, links?: PlatformCtaLinks | null): string | null {
-  // LinkedIn has no link of its own to fill in: it uses the Facebook one.
-  const candidate = links?.[platform === 'linkedin' ? 'facebook' : platform]?.trim();
+  // LinkedIn and Pinterest have no link of their own to fill in: they use the Facebook one.
+  const candidate = links?.[platform === 'instagram' ? 'instagram' : 'facebook']?.trim();
   return candidate && /^https?:\/\//i.test(candidate) ? candidate : null;
 }
 

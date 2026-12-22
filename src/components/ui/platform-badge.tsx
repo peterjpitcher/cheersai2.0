@@ -1,6 +1,6 @@
 'use client';
 
-import { Facebook, Globe, Instagram, Linkedin } from 'lucide-react';
+import { Facebook, Globe, Instagram, Linkedin, Pin } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { PLATFORM_LABELS, type Platform } from '@/lib/platforms/registry';
 
@@ -12,8 +12,8 @@ const platformConfig: Record<
   facebook: { token: 'fb', icon: Facebook },
   instagram: { token: 'ig', icon: Instagram },
   linkedin: { token: 'li', icon: Linkedin },
-  // No tokens or logo of its own yet: neutral colours and a generic icon.
-  pinterest: { token: null, icon: Globe },
+  // The icon set has no Pinterest logo, so a pin stands for it.
+  pinterest: { token: 'pin', icon: Pin },
 };
 
 interface PlatformBadgeProps {

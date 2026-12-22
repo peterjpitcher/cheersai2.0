@@ -6,6 +6,8 @@ import { hasTokenValue } from "@/lib/connections/readiness";
 import { lintContent } from "@/lib/ai/content-rules";
 import type { InstantPostAdvancedOptions } from "@/lib/create/schema";
 import type { CreatablePlatform, MetaPlatform } from '@/lib/platforms/registry';
+import { PINTEREST_ID_PATTERN, PIN_MESSAGES, pinFieldProblem } from "@/lib/publishing/pin";
+import { SEND_MEDIA_MESSAGES } from "@/lib/publishing/send-media";
 
 type Provider = MetaPlatform;
 type Placement = "feed" | "story";
@@ -42,6 +44,10 @@ export async function getPublishReadinessIssues({
 }: PublishReadinessParams): Promise<PublishReadinessIssue[]> {
   if (platform === "linkedin") {
     return getLinkedInReadinessIssues({ supabase, accountId, contentId, platform, placement });
+  }
+
+  if (platform === "pinterest") {
+    return getPinterestReadinessIssues({ supabase, accountId, contentId, platform, placement });
   }
 
   const issues: PublishReadinessIssue[] = [];
@@ -232,6 +238,90 @@ async function getLinkedInReadinessIssues({
       issues.push({ code: "media_missing_assets", message: "One or more media assets are missing. Reattach media before scheduling." });
     } else if (assets.some((asset) => asset.media_type !== "image")) {
       issues.push({ code: "media_type", message: "LinkedIn posts can only carry images here, not video." });
+    }
+  }
+  return issues;
+}
+
+/**
+ * Pinterest's own rules: a connected account, a description within its limit,
+ * one image, a board, an https link, and no stories or video.
+ */
+async function getPinterestReadinessIssues({
+  supabase,
+  accountId,
+  contentId,
+  placement,
+}: PublishReadinessParams): Promise<PublishReadinessIssue[]> {
+  if (placement === "story") {
+    return [{ code: "story_unsupported", message: "Pinterest has no stories." }];
+  }
+  const issues: PublishReadinessIssue[] = [];
+
+  const { data: connection, error } = await supabase
+    .from("social_connections")
+    .select("id, status, metadata")
+    .eq("account_id", accountId)
+    .eq("provider", "pinterest")
+    .maybeSingle<{ id: string; status: string | null; metadata: Record<string, unknown> | null }>();
+  if (error) throw error;
+  if (!connection) {
+    issues.push({ code: "connection_missing", message: "Connect Pinterest before scheduling this pin." });
+  } else if (connection.status !== "active" || !(await hasVaultAccessToken(supabase, connection.id))) {
+    issues.push({ code: "connection_needs_action", message: "Pinterest needs reconnecting before scheduling." });
+  }
+
+  const { data: variant, error: variantError } = await supabase
+    .from("content_variants")
+    .select("preview_data")
+    .eq("content_item_id", contentId)
+    .maybeSingle<{ preview_data: Record<string, unknown> | null }>();
+  if (variantError) throw variantError;
+  const option = (key: string): string => {
+    const value = variant?.preview_data?.[key];
+    return typeof value === "string" ? value.trim() : "";
+  };
+  const fields = pinFieldProblem({ title: option("pinTitle"), link: option("pinLink"), altText: option("pinAltText") });
+  if (fields) {
+    issues.push({ code: "pin_fields", message: fields });
+  }
+  const boardId = option("pinBoardId") || String(connection?.metadata?.defaultBoardId ?? "");
+  if (!PINTEREST_ID_PATTERN.test(boardId)) {
+    issues.push({ code: "board_missing", message: PIN_MESSAGES.boardMissing });
+  }
+
+  const { body, mediaIds } = await loadVariantData({ supabase, contentId });
+  const { promptContext, scheduledFor } = await loadContentContext({ supabase, contentId });
+  if (!body.trim().length) {
+    issues.push({ code: "body_missing", message: "Add post copy before scheduling." });
+  }
+  const lint = lintContent({
+    businessType: await loadBusinessType({ supabase, accountId }),
+    body,
+    platform: "pinterest",
+    placement,
+    context: promptContext,
+    advanced: (promptContext?.advanced as Partial<InstantPostAdvancedOptions>) ?? undefined,
+    scheduledFor,
+  });
+  if (!lint.pass) {
+    const tooLong = lint.issues.some((issue) => issue.code === "char_limit");
+    issues.push({
+      code: "lint_failed",
+      message: tooLong
+        ? `${PIN_MESSAGES.descriptionTooLong} Shorten it before scheduling.`
+        : "Post copy failed quality checks. Regenerate the content before scheduling.",
+    });
+  }
+
+  if (mediaIds.length !== 1) {
+    issues.push({ code: "media_count", message: mediaIds.length ? SEND_MEDIA_MESSAGES.pinCount : PIN_MESSAGES.noImage });
+  } else {
+    const assets = await loadMediaAssets({ supabase, accountId, mediaIds });
+    if (assets.length !== 1) {
+      issues.push({ code: "media_missing_assets", message: "One or more media assets are missing. Reattach media before scheduling." });
+    } else if (assets[0].media_type !== "image") {
+      issues.push({ code: "media_type", message: SEND_MEDIA_MESSAGES.pinType });
     }
   }
   return issues;

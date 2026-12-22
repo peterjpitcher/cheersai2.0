@@ -13,6 +13,7 @@ import type { InstantPostAdvancedOptions } from "@/lib/create/schema";
 import { DEFAULT_TIMEZONE } from "@/lib/constants";
 import { containsDirectLink, extractDirectLinks, stripDirectLinks, stripDirectLinkSentences } from "@/lib/utils/social-links";
 import type { CreatablePlatform } from '@/lib/platforms/registry';
+import { PINTEREST_LIMITS } from "@/lib/publishing/pin";
 
 export type Platform = CreatablePlatform;
 export type Placement = "feed" | "story";
@@ -168,8 +169,8 @@ export function resolveContract({
     maxHashtags,
     maxEmojis,
     maxWords: platform === "instagram" ? resolveCaptionWordLimit(context) : undefined,
-    // LinkedIn's own limit on a post's wording.
-    maxChars: platform === "linkedin" ? 3000 : undefined,
+    // LinkedIn's and Pinterest's own limits on a post's wording.
+    maxChars: platform === "linkedin" ? 3000 : platform === "pinterest" ? PINTEREST_LIMITS.description : undefined,
     allowLinkInBio: platform === "instagram" && hasLink,
     hasLink,
   };
@@ -244,9 +245,9 @@ export function applyChannelRules({
     repairs.push(dayNormalized.action);
   }
 
-  // Proof points are a venue's claims written for Meta: LinkedIn takes none.
+  // Proof points are a venue's claims written for Meta: LinkedIn and Pinterest take none.
   const proofPointResult =
-    platform === "linkedin"
+    platform === "linkedin" || platform === "pinterest"
       ? { value: output, removedIds: [] as string[], used: null }
       : applyProofPoints({ body: output, platform, context });
   if (proofPointResult.removedIds.length) {
@@ -423,7 +424,7 @@ export function lintContent({
   }
 
   const proofPointLint =
-    platform === "linkedin" ? { issues: [] } : lintProofPoints({ body: trimmed, platform, context });
+    platform === "linkedin" || platform === "pinterest" ? { issues: [] } : lintProofPoints({ body: trimmed, platform, context });
   for (const issue of proofPointLint.issues) {
     issues.push({ code: issue, message: "Proof point rules were violated.", severity: resolveSeverity(issue) });
   }

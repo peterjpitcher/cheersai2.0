@@ -12,6 +12,13 @@ import type { SlotJob } from "@/lib/ai/slot-jobs";
 import type { MediaAssetSummary } from "@/lib/library/data";
 import type { ScheduleSlot, SlotGeneratedCopy } from "@/types/content";
 
+vi.mock("@/app/(app)/connections/pinterest-wizard-actions", () => ({
+  loadPinterestPinDefaults: vi.fn(async () => ({
+    boards: [{ id: "111", name: "Menus" }],
+    defaultBoardId: "111",
+    websiteUrl: "https://example.test",
+  })),
+}));
 vi.mock("@/app/actions/ai-generate", () => ({
   generateContent: vi.fn(),
   regenerateWithModifier: vi.fn(),
@@ -1106,4 +1113,77 @@ describe("<GenerateStep /> with a platform that has no copy", () => {
     expect((button as HTMLButtonElement).disabled).toBe(missing !== null);
     expect(screen.queryByRole("alert")?.textContent ?? "").toContain(missing ? `No ${missing} copy yet` : "");
   });
+});
+
+describe("<GenerateStep /> with a pin", () => {
+  const image = {
+    id: "image-1",
+    mediaType: "image",
+    fileName: "menu.jpg",
+    previewUrl: "https://example.test/menu.jpg",
+    tags: [],
+  } as unknown as MediaAssetSummary;
+
+  function renderPin({ mediaIds = ["image-1"], pin = {}, onChange = vi.fn() } = {}): typeof onChange {
+    render(
+      <ToastProvider>
+        <GenerateStep
+          contentId="draft-1"
+          contentBrief={{ contentType: "instant_post", platforms: ["pinterest"] } as unknown as ContentBrief}
+          selectedSlots={[{ key: "slot-1", date: "2099-06-01", time: "17:00", source: "manual" }]}
+          generatedSlotCopies={[
+            {
+              slotKey: "slot-1",
+              scheduledAt: "2099-06-01T16:00:00.000Z",
+              status: "ready",
+              approved: true,
+              copy: {
+                facebook: { body: "" },
+                instagram: { body: "" },
+                pinterest: { body: "Our autumn menu.", title: "Autumn menu", ...pin },
+              },
+            },
+          ]}
+          onSlotCopiesChange={onChange}
+          selectedMediaIds={mediaIds}
+          publishMode="schedule"
+          isContextStale={false}
+          onGeneratedWithContext={vi.fn()}
+          onSaveDraft={vi.fn()}
+          onScheduleAll={vi.fn()}
+          onQueueAll={vi.fn()}
+          isSubmitting={false}
+          accountId="acc-1"
+          libraryItems={[image]}
+          bannerDefaults={null}
+        />
+      </ToastProvider>,
+    );
+    return onChange;
+  }
+
+  const scheduleButton = (): HTMLButtonElement => screen.getByRole("button", { name: /Schedule approved/ }) as HTMLButtonElement;
+
+  it("can be scheduled with one image and the defaults", async () => {
+    renderPin();
+    // Open the post's card, where the pin's fields are.
+    const header = screen.getAllByRole("button").find((button) => button.textContent?.includes("Jun"));
+    fireEvent.click(header!);
+
+    await waitFor(() => expect(screen.getByRole("option", { name: "Menus" })).toBeDefined());
+    expect((screen.getByLabelText("Destination link (https)") as HTMLInputElement).value).toBe("https://example.test");
+    expect(scheduleButton().disabled).toBe(false);
+  });
+
+  it.each([
+    ["no image", { mediaIds: [] }, "A pin needs an image"],
+    ["a title over the limit", { pin: { title: "x".repeat(101) } }, "title"],
+    ["a link that is not https", { pin: { link: "http://example.test" } }, "https"],
+  ])("blocks scheduling with %s", (_label, options, words) => {
+    renderPin(options);
+
+    expect(scheduleButton().disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toContain(words);
+  });
+
 });

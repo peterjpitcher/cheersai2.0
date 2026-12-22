@@ -799,7 +799,7 @@ export function MediaAssetGridClient({
                   const statusLabel = STATUS_LABEL[asset.processedStatus];
                   const isSelected = selectedIds.has(asset.id);
                   // Usage count: count how many derived variants exist as a proxy
-                  const usageCount = Object.keys(asset.derivedVariants ?? {}).length;
+                  const usageCount = Object.keys(asset.derivedVariants ?? {}).filter((key) => key !== "pin").length;
 
                   return (
                     <article

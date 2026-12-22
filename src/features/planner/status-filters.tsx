@@ -16,7 +16,12 @@ const STATUS_OPTIONS: Array<{ value: ContentStatus; label: string }> = [
 ];
 
 /** Chip colour per platform the filter can offer. */
-const PLATFORM_TONES: Record<CreatablePlatform, 'fb' | 'ig' | 'li'> = { facebook: 'fb', instagram: 'ig', linkedin: 'li' };
+const PLATFORM_TONES: Record<CreatablePlatform, 'fb' | 'ig' | 'li' | 'pin'> = {
+  facebook: 'fb',
+  instagram: 'ig',
+  linkedin: 'li',
+  pinterest: 'pin',
+};
 
 interface StatusFiltersProps {
   onStatusChange?: (statuses: ContentStatus[]) => void;

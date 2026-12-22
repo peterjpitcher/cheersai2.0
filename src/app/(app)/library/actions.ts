@@ -35,7 +35,7 @@ interface RequestUploadInput {
 
 type MediaType = "image" | "video";
 
-type DerivativeKey = "story" | "square" | "landscape";
+type DerivativeKey = "story" | "square" | "landscape" | "pin";
 
 type ReplacementMediaAssetRow = {
   id: string;
@@ -105,6 +105,7 @@ export async function requestMediaUpload(input: RequestUploadInput) {
       square: `derived/${assetId}/square.jpg`,
       story: `derived/${assetId}/story.jpg`,
       landscape: `derived/${assetId}/landscape.jpg`,
+      pin: `derived/${assetId}/pin.jpg`,
     };
 
     const uploads: Partial<Record<DerivativeKey, SignedUpload>> = {};
