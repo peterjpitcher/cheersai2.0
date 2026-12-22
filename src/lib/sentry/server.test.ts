@@ -14,7 +14,8 @@ vi.mock("./settings", () => ({
 import * as Sentry from "@sentry/nextjs";
 import { log } from "../logging";
 import { setErrorReporter } from "./reporter";
-import { captureRequestError, startServerReporting } from "./server";
+import type { ErrorEvent } from "@sentry/nextjs";
+import { captureRequestError, isNodeLoaderNotice, startServerReporting } from "./server";
 
 const TOKEN = "Zk3fixtureTokenThatIsFortyThreeCharacters-_";
 // Sentry sends a few lines of source beside each stack frame, which would include this file, so the
@@ -98,5 +99,61 @@ describe("startServerReporting", () => {
     expect(event).toContain("page fault");
     expect(event).toContain("/auth/confirm");
     expect(event).not.toContain(TOKEN);
+  });
+});
+
+// Node's words on a cold start, as Vercel logs them, and another of its warnings.
+const NOTICE = [
+  "(node:8) ExperimentalWarning: vm.USE_MAIN_CONTEXT_DEFAULT_LOADER is an experimental feature and might change at any time",
+  "(Use `node --trace-warnings ...` to show where the warning was created)",
+].join("\n");
+const OTHER_NOTICE = "(node:8) ExperimentalWarning: Type Stripping is an experimental feature";
+const CONSOLE_CAPTURE = "auto.core.capture_console";
+const EVENT_ITEM = '"type":"event"';
+
+function nodeEvent(text: string, mechanism: string, where: "message" | "exception"): ErrorEvent {
+  return {
+    type: undefined,
+    platform: "node",
+    message: where === "message" ? text : undefined,
+    exception: {
+      values: [
+        {
+          value: where === "exception" ? text : undefined,
+          mechanism: { type: mechanism, handled: true },
+        },
+      ],
+    },
+  };
+}
+
+describe("Node's start-up loader notice", () => {
+  it("should drop the notice from console capture, in the message", () => {
+    expect(isNodeLoaderNotice(nodeEvent(NOTICE, CONSOLE_CAPTURE, "message"))).toBe(true);
+  });
+
+  it("should drop the notice from console capture, in the exception value", () => {
+    expect(isNodeLoaderNotice(nodeEvent(NOTICE, CONSOLE_CAPTURE, "exception"))).toBe(true);
+  });
+
+  it("should keep another ExperimentalWarning", () => {
+    expect(isNodeLoaderNotice(nodeEvent(OTHER_NOTICE, CONSOLE_CAPTURE, "message"))).toBe(false);
+    expect(isNodeLoaderNotice(nodeEvent(OTHER_NOTICE, CONSOLE_CAPTURE, "exception"))).toBe(false);
+  });
+
+  it("should keep the same words when console capture did not report them", () => {
+    expect(isNodeLoaderNotice(nodeEvent(NOTICE, "generic", "message"))).toBe(false);
+    expect(isNodeLoaderNotice(nodeEvent(NOTICE, "generic", "exception"))).toBe(false);
+  });
+
+  it("should send nothing for the notice written with console.error, and still send another warning", async () => {
+    console.error(NOTICE);
+    await settle();
+    // Counted by item type: Sentry also sends envelopes that count what it dropped.
+    expect(fetched.filter((envelope) => envelope.includes(EVENT_ITEM))).toEqual([]);
+
+    console.error(OTHER_NOTICE);
+    await settle();
+    expect(fetched.filter((envelope) => envelope.includes(EVENT_ITEM)).length).toBe(1);
   });
 });

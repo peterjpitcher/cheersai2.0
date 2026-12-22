@@ -28,6 +28,21 @@ function isLoggerLine(event: ErrorEvent): boolean {
   return [event.message, event.logentry?.message].some((text) => text?.startsWith(LOGGER_LINE));
 }
 
+// Node writes this to stderr on a cold start on Vercel, and console capture would report it as an error.
+// It is harmless. Only this one notice: any other ExperimentalWarning is still sent.
+const NODE_LOADER_NOTICE =
+  /^\(node:\d+\) ExperimentalWarning: vm\.USE_MAIN_CONTEXT_DEFAULT_LOADER is an experimental feature and might change at any time(?:\n|$)/;
+
+/** True for Node's start-up loader notice as console capture reports it. */
+export function isNodeLoaderNotice(event: ErrorEvent): boolean {
+  const first = event.exception?.values?.[0];
+  return (
+    event.platform === "node" &&
+    first?.mechanism?.type === "auto.core.capture_console" &&
+    [event.message, first.value].some((text) => NODE_LOADER_NOTICE.test(text ?? ""))
+  );
+}
+
 /** A server may be frozen once it has answered, so what is waiting goes first. The answer does not wait. */
 function sendAfterAnswering(): void {
   try {
@@ -54,7 +69,7 @@ export function startServerReporting(): void {
   Sentry.init({
     ...options,
     beforeSend(event) {
-      if (isLoggerLine(event)) return null;
+      if (isLoggerLine(event) || isNodeLoaderNotice(event)) return null;
       const kept = options.beforeSend(event);
       // Here and not in report(), so that a direct console.error or a thrown error is sent in time too.
       if (kept) sendAfterAnswering();
