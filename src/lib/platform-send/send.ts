@@ -124,7 +124,7 @@ async function transition(
 ): Promise<boolean> {
   let query = ctx.deps.db
     .from('platform_send_jobs')
-    .update({ ...patch, updated_at: iso(nowMs(ctx)) })
+    .update({ updated_at: iso(nowMs(ctx)), ...patch })
     .eq('id', job.id)
     .eq('account_id', ctx.accountId)
     .eq('state', from);
@@ -352,7 +352,12 @@ async function followPost(ctx: RunContext, job: PlatformSendJobRow, item: ItemRo
   }
   if (Date.parse(item.scheduled_for) === Date.parse(job.scheduled_for)) return job;
   const updatedAt = iso(nowMs(ctx));
-  const moved = await transition(ctx, job, 'pending', { scheduled_for: item.scheduled_for, next_attempt_at: null });
+  // The same stamp is written and returned, so the claim that follows matches.
+  const moved = await transition(ctx, job, 'pending', {
+    scheduled_for: item.scheduled_for,
+    next_attempt_at: null,
+    updated_at: updatedAt,
+  });
   return moved ? { ...job, scheduled_for: item.scheduled_for, next_attempt_at: null, updated_at: updatedAt } : null;
 }
 
