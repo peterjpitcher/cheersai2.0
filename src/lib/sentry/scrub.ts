@@ -11,6 +11,17 @@ import type { Breadcrumb, ErrorEvent } from "@sentry/nextjs";
 
 const REDACTED = "[redacted]";
 
+// Postgres quotes the row it refused: Key (name)=(value), Failing row contains (...), and invalid input
+// syntax for type uuid: "the value". A refused post, brief or conversion row would be quoted whole.
+const DB_KEY_VALUE = /\bKey \([^)]*\)=\([^)]*\)/g;
+const DB_FAILING_ROW = /\bFailing row contains \(.*\)/g;
+const DB_BAD_INPUT = /(\binvalid input (?:syntax|value) for [^:"\n]*: )"[^"]*"/g;
+// JSON.parse quotes the start of the text it could not read: Unexpected token 'a', "text..." is not valid JSON.
+const JSON_SNIPPET = /(\bUnexpected token [^,\n]*, )"[^"]*"( is not valid JSON)/g;
+// An internet address, such as a visitor's recorded by the booking conversions ingest.
+const IPV4 = /(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])/g;
+const IPV6 = /(?<![\w:])(?:[0-9a-f]{1,4}:){4,7}[0-9a-f]{1,4}(?![\w:])/gi; // five groups or more, so a time such as 12:30:45 is kept
+
 // The query string and fragment of any address: nothing in one is needed to find a fault.
 const ADDRESS_QUERY = /((?:https?:\/\/[^\s"'<>?#]+|\/[\w\-/.[\]:]+))[?#][^\s"'<>)]*/gi;
 // postgres://user:password@host, and the same in any other address.
@@ -38,12 +49,16 @@ const CARD_NUMBER = /(?<![\w.-])\d(?:[ -]?\d){12,18}(?![\w-])/g;
 const LONG_SECRET = /(?<![\w-])[A-Za-z0-9_-]{40,}(?![\w-])/g;
 
 const SECRET_KEY =
-  /(^|[_\-.])(name|email|phone|mobile|password|passwd|secret|token|authorization|cookies?|api[_-]?key|signature|hash|card|address|postcode|body|jwt|bearer|credentials?)([_\-.]|$)|(name|email|phone|token|secret|password|key|hash|cookie|signature|jwt)$|(oauth|auth)[_-]?(code|state)$/i;
+  /(^|[_\-.])(name|email|phone|mobile|password|passwd|secret|token|authorization|cookies?|api[_-]?key|signature|hash|card|address|postcode|body|jwt|bearer|credentials?|details|hint|prompt|instructions|brief|caption|description|bio|notes?|comments?|allerg\w*|dietary|diet|medical|health|special[_-]?requests?|ip|ip[_-]?address|client[_-]?ip(?:[_-]?address)?)([_\-.]|$)|(name|email|phone|token|secret|password|key|hash|cookie|signature|jwt|details|prompt|caption|description|notes|comments|instructions|ipAddress)$|(oauth|auth)[_-]?(code|state)$/i;
 const MOST_DEPTH = 6;
 
 /** Free text with every address query, token, key, number and contact detail taken out. */
 export function scrubText(text: string): string {
   return text
+    .replace(DB_FAILING_ROW, "Failing row contains ([redacted])")
+    .replace(JSON_SNIPPET, `$1"${REDACTED}"$2`)
+    .replace(DB_KEY_VALUE, "Key ([redacted])")
+    .replace(DB_BAD_INPUT, `$1"${REDACTED}"`)
     .replace(ADDRESS_LOGIN, `$1${REDACTED}@`)
     .replace(ADDRESS_QUERY, "$1")
     .replace(SECRET_PAIR, `$1=${REDACTED}`)
@@ -59,6 +74,8 @@ export function scrubText(text: string): string {
     .replace(EMAIL, "[email]")
     .replace(UK_PHONE, "[phone]")
     .replace(WORLD_PHONE, "[phone]")
+    .replace(IPV4, "[ip]")
+    .replace(IPV6, "[ip]")
     .replace(CARD_NUMBER, "[number]")
     .replace(LONG_SECRET, REDACTED);
 }

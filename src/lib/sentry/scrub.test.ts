@@ -129,3 +129,52 @@ describe("scrubEvent", () => {
     expect(given).toEqual(event({ message: `x ${LONG}`, extra: { password: "abc" } }));
   });
 });
+
+// 22 December 2026: Sentry's terms forbid health details, and CheersAI holds posts, briefs and prompts.
+// A refused database write quotes its row, so the row, the free-text keys and internet addresses go.
+describe("free text and refused rows", () => {
+  const POST = ["Gluten-free", "menu for", "our coeliac", "regulars"].join(" ");
+  it.each([
+    [`new row for relation "content_variants" violates check constraint "x" Failing row contains (1, ${POST}, draft)`, /Failing row contains \(\[redacted\]\)/],
+    [`duplicate key value violates unique constraint "y" Key (body)=(${POST}) already exists.`, /Key \(\[redacted\]\) already exists/],
+    [`invalid input syntax for type uuid: "${POST}"`, /type uuid: "\[redacted\]"/],
+    [`Unexpected token 'G', "${POST}" is not valid JSON`, /Unexpected token 'G', "\[redacted\]" is not valid JSON/],
+    ["insert failed for 203.0.113.42 and 2001:db8:85a3:0:0:8a2e:370:7334", /for \[ip\] and \[ip\]/],
+  ])("should remove what the database or parser quoted: %#", (text, kept) => {
+    const out = scrubText(text);
+    expect(out).toMatch(kept);
+    expect(out).not.toContain("coeliac");
+  });
+
+  it("should keep a time of day", () => {
+    expect(scrubText("timed out at 12:30:45")).toBe("timed out at 12:30:45");
+  });
+
+  it("should drop free-text and health fields by name, at any depth", () => {
+    const out = scrubEvent(
+      event({
+        extra: {
+          error: { code: "23514", message: "violates check constraint", details: `Failing row contains (${POST})`, hint: POST },
+          prompt: POST,
+          brief: POST,
+          caption: POST,
+          description: POST,
+          notes: POST,
+          comment: POST,
+          dietary: POST,
+          allergies: POST,
+          medical: POST,
+          special_requests: POST,
+          client_ip_address: "203.0.113.42",
+          meta: { postCaption: POST, itemDescription: POST, ipAddress: "203.0.113.42" },
+        },
+      }),
+    );
+    const sent = JSON.stringify(out);
+    expect(sent).not.toContain("coeliac");
+    expect(sent).not.toContain("203.0.113.42");
+    expect(sent).toContain("23514");
+    expect(sent).toContain("violates check constraint");
+  });
+});
+
