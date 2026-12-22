@@ -456,7 +456,7 @@ function normaliseEventDatePhrasing(
 }
 
 export interface PostprocessResult {
-  copy: AiGenerationResponse;
+  copy: AiGenerationResponse & { linkedin?: { body: string; hashtags: string[] | null } };
   warnings: string[];
 }
 

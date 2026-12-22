@@ -13,7 +13,7 @@ import { GoogleVersionSection } from "@/features/planner/google-version-section"
 import { PlannerContentScheduleForm } from "@/features/planner/content-schedule-form";
 import { PlannerContentComposer } from "@/features/planner/planner-content-composer";
 import { PlannerMediaSwapButton } from "@/features/planner/planner-media-swap-button";
-import { CancelPostButton, PublishNowButton } from "@/features/planner/planner-post-actions";
+import { CancelPostButton, PublishNowButton, RetrySendButton } from "@/features/planner/planner-post-actions";
 import { formatPlatformLabel } from "@/features/planner/utils";
 import { getPlannerContentDetail } from "@/lib/planner/data";
 import { getGooglePostSection } from "@/lib/google-posts/post-section";
@@ -130,7 +130,9 @@ export default async function PlannerContentPage({
   const isEditable = ["draft", "scheduled", "queued", "failed"].includes(detail.status);
   // Only a post the state machine lets move to queued (scheduled or failed) can
   // be sent now: drafts need approval first, and a published post never resends.
-  const canPublishNow = canTransition(detail.status, "queued");
+  // An unconfirmed send is only ever repeated by the Retry button, which warns first.
+  const sendState = detail.sendState ?? null;
+  const canPublishNow = canTransition(detail.status, "queued") && sendState !== "uncertain" && sendState !== "sent";
 
   return (
     <div className="flex flex-col gap-6 h-full font-sans" style={{ color: "var(--c-ink)" }}>
@@ -204,7 +206,13 @@ export default async function PlannerContentPage({
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-2">
               <h2 className="text-[15px] font-semibold" style={{ color: "var(--c-ink)" }}>
-                {formatPlatformLabel(detail.platform)}{" "}couldn&apos;t accept this post.
+                {sendState === "uncertain" ? (
+                  <>Check {formatPlatformLabel(detail.platform)} before retrying.</>
+                ) : sendState === "held" ? (
+                  <>This post is on hold.</>
+                ) : (
+                  <>{formatPlatformLabel(detail.platform)}{" "}couldn&apos;t accept this post.</>
+                )}
               </h2>
               <p className="text-[15px]" style={{ color: "var(--c-ink-2)" }}>
                 {failureText ??
@@ -220,7 +228,10 @@ export default async function PlannerContentPage({
                   Reconnect {formatPlatformLabel(detail.platform)}
                 </Link>
               </Button>
-              {canPublishNow && (
+              {(sendState === "failed" || sendState === "uncertain") && (
+                <RetrySendButton contentId={detail.id} unconfirmed={sendState === "uncertain"} />
+              )}
+              {canPublishNow && !sendState && (
                 <PublishNowButton
                   contentId={detail.id}
                   label="Try again now"

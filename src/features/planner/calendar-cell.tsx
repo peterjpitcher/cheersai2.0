@@ -7,13 +7,14 @@ import { AlertTriangle, Plus } from 'lucide-react';
 import { MediaFrameImage, resolveMediaPlacement, type MediaPlacement } from '@/components/media/media-frame';
 import { PlatformDot } from '@/components/ui/platform-dot';
 import { Status, type DesignStatus } from '@/components/ui/status';
-import type { ContentItem, MetaPlatform } from '@/types/content';
+import type { ContentItem } from '@/types/content';
+import type { CreatablePlatform } from '@/lib/platforms/registry';
 import type { MaterialisedSlot } from '@/lib/scheduling/materialise';
 import type { Conflict } from '@/lib/scheduling/conflicts';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { getDisplayTitle } from '@/lib/content/display-helpers';
 import { isGoogleTile, type ChannelKey } from '@/lib/google-posts/tile';
-import { isMetaPlatform } from '@/lib/platforms/registry';
+import { isCreatablePlatform } from '@/lib/platforms/registry';
 
 /** Unified display item that can be either a ContentItem or a MaterialisedSlot */
 export type CalendarDisplayItem = ContentItem | MaterialisedSlot;
@@ -60,15 +61,15 @@ function getItemPlacement(item: CalendarDisplayItem): MediaPlacement {
   });
 }
 
-function getItemPlatforms(item: CalendarDisplayItem): MetaPlatform[] {
+function getItemPlatforms(item: CalendarDisplayItem): CreatablePlatform[] {
   // Meta only: nothing draws a LinkedIn or Pinterest post on the planner yet.
-  if (isMaterialised(item)) return isMetaPlatform(item.platform) ? [item.platform] : [];
-  if (item.platform) return isMetaPlatform(item.platform) ? [item.platform] : [];
+  if (isMaterialised(item)) return isCreatablePlatform(item.platform) ? [item.platform] : [];
+  if (item.platform) return isCreatablePlatform(item.platform) ? [item.platform] : [];
 
   const draft = item.bodyDraft as Record<string, unknown> | null;
   const platforms = draft?.platforms;
   if (!Array.isArray(platforms)) return [];
-  return platforms.filter(isMetaPlatform);
+  return platforms.filter(isCreatablePlatform);
 }
 
 /** Map ContentStatus to DesignStatus for the Status chip */
@@ -94,14 +95,16 @@ export function toDesignStatus(status: string): DesignStatus {
 }
 
 /** Map full platform name to PlatformDot key */
-function toPlatformKey(p: ChannelKey): 'fb' | 'ig' | 'google' {
+function toPlatformKey(p: ChannelKey): 'fb' | 'ig' | 'li' | 'google' {
   if (p === 'facebook') return 'fb';
+  if (p === 'linkedin') return 'li';
   if (p === 'google') return 'google';
   return 'ig';
 }
 
 function formatPlatformLabel(platform: ChannelKey): string {
   if (platform === 'facebook') return 'Facebook';
+  if (platform === 'linkedin') return 'LinkedIn';
   if (platform === 'google') return 'Google';
   return 'Instagram';
 }

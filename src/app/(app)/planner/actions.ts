@@ -25,9 +25,11 @@ import { findContentCoveringFixture } from "@/lib/tournament/content-freshness";
 import type { ContentStatus } from "@/types/content";
 
 import { coveredFixtureIds } from "../../../../supabase/functions/_shared/tournament-roundup";
-import { META_PLATFORMS } from '@/lib/platforms/registry';
-import type { Platform } from '@/lib/platforms/registry';
-import { isUnbuiltPlatform } from '@/lib/platforms/registry';
+import { CREATABLE_PLATFORMS, isBlockedPlatform } from '@/lib/platforms/registry';
+import type { CreatablePlatform, Platform } from '@/lib/platforms/registry';
+import { retryPlatformSendJob } from '@/lib/platform-send/data';
+import { isSendPlatform } from '@/lib/platform-send/model';
+import { readSendJobForSchedule } from '@/lib/platform-send/planner';
 
 const logger = createLogger("planner");
 
@@ -92,7 +94,7 @@ const updateScheduleSchema = z.object({
 });
 
 const createSchema = z.object({
-  platform: z.enum(META_PLATFORMS),
+  platform: z.enum(CREATABLE_PLATFORMS),
   placement: z.enum(["feed", "story"]),
 });
 
@@ -263,7 +265,7 @@ function reservePlannerSlotOnSameDay({
 export async function approveDraftContent(payload: unknown) {
   const parsed = approveSchema.parse(payload);
   const { contentId } = parsed;
-  const { supabase, accountId } = await requireEntitledContext('publish');
+  const { supabase, accountId, features } = await requireEntitledContext('publish');
 
   const { data: content, error } = await supabase
     .from("content_items")
@@ -287,8 +289,9 @@ export async function approveDraftContent(payload: unknown) {
     throw new Error("Content item not found");
   }
 
-  // A LinkedIn or Pinterest row cannot be published yet: leave it as it is.
-  if (content.status !== "draft" || isUnbuiltPlatform(content.platform)) {
+  // A platform this brand may not publish to (switched off, or not built yet):
+  // leave the post as it is.
+  if (content.status !== "draft" || isBlockedPlatform(content.platform, features)) {
     revalidatePath("/planner");
     return { status: content.status, scheduledFor: content.scheduled_for ?? null } as const;
   }
@@ -297,7 +300,8 @@ export async function approveDraftContent(payload: unknown) {
     supabase,
     accountId,
     contentId,
-    platform: content.platform,
+    // Blocked platforms were turned away above, so this one can be published.
+    platform: content.platform as CreatablePlatform,
     placement: content.placement ?? "feed",
   });
 
@@ -307,6 +311,10 @@ export async function approveDraftContent(payload: unknown) {
 
   const scheduledFor = content.scheduled_for ? new Date(content.scheduled_for) : null;
   const nowIso = new Date().toISOString();
+
+  if (isSendPlatform(content.platform)) {
+    return approveAppSentPost({ supabase, accountId, contentId, scheduledIso: scheduledFor?.toISOString() ?? null, nowIso });
+  }
 
   // Approval is where a draft's publish job is armed; rescheduling a draft
   // never arms one. A job stopped while the post was a draft goes back in the
@@ -386,8 +394,15 @@ export async function approveDraftContent(payload: unknown) {
     throw armError;
   }
 
-  const scheduledIso = scheduledFor ? scheduledFor.toISOString() : null;
+  return announceApproval(supabase, accountId, contentId, scheduledFor ? scheduledFor.toISOString() : null);
+}
 
+async function announceApproval(
+  supabase: SupabaseClient,
+  accountId: string,
+  contentId: string,
+  scheduledIso: string | null,
+): Promise<{ status: "scheduled"; scheduledFor: string | null }> {
   const { error: notificationError } = await supabase
     .from("notifications")
     .insert({
@@ -412,6 +427,79 @@ export async function approveDraftContent(payload: unknown) {
     status: "scheduled" as const,
     scheduledFor: scheduledIso,
   };
+}
+
+/**
+ * Approval for a post the app sends itself: it only needs to be scheduled with
+ * a time. No publish_jobs row, ever. A send that failed before is queued again.
+ */
+async function approveAppSentPost({
+  supabase,
+  accountId,
+  contentId,
+  scheduledIso,
+  nowIso,
+}: {
+  supabase: SupabaseClient;
+  accountId: string;
+  contentId: string;
+  scheduledIso: string | null;
+  nowIso: string;
+}) {
+  const { job, refusal } = await readSendJobForSchedule(accountId, contentId, supabase);
+  if (refusal) {
+    return { error: refusal } as const;
+  }
+
+  const { error: updateError } = await supabase
+    .from("content_items")
+    .update({ status: "scheduled", scheduled_for: scheduledIso ?? nowIso, updated_at: nowIso })
+    .eq("id", contentId)
+    .eq("account_id", accountId);
+
+  if (updateError) {
+    throw updateError;
+  }
+
+  if (job?.state === "failed") {
+    const retried = await retryPlatformSendJob(accountId, job.id, { db: supabase });
+    if (retried.error) {
+      return { error: retried.error } as const;
+    }
+  }
+
+  return announceApproval(supabase, accountId, contentId, scheduledIso);
+}
+
+/** The Retry button on a post the app sends itself (failed or unconfirmed). */
+export async function retryPlannerSend(payload: unknown): Promise<{ success?: boolean; error?: string }> {
+  const { contentId } = publishNowSchema.parse(payload);
+  const { supabase, accountId, features } = await requireEntitledContext('publish');
+
+  const { data: content, error } = await supabase
+    .from("content_items")
+    .select("id, platform")
+    .eq("id", contentId)
+    .eq("account_id", accountId)
+    .is("deleted_at", null)
+    .maybeSingle<{ id: string; platform: Platform }>();
+
+  if (error) {
+    return { error: "The post could not be queued again. Please try again." };
+  }
+  if (!content || !isSendPlatform(content.platform) || isBlockedPlatform(content.platform, features)) {
+    return { error: "This post cannot be retried." };
+  }
+
+  const { job } = await readSendJobForSchedule(accountId, contentId, supabase);
+  if (!job) {
+    return { error: "This post has nothing to retry." };
+  }
+
+  const result = await retryPlatformSendJob(accountId, job.id, { db: supabase });
+  revalidatePath(`/planner/${contentId}`);
+  revalidatePath("/planner");
+  return result;
 }
 
 export async function dismissPlannerNotification(payload: unknown) {
@@ -472,6 +560,16 @@ export async function deletePlannerContent(payload: unknown) {
       contentId,
       deletedAt: content.deleted_at,
     };
+  }
+
+  // LinkedIn has no publish job: its send job says whether it is out, or may be.
+  if (isSendPlatform(content.platform)) {
+    const { job, refusal } = await readSendJobForSchedule(accountId, contentId, supabase);
+    // A post being sent cannot be taken back by any button. A sent or unconfirmed
+    // one cannot be "cancelled", but can still be moved to the trash.
+    if (refusal && (onlyIfUnpublished || job?.state === "sending")) {
+      return { error: refusal } as const;
+    }
   }
 
   if (onlyIfUnpublished) {
@@ -887,7 +985,7 @@ export async function restorePlannerContent(payload: unknown) {
     throw updateError;
   }
 
-  if ((content.status === "scheduled" || content.status === "publishing") && !isUnbuiltPlatform(content.platform)) {
+  if ((content.status === "scheduled" || content.status === "publishing") && !isSendPlatform(content.platform)) {
     const { data: existingJob } = await supabase
       .from("publish_jobs")
       .select("id")
@@ -1199,7 +1297,7 @@ export async function updatePlannerContentBody(payload: unknown) {
 
 export async function updatePlannerContentSchedule(payload: unknown) {
   const { contentId, date, time } = updateScheduleSchema.parse(payload);
-  const { supabase, accountId } = await requireEntitledContext('publish');
+  const { supabase, accountId, features } = await requireEntitledContext('publish');
 
   const { data: content, error: contentError } = await supabase
     .from("content_items")
@@ -1220,7 +1318,7 @@ export async function updatePlannerContentSchedule(payload: unknown) {
     throw new Error("This post has already been processed and can no longer be rescheduled.");
   }
 
-  if (isUnbuiltPlatform(content.platform)) {
+  if (isBlockedPlatform(content.platform, features)) {
     return { error: "This platform cannot be scheduled yet." } as const;
   }
 
@@ -1305,7 +1403,8 @@ export async function updatePlannerContentSchedule(payload: unknown) {
     supabase,
     accountId,
     contentId,
-    platform: content.platform,
+    // Blocked platforms were turned away above, so this one can be published.
+    platform: content.platform as CreatablePlatform,
     placement: content.placement ?? "feed",
   });
 
@@ -1337,7 +1436,14 @@ export async function updatePlannerContentSchedule(payload: unknown) {
   // and re-arming it would publish the post a second time. Checked before
   // anything is written, so a refusal changes nothing.
   let existingJobs: Array<{ id: string; status: string }> = [];
-  if (!isDraft) {
+  let sendJob: Awaited<ReturnType<typeof readSendJobForSchedule>>["job"] = null;
+  if (isSendPlatform(content.platform)) {
+    const send = await readSendJobForSchedule(accountId, contentId, supabase);
+    if (send.refusal) {
+      return { error: send.refusal } as const;
+    }
+    sendJob = send.job;
+  } else if (!isDraft) {
     const { data: jobRowsBefore, error: jobReadError } = await supabase
       .from("publish_jobs")
       .select("id, status")
@@ -1388,6 +1494,26 @@ export async function updatePlannerContentSchedule(payload: unknown) {
       timezone,
       warning: drift.stale ? drift.message : null,
       awaitingApproval: true,
+    };
+  }
+
+  // A post the app sends itself has no publish job: the send job follows the
+  // post's time by itself, and only a failed one needs queueing again.
+  if (isSendPlatform(content.platform)) {
+    if (sendJob?.state === "failed") {
+      const retried = await retryPlatformSendJob(accountId, sendJob.id, { db: supabase });
+      if (retried.error) {
+        return { error: retried.error } as const;
+      }
+    }
+    revalidatePath(`/planner/${contentId}`);
+    revalidatePath("/planner");
+    return {
+      ok: true as const,
+      scheduledFor: scheduledIso,
+      timezone,
+      warning: drift.stale ? drift.message : null,
+      awaitingApproval: false,
     };
   }
 
@@ -1563,7 +1689,12 @@ async function evaluateScheduleDrift({
 
 export async function createPlannerContent(payload: unknown) {
   const { platform, placement } = createSchema.parse(payload);
-  const { supabase, accountId } = await requireEntitledContext('create');
+  const { supabase, accountId, features } = await requireEntitledContext('create');
+
+  // LinkedIn needs the brand's switch, and has no stories.
+  if (isBlockedPlatform(platform, features) || (isSendPlatform(platform) && placement === "story")) {
+    throw new Error("This platform is not available for this brand.");
+  }
 
   const nowIso = new Date().toISOString();
 

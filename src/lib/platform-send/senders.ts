@@ -1,12 +1,12 @@
 /**
- * What a LinkedIn or Pinterest sender must do, and which ones exist. No sender
- * is registered yet (the platform API code arrives in later pieces), so a job
- * for either platform waits as `pending`.
+ * What a LinkedIn or Pinterest sender must do, and which ones exist. A job for a
+ * platform with no registered sender waits as `pending`.
  *
  * Not the publish adapters in src/lib/providers/: those serve the unused QStash
  * path and cannot say "unconfirmed" or "reconnect".
  */
 
+import { linkedInSender } from '@/lib/platform-send/linkedin/sender';
 import type { SendPlatform } from '@/lib/platform-send/model';
 
 export interface SendInput {
@@ -15,6 +15,10 @@ export interface SendInput {
   /** Decrypted. Never log it or put it in a reason. */
   accessToken: string;
   body: string;
+  /** The page or profile the connection posts as (social_connections.platform_account_id). */
+  platformAccountId: string | null;
+  /** Gets a new access token after the platform refused this one. */
+  refreshAccessToken?: () => Promise<string>;
   /** Short-lived signed links, in the order the post holds its images. */
   mediaUrls: string[];
   /** Platform extras (for example a pin's board, title and link), from content_variants.preview_data. */
@@ -44,7 +48,7 @@ export interface PlatformSender {
   send(input: SendInput): Promise<SendResult>;
 }
 
-const SENDERS: Partial<Record<SendPlatform, PlatformSender>> = {};
+const SENDERS: Partial<Record<SendPlatform, PlatformSender>> = { linkedin: linkedInSender };
 
 export function getPlatformSender(platform: SendPlatform): PlatformSender | undefined {
   return SENDERS[platform];

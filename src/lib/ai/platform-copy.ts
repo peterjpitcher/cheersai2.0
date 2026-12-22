@@ -1,4 +1,4 @@
-import type { AiGenerationResponse } from '@/lib/ai/schemas';
+import type { PostprocessResult } from '@/lib/ai/postprocess';
 import type { PlatformCopy } from '@/types/content';
 
 /**
@@ -6,7 +6,7 @@ import type { PlatformCopy } from '@/types/content';
  * wizard shows, the scheduler stores as preview_data.structuredCopy and
  * composePublishBody turns into the published text.
  */
-export function toPlatformCopy(raw: AiGenerationResponse): PlatformCopy {
+export function toPlatformCopy(raw: PostprocessResult['copy']): PlatformCopy {
   return {
     facebook: {
       body: raw.facebook.body,
@@ -18,5 +18,6 @@ export function toPlatformCopy(raw: AiGenerationResponse): PlatformCopy {
       hashtags: raw.instagram.hashtags ?? undefined,
       linkInBioLine: raw.instagram.link_in_bio_line ?? undefined,
     },
+    ...(raw.linkedin ? { linkedin: { body: raw.linkedin.body, hashtags: raw.linkedin.hashtags ?? undefined } } : {}),
   };
 }

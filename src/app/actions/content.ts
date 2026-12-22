@@ -19,8 +19,8 @@ import { requireEntitledContext } from '@/lib/billing/entitlement-server';
 import { ownerMessage } from '@/lib/errors/owner-message';
 import { createLogger } from '@/lib/logging';
 import { toLoggableError } from '@/lib/logging/to-error';
-import { isMetaPlatform, isUnbuiltPlatform } from '@/lib/platforms/registry';
-import type { MetaPlatform } from '@/lib/platforms/registry';
+import { isCreatablePlatform, isUnbuiltPlatform } from '@/lib/platforms/registry';
+import type { CreatablePlatform } from '@/lib/platforms/registry';
 
 const logger = createLogger('content');
 
@@ -62,7 +62,7 @@ function mapContentItem(row: Record<string, unknown>): ContentItem {
     aiGenerationParams: (row.ai_generation_params as Record<string, unknown>) ?? null,
     thumbnailUrl: null,
     placement: row.placement === 'story' ? 'story' : 'feed',
-    platform: isMetaPlatform(row.platform) ? row.platform : null,
+    platform: isCreatablePlatform(row.platform) ? row.platform : null,
     createdAt: new Date(row.created_at as string),
     updatedAt: new Date(row.updated_at as string),
   };
@@ -396,7 +396,7 @@ export async function approveForQueue(
 interface CalendarItemDisplay {
   id: string;
   scheduledFor: string;
-  platform: MetaPlatform;
+  platform: CreatablePlatform;
   status: 'draft' | 'scheduled' | 'queued' | 'publishing' | 'posted' | 'failed';
   placement?: 'feed' | 'story';
   campaignName?: string | null;

@@ -116,4 +116,17 @@ describe('content queries', () => {
       args: ['scheduled_at', '2026-06-30T23:59:59.999Z'],
     });
   });
+
+  it.each([
+    ['linkedin', 'linkedin'],
+    ['pinterest', null],
+    ['gbp', null],
+  ])('reads a %s row as platform %s', async (stored, expected) => {
+    const query = createQueryMock({ data: makeContentRow({ platform: stored }), error: null });
+    vi.mocked(createServerSupabaseClient).mockResolvedValue(query.client as never);
+
+    const item = await getContentById('content-1', 'account-1');
+
+    expect(item?.platform).toBe(expected);
+  });
 });

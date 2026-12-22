@@ -15,7 +15,8 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { PlatformBadge } from '@/components/ui/platform-badge';
 // Content types used by the brief step (via FieldValues generic form)
-import type { ContentType, MetaPlatform } from '@/types/content';
+import type { ContentType } from '@/types/content';
+import type { CreatablePlatform } from '@/lib/platforms/registry';
 import { useAuth } from '@/components/providers/auth-provider';
 import { PLATFORM_LABELS, creatablePlatformsForBrand } from '@/lib/platforms/registry';
 
@@ -96,7 +97,10 @@ export function BriefStep({
   const hasCampaignPlacements = contentType === 'event' || contentType === 'promotion';
   const placementKey = selectedPlacements.join('|');
 
-  const availablePlatforms = creatablePlatformsForBrand(useAuth()?.features);
+  // LinkedIn has no stories, so a story never offers it.
+  const availablePlatforms = creatablePlatformsForBrand(useAuth()?.features).filter(
+    (platform) => contentType !== 'story' || platform !== 'linkedin',
+  );
 
   useEffect(() => {
     if (!isEventCampaign) return;
@@ -111,8 +115,8 @@ export function BriefStep({
     setValue('placements', ['feed', 'story'], { shouldValidate: true });
   }, [isEventCampaign, placementKey, setValue]);
 
-  function handlePlatformToggle(platform: MetaPlatform): void {
-    const current = selectedPlatforms as MetaPlatform[];
+  function handlePlatformToggle(platform: CreatablePlatform): void {
+    const current = selectedPlatforms as CreatablePlatform[];
     const updated = current.includes(platform)
       ? current.filter((p) => p !== platform)
       : [...current, platform];
@@ -195,7 +199,7 @@ export function BriefStep({
         </legend>
         <div className="flex flex-wrap gap-2">
           {availablePlatforms.map((value) => {
-            const isChecked = (selectedPlatforms as MetaPlatform[]).includes(value);
+            const isChecked = (selectedPlatforms as CreatablePlatform[]).includes(value);
             return (
               <label
                 key={value}

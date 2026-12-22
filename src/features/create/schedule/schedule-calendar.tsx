@@ -11,7 +11,7 @@ import {
 } from "@/components/media/media-frame";
 import { formatPlatformLabel, formatStatusLabel } from "@/features/planner/utils";
 import { DEFAULT_POST_TIME } from "@/lib/constants";
-import type { MetaPlatform } from '@/lib/platforms/registry';
+import type { CreatablePlatform } from '@/lib/platforms/registry';
 
 export interface SelectedSlotDisplay {
   key: string;
@@ -29,7 +29,7 @@ export interface SuggestedSlotDisplay {
 export interface ExistingPlannerItemDisplay {
   id: string;
   scheduledFor: string; // ISO timestamp in UTC
-  platform: MetaPlatform;
+  platform: CreatablePlatform;
   status: "draft" | "scheduled" | "queued" | "publishing" | "posted" | "failed";
   placement?: "feed" | "story";
   campaignName?: string | null;
@@ -76,7 +76,7 @@ interface DayBucket {
 interface ExistingEntry {
   id: string;
   occursAt: DateTime;
-  platform: MetaPlatform;
+  platform: CreatablePlatform;
   status: "draft" | "scheduled" | "queued" | "publishing" | "posted" | "failed";
   placement?: "feed" | "story";
   campaignName?: string | null;

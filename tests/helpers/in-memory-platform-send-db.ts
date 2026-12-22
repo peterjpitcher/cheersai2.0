@@ -39,6 +39,10 @@ const SCHEMA: Record<string, TableSpec> = {
     ...GOOGLE_POSTS_SCHEMA.content_variants,
     columns: { ...GOOGLE_POSTS_SCHEMA.content_variants.columns, preview_data: {} },
   },
+  media_assets: {
+    ...GOOGLE_POSTS_SCHEMA.media_assets,
+    columns: { ...GOOGLE_POSTS_SCHEMA.media_assets.columns, aspect_class: { default: () => 'square' } },
+  },
   app_flags: { columns: { name: { notNull: true }, enabled: { notNull: true } }, primaryKey: ['name'] },
   subscriptions: {
     columns: columns(['account_id', 'status', 'current_period_start', 'current_period_end', 'stripe_state_at']),

@@ -1055,3 +1055,55 @@ describe("<GenerateStep />", () => {
     expect(latest.find((copy) => copy.slotKey === "week")?.mediaIds).toEqual([]);
   });
 });
+
+describe("<GenerateStep /> with a platform that has no copy", () => {
+  const written = { body: "Written" };
+
+  it.each([
+    ["LinkedIn ticked after the copy was written", "linkedin", { body: "FB body" }, undefined, "LinkedIn"],
+    ["a LinkedIn caption that was emptied", "linkedin", { body: "FB body" }, { ...written, publishBodyOverride: "" }, "LinkedIn"],
+    ["LinkedIn that has its copy", "linkedin", { body: "FB body" }, written, null],
+    ["Facebook ticked after a LinkedIn only generation", "linkedin", { body: "" }, written, "Facebook"],
+    ["an emptied Facebook caption, the owner's choice", "linkedin", { body: "", publishBodyOverride: "" }, written, null],
+    ["a blank Facebook body with no LinkedIn copy, as before", "instagram", { body: "" }, undefined, null],
+  ])("handles %s", (_label, second, facebook, linkedin, missing) => {
+    render(
+      <ToastProvider>
+        <GenerateStep
+          contentId="draft-1"
+          contentBrief={{ contentType: "instant_post", platforms: ["facebook", second] } as unknown as ContentBrief}
+          selectedSlots={[{ key: "slot-1", date: "2099-06-01", time: "17:00", source: "manual" }]}
+          generatedSlotCopies={[
+            {
+              slotKey: "slot-1",
+              scheduledAt: "2099-06-01T16:00:00.000Z",
+              status: "ready",
+              approved: true,
+              copy: {
+                facebook,
+                instagram: { body: second === "instagram" ? "IG body" : "" },
+                ...(linkedin ? { linkedin } : {}),
+              },
+            },
+          ]}
+          onSlotCopiesChange={vi.fn()}
+          selectedMediaIds={[]}
+          publishMode="schedule"
+          isContextStale={false}
+          onGeneratedWithContext={vi.fn()}
+          onSaveDraft={vi.fn()}
+          onScheduleAll={vi.fn()}
+          onQueueAll={vi.fn()}
+          isSubmitting={false}
+          accountId="acc-1"
+          libraryItems={[]}
+          bannerDefaults={null}
+        />
+      </ToastProvider>,
+    );
+
+    const button = screen.getByRole("button", { name: /Schedule approved/ });
+    expect((button as HTMLButtonElement).disabled).toBe(missing !== null);
+    expect(screen.queryByRole("alert")?.textContent ?? "").toContain(missing ? `No ${missing} copy yet` : "");
+  });
+});

@@ -8,19 +8,28 @@ import type { AppUser } from '@/lib/auth/types';
 
 afterEach(cleanup);
 
-describe('platform pickers', () => {
-  it('still offer only Facebook and Instagram to a brand with both new switches on', () => {
-    const user = { features: { linkedin: true, pinterest: true } } as unknown as AppUser;
+function renderFor(features: { linkedin: boolean; pinterest: boolean }) {
+  render(
+    <AuthProvider value={{ features } as unknown as AppUser}>
+      <StatusFilters />
+    </AuthProvider>,
+  );
+}
 
-    render(
-      <AuthProvider value={user}>
-        <StatusFilters />
-      </AuthProvider>,
-    );
+describe('platform pickers', () => {
+  it('add LinkedIn for a switched-on brand, and never Pinterest yet', () => {
+    renderFor({ linkedin: true, pinterest: true });
 
     expect(screen.getByRole('button', { name: 'Facebook' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Instagram' })).toBeDefined();
-    expect(screen.queryByRole('button', { name: 'LinkedIn' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'LinkedIn' })).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Pinterest' })).toBeNull();
+  });
+
+  it('show a brand with the switches off nothing new', () => {
+    renderFor({ linkedin: false, pinterest: false });
+
+    expect(screen.getByRole('button', { name: 'Facebook' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'LinkedIn' })).toBeNull();
   });
 });

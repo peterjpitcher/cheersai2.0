@@ -23,6 +23,7 @@ import { MediaPicker } from '@/features/create/media/media-picker';
 import { isStoryAssetSelectable } from '@/features/create/media-attachment-selector';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PlatformBadge } from '@/components/ui/platform-badge';
+import { PLATFORM_LABELS, type CreatablePlatform } from '@/lib/platforms/registry';
 import { generateContent, regenerateWithModifier } from '@/app/actions/ai-generate';
 import { campaignSlotPlan, planCampaignJobs } from '@/features/create/steps/campaign-plan';
 import { GENERATION_BATCH_SIZE, selectNextGenerationBatch } from '@/features/create/steps/generation-batch';
@@ -33,7 +34,6 @@ import { useToast } from '@/components/providers/toast-provider';
 import type { ContentBrief } from '@/features/create/schemas/content-schemas';
 import type {
   GenerationBatchContext,
-  MetaPlatform,
   PlatformCopy,
   ScheduleSlot,
   SlotGeneratedCopy,
@@ -45,7 +45,7 @@ import type { AccountBannerDefaults, ResolvedConfig } from '@/lib/banner/config'
 import { normaliseBannerText, validateBannerText, MAX_BANNER_TEXT_LENGTH } from '@/lib/banner/text';
 import { buildGenerationTemporalContext } from '@/lib/create/temporal-context';
 import type { MediaAssetSummary } from '@/lib/library/data';
-import { composePublishBody } from '@/lib/publishing/compose-body';
+import { composePublishBody, needsCopy } from '@/lib/publishing/compose-body';
 
 /** Shown when a generate call throws; a returned `error` is already plain words. */
 const GENERATION_FAILED = 'We could not write the copy just now. Please try again.';
@@ -106,6 +106,7 @@ function storyCopySignature(copies: SlotGeneratedCopy[]): string {
       bannerTextOverride: copy.bannerTextOverride ?? null,
       facebookBody: copy.copy?.facebook.body ?? null,
       instagramBody: copy.copy?.instagram.body ?? null,
+      linkedinBody: copy.copy?.linkedin?.body ?? null,
     })),
   );
 }
@@ -282,7 +283,7 @@ export function GenerateStep({
   onLibraryUpdate,
   bannerDefaults,
 }: GenerateStepProps): React.JSX.Element {
-  const platforms = (contentBrief.platforms ?? []) as MetaPlatform[];
+  const platforms = (contentBrief.platforms ?? []) as CreatablePlatform[];
   const contentPlacement =
     "placement" in contentBrief && typeof contentBrief.placement === "string"
       ? contentBrief.placement
@@ -436,6 +437,22 @@ export function GenerateStep({
   const readyCount = generatedSlotCopies.filter(sc => sc.status === 'ready').length;
   const approvedCount = generatedSlotCopies.filter(sc => sc.approved && sc.status === 'ready' && sc.copy).length;
   const totalCount = effectiveSlots.length;
+  // A platform ticked after the copy was written (or a LinkedIn caption emptied)
+  // leaves an approved post with nothing to say there: block the final button.
+  const platformsWithoutCopy = isStorySchedule
+    ? []
+    : platforms.filter((platform) =>
+        generatedSlotCopies.some(
+          (sc) =>
+            sc.approved &&
+            sc.status === 'ready' &&
+            sc.copy &&
+            // Only copy generated with LinkedIn leaves Facebook or Instagram blank
+            // on purpose; without it they behave as they always have.
+            (platform === 'linkedin' || sc.copy.linkedin !== undefined) &&
+            needsCopy(platform, sc.copy[platform]),
+        ),
+      );
   const hasAnyGenerated = generatedSlotCopies.length > 0;
   const ungeneratedCount = effectiveSlots.filter(
     (s) => generatedSlotCopies.find((c) => c.slotKey === s.key)?.status !== 'ready',
@@ -687,7 +704,7 @@ export function GenerateStep({
   // -----------------------------------------------------------------------
 
   const handleEditCopy = useCallback(
-    (slotKey: string, platform: MetaPlatform, field: string, value: string) => {
+    (slotKey: string, platform: CreatablePlatform, field: string, value: string) => {
       const updated = generatedSlotCopies.map(sc => {
         if (sc.slotKey !== slotKey || !sc.copy) return sc;
         return {
@@ -801,8 +818,8 @@ export function GenerateStep({
           <h3 className="text-lg font-semibold text-foreground">Ready to generate</h3>
           <p className="text-sm text-muted-foreground max-w-md">
             {totalCount === 1
-              ? `Click Generate to create AI-powered content for ${platforms.map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(', ')}.`
-              : `Click Generate All to create content for ${totalCount} schedule slot${totalCount === 1 ? '' : 's'} across ${platforms.map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(', ')}.`
+              ? `Click Generate to create AI-powered content for ${platforms.map((p) => PLATFORM_LABELS[p]).join(', ')}.`
+              : `Click Generate All to create content for ${totalCount} schedule slot${totalCount === 1 ? '' : 's'} across ${platforms.map((p) => PLATFORM_LABELS[p]).join(', ')}.`
             }
           </p>
         </div>
@@ -853,6 +870,20 @@ export function GenerateStep({
               Regenerate to update. Schedule and Queue are disabled until you regenerate.
             </p>
           </div>
+        </div>
+      )}
+
+      {platformsWithoutCopy.length > 0 && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg p-3 text-sm"
+          style={{ background: 'var(--c-orange-soft)', border: '1px solid var(--c-orange)', borderRadius: 'var(--r-lg)', color: 'var(--c-ink)' }}
+        >
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <p>
+            No {platformsWithoutCopy.map((platform) => PLATFORM_LABELS[platform]).join(' or ')} copy yet for at least one
+            approved post. Press Regenerate All to write it.
+          </p>
         </div>
       )}
 
@@ -1195,7 +1226,8 @@ export function GenerateStep({
                                   className="rounded-md border-border bg-muted"
                                 >
                                   {primary && primary.mediaType === 'image' && primary.previewUrl ? (
-                                    slotBannerConfig ? (
+                                    // LinkedIn is sent the image without a banner.
+                                    slotBannerConfig && platform !== 'linkedin' ? (
                                       <BannerOverlay
                                         mediaUrl={primary.previewUrl}
                                         config={slotBannerConfig}
@@ -1411,6 +1443,7 @@ export function GenerateStep({
               !contentId ||
               approvedCount === 0 ||
               blockStoryScheduling ||
+              platformsWithoutCopy.length > 0 ||
               (!isStorySchedule && isContextStale)
             }
             size="lg"
@@ -1436,6 +1469,7 @@ export function GenerateStep({
               !contentId ||
               approvedCount === 0 ||
               blockStoryScheduling ||
+              platformsWithoutCopy.length > 0 ||
               (!isStorySchedule && isContextStale)
             }
             size="lg"

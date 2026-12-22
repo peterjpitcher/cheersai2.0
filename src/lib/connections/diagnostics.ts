@@ -1,11 +1,12 @@
 import { requireAuthContext } from "@/lib/auth/server";
 import { activeBrandHasGooglePosts } from "@/lib/connections/google-access";
+import { activeBrandHasLinkedIn } from "@/lib/connections/linkedin-access";
 import { tryCreateServiceSupabaseClient } from "@/lib/supabase/service";
 import { isSchemaMissingError } from "@/lib/supabase/errors";
 import type { MetaPlatform } from '@/lib/platforms/registry';
 
 export interface ConnectionDiagnostic {
-  provider: MetaPlatform | "gbp";
+  provider: MetaPlatform | "gbp" | "linkedin";
   status: "active" | "expiring" | "needs_action";
   displayName: string | null;
   accessTokenPreview: string | null;
@@ -17,7 +18,7 @@ export interface ConnectionDiagnostic {
 }
 
 type ConnectionRow = {
-  provider: MetaPlatform | "gbp";
+  provider: MetaPlatform | "gbp" | "linkedin";
   status: string | null;
   display_name: string | null;
   access_token: string | null;
@@ -55,7 +56,11 @@ export async function listConnectionDiagnostics(): Promise<ConnectionDiagnostic[
     }
 
     // A stored Google row is shown only to brands with the googlePosts switch (decision D10).
-    const rows = (data ?? []).filter((row) => row.provider !== "gbp" || activeBrandHasGooglePosts(ctx));
+    const rows = (data ?? []).filter(
+      (row) =>
+        (row.provider !== "gbp" || activeBrandHasGooglePosts(ctx)) &&
+        (row.provider !== "linkedin" || activeBrandHasLinkedIn(ctx)),
+    );
 
     return rows.map((row) => ({
       provider: row.provider,

@@ -208,3 +208,19 @@ describe('campaign plan from the wizard (B3)', () => {
     expect(generatePlatformCopy).not.toHaveBeenCalled();
   });
 });
+
+describe('a platform the brand may not use', () => {
+  it('drops linkedin from the brief for a brand with the switch off', async () => {
+    generatePlatformCopy.mockResolvedValueOnce(draft('Two rounds of 70s disco and Jo on the mic, Friday 13th November.'));
+    const { generateContent } = await import('@/app/actions/ai-generate');
+    const result = await generateContent(
+      'content-1',
+      { ...brief, platforms: ['facebook', 'linkedin'] } as unknown as ContentBrief,
+      { scheduledAt: '2026-10-30T12:00:00Z' },
+    );
+
+    expect(result.error).toBeUndefined();
+    expect(result.data?.copy.linkedin).toBeUndefined();
+    expect(generatePlatformCopy.mock.calls[0][0].userPrompt).toContain('Platforms: facebook\n');
+  });
+});

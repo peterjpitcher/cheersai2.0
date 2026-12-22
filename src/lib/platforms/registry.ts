@@ -3,9 +3,9 @@
  * brand may use (tasks/SPEC-linkedin-pinterest-and-new-brands.md, Piece 2).
  * Pure and safe to import from client components.
  *
- * LinkedIn and Pinterest are groundwork only: the database accepts the values
- * and a brand can be switched on, but nothing can create, schedule or send
- * content for them until their own connection, sender and copy rules exist.
+ * LinkedIn is built: a switched-on brand can connect a company page, create
+ * posts and have the platform-send cron send them. Pinterest is groundwork
+ * only: nothing can create, schedule or send content for it yet.
  * Not to be confused with src/lib/providers/registry.ts, the publish adapters.
  */
 
@@ -18,6 +18,10 @@ export type Platform = (typeof PLATFORMS)[number];
 /** The Meta platforms: the ones with a sign-in, a publisher and copy rules today. */
 export const META_PLATFORMS = ['facebook', 'instagram'] as const;
 export type MetaPlatform = (typeof META_PLATFORMS)[number];
+
+/** The platforms content can be made for. Pinterest joins when it can be sent. */
+export const CREATABLE_PLATFORMS = ['facebook', 'instagram', 'linkedin'] as const;
+export type CreatablePlatform = (typeof CREATABLE_PLATFORMS)[number];
 
 export const PLATFORM_LABELS: Record<Platform, string> = {
   facebook: 'Facebook',
@@ -36,12 +40,16 @@ export function isMetaPlatform(value: unknown): value is MetaPlatform {
   return (META_PLATFORMS as readonly unknown[]).includes(value);
 }
 
+export function isCreatablePlatform(value: unknown): value is CreatablePlatform {
+  return (CREATABLE_PLATFORMS as readonly unknown[]).includes(value);
+}
+
 /**
  * A real platform value that nothing can publish yet. Use it to skip such a row
  * while leaving a missing or unknown value to whatever already happens.
  */
-export function isUnbuiltPlatform(value: unknown): value is Exclude<Platform, MetaPlatform> {
-  return isPlatform(value) && !isMetaPlatform(value);
+export function isUnbuiltPlatform(value: unknown): value is Exclude<Platform, CreatablePlatform> {
+  return isPlatform(value) && !isCreatablePlatform(value);
 }
 
 /**
@@ -57,10 +65,18 @@ export function platformsForBrand(features?: PlatformSwitches | null): Platform[
 }
 
 /**
- * The platforms a brand may pick or filter by: allowed by its switches and able
- * to have content made for it. Only Meta qualifies today, whatever the switches
- * say. A later piece adds its platform here once it can be published.
+ * The platforms a brand may pick, schedule or filter by: allowed by its
+ * switches and able to have content made for it.
  */
-export function creatablePlatformsForBrand(features?: PlatformSwitches | null): MetaPlatform[] {
-  return platformsForBrand(features).filter(isMetaPlatform);
+export function creatablePlatformsForBrand(features?: PlatformSwitches | null): CreatablePlatform[] {
+  return platformsForBrand(features).filter(isCreatablePlatform);
+}
+
+/**
+ * A real platform value this brand may not act on: its switch is off, or nothing
+ * can publish it yet. A missing or unknown value is left to whatever already
+ * happens.
+ */
+export function isBlockedPlatform(value: unknown, features?: PlatformSwitches | null): boolean {
+  return isPlatform(value) && !(creatablePlatformsForBrand(features) as Platform[]).includes(value);
 }

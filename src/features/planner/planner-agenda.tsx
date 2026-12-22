@@ -6,7 +6,8 @@ import { ChevronRight } from 'lucide-react';
 
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import type { MaterialisedSlot } from '@/lib/scheduling/materialise';
-import type { ContentItem, ContentStatus, MetaPlatform } from '@/types/content';
+import type { ContentItem, ContentStatus } from '@/types/content';
+import type { CreatablePlatform } from '@/lib/platforms/registry';
 import type { CalendarDisplayItem } from '@/features/planner/calendar-cell';
 import { getDisplayTitle } from '@/lib/content/display-helpers';
 import { PostDrawer } from '@/features/planner/post-drawer';
@@ -15,7 +16,7 @@ import { googlePostIdForTile, isGoogleTile, placeGoogleTiles, type ChannelKey } 
 import { PlatformDot } from '@/components/ui/platform-dot';
 import { Status, type DesignStatus } from '@/components/ui/status';
 import { Button } from '@/components/ui/button';
-import { isMetaPlatform } from '@/lib/platforms/registry';
+import { isCreatablePlatform } from '@/lib/platforms/registry';
 
 /** Map ContentStatus to DesignStatus for the Status chip */
 export function toDesignStatus(status: ContentStatus): DesignStatus {
@@ -40,8 +41,9 @@ export function toDesignStatus(status: ContentStatus): DesignStatus {
 }
 
 /** Map full platform name to PlatformDot key */
-function toPlatformKey(p: ChannelKey): 'fb' | 'ig' | 'google' {
+function toPlatformKey(p: ChannelKey): 'fb' | 'ig' | 'li' | 'google' {
   if (p === 'facebook') return 'fb';
+  if (p === 'linkedin') return 'li';
   if (p === 'google') return 'google';
   return 'ig';
 }
@@ -54,7 +56,7 @@ function getItemPlatforms(item: CalendarDisplayItem): ChannelKey[] {
   const draft = ci.bodyDraft as Record<string, unknown> | null;
   const platforms = draft?.platforms;
   if (!Array.isArray(platforms)) return [];
-  return platforms.filter(isMetaPlatform);
+  return platforms.filter(isCreatablePlatform);
 }
 
 function getItemCaption(item: CalendarDisplayItem): string | null {
@@ -65,7 +67,9 @@ function getItemCaption(item: CalendarDisplayItem): string | null {
   const generatedCopy = draft.generatedCopy as Record<string, Record<string, string>> | undefined;
   if (!generatedCopy) return null;
   // Try facebook body, then instagram
-  return generatedCopy.facebook?.body ?? generatedCopy.instagram?.body ?? null;
+  const meta = generatedCopy.facebook?.body ?? generatedCopy.instagram?.body ?? null;
+  // A LinkedIn only post has empty Facebook and Instagram bodies.
+  return meta || (generatedCopy.linkedin?.body ?? meta);
 }
 
 interface DayGroup {
@@ -89,7 +93,7 @@ export interface PlannerAgendaProps {
   materialisedSlots: MaterialisedSlot[];
   month?: string;
   statusFilter?: ContentStatus[];
-  platformFilter?: MetaPlatform[];
+  platformFilter?: CreatablePlatform[];
 }
 
 /**
@@ -155,7 +159,7 @@ export function PlannerAgenda({
       if (platformFilter.length > 0 && 'bodyDraft' in item) {
         const draft = item.bodyDraft as Record<string, unknown> | null;
         const platforms = Array.isArray(draft?.platforms) ? (draft.platforms as string[]) : [];
-        if (!platforms.some((p) => platformFilter.includes(p as MetaPlatform))) return false;
+        if (!platforms.some((p) => platformFilter.includes(p as CreatablePlatform))) return false;
       }
       return true;
     });

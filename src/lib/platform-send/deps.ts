@@ -5,9 +5,17 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+import { ReconnectNeededError } from '@/lib/platform-send/errors';
 import type { SendPlatform } from '@/lib/platform-send/model';
 import type { PlatformSender } from '@/lib/platform-send/senders';
 import type { logPublishAuditEvent } from '@/lib/publishing/audit';
+
+export interface TokenContext {
+  accountId: string;
+  platform: SendPlatform;
+  /** The platform refused the current token: renew it whatever its expiry says. */
+  forceRefresh?: boolean;
+}
 
 export interface PlatformSendDeps {
   /** Service-role client. Every query is scoped by account_id. */
@@ -15,26 +23,38 @@ export interface PlatformSendDeps {
   now: () => Date;
   /** 0 to 1, for backoff jitter. */
   random: () => number;
-  /** The decrypted access token of a connection that has already been checked against its brand. */
-  getAccessToken: (connectionId: string) => Promise<string>;
+  /**
+   * The decrypted access token of a connection that has already been checked
+   * against its brand. Throws ReconnectNeededError when only a person can fix it.
+   */
+  getAccessToken: (connectionId: string, context?: TokenContext) => Promise<string>;
   getSender: (platform: SendPlatform) => PlatformSender | undefined;
   audit: typeof logPublishAuditEvent;
 }
 
 /** The real dependencies, imported lazily so this file stays cheap to import in tests. */
 export async function defaultPlatformSendDeps(): Promise<PlatformSendDeps> {
-  const [{ createServiceSupabaseClient }, { getDecryptedToken }, { getPlatformSender }, { logPublishAuditEvent }] =
+  const [{ createServiceSupabaseClient }, { getDecryptedToken }, { getPlatformSender }, { logPublishAuditEvent }, { getLinkedInAccessToken }] =
     await Promise.all([
       import('@/lib/supabase/service'),
       import('@/lib/providers/token-helpers'),
       import('@/lib/platform-send/senders'),
       import('@/lib/publishing/audit'),
+      import('@/lib/connections/linkedin-token'),
     ]);
+  const db = createServiceSupabaseClient();
   return {
-    db: createServiceSupabaseClient(),
+    db,
     now: () => new Date(),
     random: Math.random,
-    getAccessToken: (connectionId) => getDecryptedToken(connectionId, 'access'),
+    getAccessToken: async (connectionId, context) => {
+      // LinkedIn tokens expire, so they are read (and renewed) through their own helper.
+      if (context?.platform !== 'linkedin') return getDecryptedToken(connectionId, 'access');
+      const token = await getLinkedInAccessToken(db, context.accountId, { forceRefresh: context.forceRefresh });
+      if (token.ok) return token.accessToken;
+      if (token.reason === 'try_again') throw new Error('The LinkedIn sign-in could not be renewed just now.');
+      throw new ReconnectNeededError();
+    },
     getSender: getPlatformSender,
     audit: logPublishAuditEvent,
   };

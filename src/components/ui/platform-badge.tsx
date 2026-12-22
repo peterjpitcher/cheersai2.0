@@ -1,6 +1,6 @@
 'use client';
 
-import { Facebook, Globe, Instagram } from 'lucide-react';
+import { Facebook, Globe, Instagram, Linkedin } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { PLATFORM_LABELS, type Platform } from '@/lib/platforms/registry';
 
@@ -11,8 +11,8 @@ const platformConfig: Record<
 > = {
   facebook: { token: 'fb', icon: Facebook },
   instagram: { token: 'ig', icon: Instagram },
-  // No tokens or logos of their own yet: neutral colours and a generic icon.
-  linkedin: { token: null, icon: Globe },
+  linkedin: { token: 'li', icon: Linkedin },
+  // No tokens or logo of its own yet: neutral colours and a generic icon.
   pinterest: { token: null, icon: Globe },
 };
 

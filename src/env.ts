@@ -68,6 +68,9 @@ const serverEnv = {
   // action refuses. Only brands with the googlePosts switch ever reach them.
   GOOGLE_MY_BUSINESS_CLIENT_ID: readOptionalEnv("GOOGLE_MY_BUSINESS_CLIENT_ID"),
   GOOGLE_MY_BUSINESS_CLIENT_SECRET: readOptionalEnv("GOOGLE_MY_BUSINESS_CLIENT_SECRET"),
+  // The LinkedIn company page connection. Optional: the card says it is not set up without them.
+  LINKEDIN_CLIENT_ID: readOptionalEnv("LINKEDIN_CLIENT_ID"),
+  LINKEDIN_CLIENT_SECRET: readOptionalEnv("LINKEDIN_CLIENT_SECRET"),
   INSTAGRAM_APP_ID: readOptionalEnv("INSTAGRAM_APP_ID"),
   INSTAGRAM_APP_SECRET: readOptionalEnv("INSTAGRAM_APP_SECRET"),
   INSTAGRAM_VERIFY_TOKEN: readOptionalEnv("INSTAGRAM_VERIFY_TOKEN"),

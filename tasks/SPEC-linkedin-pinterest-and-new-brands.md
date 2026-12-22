@@ -99,10 +99,24 @@ Second half (one platform registry, ContentItem guards) shipped 22 December 2026
 
 - Sign-in with LinkedIn, organisation picker (pages the member administers), tokens in the token vault, refresh or 60-day warning, connection card, disconnect.
 
+Built 22 December 2026, not yet tried against live LinkedIn. Decisions:
+
+- Scopes asked for: `w_organization_social` and `rw_organization_admin`, nothing else.
+- One administered page connects straight away; several are offered on `/connections/choose-organisation`.
+- There is no refresh cron. A token is refreshed when used, if LinkedIn gave a refresh token; otherwise the connection is marked for reconnection, and the expiry email warns 7 days ahead.
+- `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET` are optional: without them the card says LinkedIn is not set up.
+
 ### Piece 4: LinkedIn publishing
 
 - Sender cron and LinkedIn adapter: text, one image, several images, link post. Copy rules, wizard, planner tile, badges, failure messages.
 - Filter LinkedIn and Pinterest out of the worker's scheduled-content query (it takes 50 unordered rows) before any such content can be scheduled.
+
+Built 22 December 2026, not yet tried against live LinkedIn. The worker's scheduled-content query filter (second bullet) is still to ship as its own change: the worker drops these rows only after reading them. No brand is switched on until it has. Decisions from the pre-merge check (22 December 2026): only a 429 on the create call is retried (409, any 5xx and timeouts are unconfirmed); a LinkedIn post with no words is refused when scheduled, at preflight and by the sender; a post being sent cannot be deleted or cancelled, and a sent or unconfirmed one cannot be cancelled; the owner is also warned 7 days before the LinkedIn refresh token runs out. Decisions:
+
+- LinkedIn copy is a separate AI call with its own prompt and reply shape, so Facebook and Instagram prompts are unchanged. Aim 1,300 characters, limit 3,000, at most 5 hashtags, links allowed. The Facebook call-to-action link is reused.
+- LinkedIn is not preselected in the wizard, has no stories and takes images only (up to 20; JPG, PNG or GIF). It is sent the upload's landscape frame for a wide photo and the 4:5 frame otherwise. No banner is drawn on it.
+- An unconfirmed send is repeated only by the Retry button, which asks the owner to check the page first. Saving a new time never repeats it.
+- The sender does not wait for LinkedIn to finish processing an uploaded image before posting.
 
 ### Piece 5: Pinterest connection
 

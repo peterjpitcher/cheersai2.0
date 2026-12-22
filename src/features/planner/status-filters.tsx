@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import type { ContentStatus, MetaPlatform } from '@/types/content';
+import type { ContentStatus } from '@/types/content';
+import type { CreatablePlatform } from '@/lib/platforms/registry';
 import { useAuth } from '@/components/providers/auth-provider';
 import { PLATFORM_LABELS, creatablePlatformsForBrand } from '@/lib/platforms/registry';
 import { ToggleChip } from '@/components/ui/toggle-chip';
@@ -15,19 +16,19 @@ const STATUS_OPTIONS: Array<{ value: ContentStatus; label: string }> = [
 ];
 
 /** Chip colour per platform the filter can offer. */
-const PLATFORM_TONES: Record<MetaPlatform, 'fb' | 'ig'> = { facebook: 'fb', instagram: 'ig' };
+const PLATFORM_TONES: Record<CreatablePlatform, 'fb' | 'ig' | 'li'> = { facebook: 'fb', instagram: 'ig', linkedin: 'li' };
 
 interface StatusFiltersProps {
   onStatusChange?: (statuses: ContentStatus[]) => void;
-  onPlatformChange?: (platforms: MetaPlatform[]) => void;
+  onPlatformChange?: (platforms: CreatablePlatform[]) => void;
   initialStatuses?: ContentStatus[];
-  initialPlatforms?: MetaPlatform[];
+  initialPlatforms?: CreatablePlatform[];
 }
 
 /**
  * Horizontal filter bar for the planner calendar.
  * Provides status toggles (Draft, Scheduled, Published, Failed)
- * and platform toggles (Facebook, Instagram) using ToggleChip components.
+ * and platform toggles (those the brand may use) using ToggleChip components.
  */
 export function StatusFilters({
   onStatusChange,
@@ -39,7 +40,7 @@ export function StatusFilters({
   const [activeStatuses, setActiveStatuses] = useState<Set<ContentStatus>>(
     new Set(initialStatuses),
   );
-  const [activePlatforms, setActivePlatforms] = useState<Set<MetaPlatform>>(
+  const [activePlatforms, setActivePlatforms] = useState<Set<CreatablePlatform>>(
     new Set(initialPlatforms),
   );
 
@@ -58,7 +59,7 @@ export function StatusFilters({
   );
 
   const togglePlatform = useCallback(
-    (platform: MetaPlatform) => {
+    (platform: CreatablePlatform) => {
       const next = new Set(activePlatforms);
       if (next.has(platform)) {
         next.delete(platform);

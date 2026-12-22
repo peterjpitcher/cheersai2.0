@@ -5,6 +5,7 @@ import {
   PLATFORMS,
   PLATFORM_LABELS,
   creatablePlatformsForBrand,
+  isBlockedPlatform,
   isMetaPlatform,
   isPlatform,
   isUnbuiltPlatform,
@@ -33,9 +34,19 @@ describe('platform registry', () => {
     expect(platformsForBrand(ON)).toEqual(['facebook', 'instagram', 'linkedin', 'pinterest']);
   });
 
-  it('offers nothing but Facebook and Instagram to pick, even with both switches on', () => {
-    expect(creatablePlatformsForBrand(ON)).toEqual(['facebook', 'instagram']);
+  it('offers LinkedIn to a switched-on brand only, and never Pinterest yet', () => {
+    expect(creatablePlatformsForBrand(ON)).toEqual(['facebook', 'instagram', 'linkedin']);
     expect(creatablePlatformsForBrand(OFF)).toEqual(['facebook', 'instagram']);
+    expect(creatablePlatformsForBrand(null)).toEqual(['facebook', 'instagram']);
+  });
+
+  it('blocks a platform the brand may not act on, and leaves unknown values alone', () => {
+    expect(isBlockedPlatform('linkedin', OFF)).toBe(true);
+    expect(isBlockedPlatform('linkedin', ON)).toBe(false);
+    expect(isBlockedPlatform('pinterest', ON)).toBe(true);
+    expect(isBlockedPlatform('facebook', OFF)).toBe(false);
+    expect(isBlockedPlatform(null, OFF)).toBe(false);
+    expect(isBlockedPlatform('gbp', OFF)).toBe(false);
   });
 
   it('tells stored values apart', () => {

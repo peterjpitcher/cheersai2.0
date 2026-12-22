@@ -5,14 +5,14 @@
  * Pure and browser-safe: no env, no database.
  */
 
-import { isPlatform, isUnbuiltPlatform, type MetaPlatform, type Platform } from '@/lib/platforms/registry';
+import type { MetaPlatform, Platform } from '@/lib/platforms/registry';
 
 /** The platforms the app sends itself. Facebook and Instagram go through the publish worker. */
 export type SendPlatform = Exclude<Platform, MetaPlatform>;
 export const SEND_PLATFORMS = ['linkedin', 'pinterest'] as const satisfies readonly SendPlatform[];
 
 export function isSendPlatform(value: unknown): value is SendPlatform {
-  return isPlatform(value) && isUnbuiltPlatform(value);
+  return (SEND_PLATFORMS as readonly unknown[]).includes(value);
 }
 
 export const PLATFORM_SEND_STATES = ['pending', 'sending', 'sent', 'failed', 'uncertain', 'held'] as const;

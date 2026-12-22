@@ -34,7 +34,7 @@ export type ConnectionHealth = 'green' | 'amber' | 'red';
  * only: it is deliberately not a ProviderPlatform, so the publishing pipeline
  * and provider adapters do not see it.
  */
-export type ConnectionHealthProvider = ProviderPlatform | 'gbp';
+export type ConnectionHealthProvider = ProviderPlatform | 'gbp' | 'linkedin';
 
 export interface ConnectionHealthSummary {
   provider: ConnectionHealthProvider;

@@ -74,7 +74,7 @@ export async function listPlatformSendBrands(db: SupabaseClient): Promise<Platfo
 }
 
 export type PlatformCheck =
-  | { ok: true; connectionId: string }
+  | { ok: true; connectionId: string; platformAccountId: string | null }
   | { ok: false; reason: 'switched_off' | 'connection_missing' | 'lookup_failed' };
 
 /** The switch and the connection for one brand and platform, read again just before a send. */
@@ -90,11 +90,11 @@ export async function checkPlatformBrand(db: SupabaseClient, accountId: string, 
 
   const { data: connection, error: connectionError } = await db
     .from('social_connections')
-    .select('id, status')
+    .select('id, status, platform_account_id')
     .eq('account_id', accountId)
     .eq('provider', platform)
-    .maybeSingle<{ id: string; status: string }>();
+    .maybeSingle<{ id: string; status: string; platform_account_id: string | null }>();
   if (connectionError) return { ok: false, reason: 'lookup_failed' };
   if (!connection || connection.status !== 'active') return { ok: false, reason: 'connection_missing' };
-  return { ok: true, connectionId: connection.id };
+  return { ok: true, connectionId: connection.id, platformAccountId: connection.platform_account_id ?? null };
 }

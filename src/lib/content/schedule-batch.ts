@@ -10,11 +10,12 @@ import { toLoggableError } from '@/lib/logging/to-error';
 import { beforePromotionWindow, promotionWindowMessage } from '@/lib/management-app/promotion-window';
 import { buildCampaignMetadata, mapCampaignType } from '@/lib/publishing/build-campaign-metadata';
 import { withPostLink } from '@/lib/content/post-links';
-import { buildPreviewData, composePublishBody } from '@/lib/publishing/compose-body';
+import { buildPreviewData, composePublishBody, needsCopy } from '@/lib/publishing/compose-body';
 import { readPlatformCtaLinks } from '@/lib/publishing/copy-rules';
 import { enqueueAndDispatch } from '@/lib/publishing/queue';
-import type { ContentType, MetaPlatform, Platform, PlatformCopy } from '@/types/content';
-import { isMetaPlatform } from '@/lib/platforms/registry';
+import type { ContentType, Platform, PlatformCopy } from '@/types/content';
+import { isCreatablePlatform, type CreatablePlatform } from '@/lib/platforms/registry';
+import { isSendPlatform } from '@/lib/platform-send/model';
 
 /**
  * Scheduling a batch of posts: the one path that writes planner content for
@@ -105,11 +106,25 @@ function resolveBatchPlacements(
 
 /**
  * The requested platforms that can be scheduled. The list comes from the client,
- * and the database accepts LinkedIn and Pinterest, so anything but Meta is
- * dropped here, before any write.
+ * and the database accepts LinkedIn and Pinterest, so anything this brand may
+ * not use is dropped here, before any write. LinkedIn needs the brand's switch,
+ * read from the database; a failed read counts as off.
  */
-function schedulablePlatforms(platforms: Platform[]): MetaPlatform[] {
-  return platforms.filter(isMetaPlatform);
+async function schedulablePlatforms(
+  supabase: SupabaseClient,
+  accountId: string,
+  platforms: Platform[],
+): Promise<CreatablePlatform[]> {
+  let linkedIn = false;
+  if (platforms.includes('linkedin')) {
+    const { data, error } = await supabase
+      .from('accounts')
+      .select('linkedin_enabled')
+      .eq('id', accountId)
+      .maybeSingle<{ linkedin_enabled: boolean | null }>();
+    linkedIn = !error && data?.linkedin_enabled === true;
+  }
+  return platforms.filter(isCreatablePlatform).filter((platform) => platform !== 'linkedin' || linkedIn);
 }
 
 // ---------------------------------------------------------------------------
@@ -243,9 +258,17 @@ export async function scheduleContentBatch(
 
   const placements = resolveBatchPlacements(contentType, brief);
 
-  const eligiblePlatforms = schedulablePlatforms(platforms);
+  const eligiblePlatforms = await schedulablePlatforms(supabase, accountId, platforms);
   if (!eligiblePlatforms.length) {
     return { error: 'Select Facebook or Instagram when scheduling stories.' };
+  }
+  // LinkedIn never goes out without words. Checked before any write.
+  if (
+    eligiblePlatforms.includes('linkedin') &&
+    placements.includes('feed') &&
+    slotCopies.some((slot) => needsCopy('linkedin', slot.copy.linkedin))
+  ) {
+    return { error: 'A LinkedIn post has no words. Write or generate the LinkedIn copy, then try again.' };
   }
 
   // Trust boundary: media ids arrive from the client and are written straight
@@ -427,7 +450,7 @@ export async function scheduleContentBatch(
 
   // Build content_items rows: one per slotCopy x platform
   const contentRows: Record<string, unknown>[] = [];
-  const slotPlatformIndex: Array<{ slotIdx: number; platform: MetaPlatform; placement: 'feed' | 'story' }> = [];
+  const slotPlatformIndex: Array<{ slotIdx: number; platform: CreatablePlatform; placement: 'feed' | 'story' }> = [];
 
   for (let si = 0; si < slotCopies.length; si++) {
     const slot = slotCopies[si];
@@ -438,15 +461,20 @@ export async function scheduleContentBatch(
     });
     for (const placement of placements) {
       for (const platform of eligiblePlatforms) {
+        // LinkedIn has no stories.
+        if (platform === 'linkedin' && placement === 'story') continue;
+        // The app sends LinkedIn itself from a scheduled post with a time, also
+        // for "publish now": it never waits in a queued state.
+        const appSent = isSendPlatform(platform);
         contentRows.push({
           account_id: accountId,
           campaign_id: campaignId,
           platform,
           placement,
-          scheduled_for: slot.scheduledAt,
+          scheduled_for: appSent ? (slot.scheduledAt ?? new Date().toISOString()) : slot.scheduledAt,
           scheduled_at: slot.scheduledAt, // bridge column for v2 compat
           content_type: contentType,
-          status: mode === 'schedule' ? 'scheduled' : 'queued',
+          status: mode === 'schedule' || appSent ? 'scheduled' : 'queued',
           prompt_context: {
             slotKey: slot.slotKey,
             slotLabel: slot.label ?? null,
@@ -544,14 +572,16 @@ export async function scheduleContentBatch(
     // its own date, but the strip prints a proximity label, not a date, and
     // no static artwork can say TONIGHT or THIS FRIDAY.
     const autoOverlayForEvent = contentType === 'event';
+    // LinkedIn is sent the image as it is: nothing draws a banner on it.
+    const banner = !isSendPlatform(platform) && (overlay !== null || autoOverlayForEvent);
 
     return {
       content_item_id: item.id,
       body,
       preview_data: previewData,
       media_ids: variantMedia.length > 0 ? variantMedia : null,
-      banner_enabled: overlay !== null || autoOverlayForEvent,
-      banner_text_override: overlay,
+      banner_enabled: banner,
+      banner_text_override: isSendPlatform(platform) ? null : overlay,
     };
   });
 
@@ -606,6 +636,9 @@ export async function scheduleContentBatch(
   // future vs immediate scheduling internally (PUB-03)
   for (const [index, item] of insertedItems.entries()) {
     const { slotIdx, platform, placement } = slotPlatformIndex[index];
+    // Never a publish job for a post the app sends itself: the platform-send
+    // cron picks it up from the scheduled content item.
+    if (isSendPlatform(platform)) continue;
     const slot = slotCopies[slotIdx];
     const scheduledAt = slot.scheduledAt
       ? new Date(slot.scheduledAt)

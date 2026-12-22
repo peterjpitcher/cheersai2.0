@@ -3,11 +3,17 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { completeOAuthConnect } from "@/app/(app)/connections/actions";
 import { completeGoogleConnect } from "@/app/(app)/connections/google-actions";
+import { completeLinkedInConnect } from "@/app/(app)/connections/linkedin-actions";
 import {
   GOOGLE_CONNECT_MESSAGES,
   GOOGLE_LOCATION_CHOICE_PATH,
   GOOGLE_PROVIDER,
 } from "@/lib/connections/google-messages";
+import {
+  LINKEDIN_CONNECT_MESSAGES,
+  LINKEDIN_ORGANISATION_CHOICE_PATH,
+  LINKEDIN_PROVIDER,
+} from "@/lib/connections/linkedin-messages";
 import { CONNECT_MESSAGES } from "@/lib/connections/messages";
 import { PAGE_CHOICE_PATH } from "@/lib/connections/page-choice";
 import { createLogger } from "@/lib/logging";
@@ -16,8 +22,9 @@ import { createServiceSupabaseClient } from "@/lib/supabase/service";
 import { env } from "@/env";
 
 // Google ("gbp") is accepted here, and completeGoogleConnect then refuses any
-// brand without the googlePosts switch (decision D10).
-const SUPPORTED_PROVIDERS = new Set(["facebook", "instagram", GOOGLE_PROVIDER]);
+// brand without the googlePosts switch (decision D10). LinkedIn is the same with
+// its own switch.
+const SUPPORTED_PROVIDERS = new Set(["facebook", "instagram", GOOGLE_PROVIDER, LINKEDIN_PROVIDER]);
 
 const logger = createLogger("oauth");
 
@@ -58,7 +65,7 @@ export async function GET(
     return redirectToConnections(base, {
       oauth: "error",
       provider,
-      message: provider === GOOGLE_PROVIDER ? GOOGLE_CONNECT_MESSAGES.cancelled : CONNECT_MESSAGES.cancelled,
+      message: cancelledMessage(provider),
     });
   }
 
@@ -86,6 +93,30 @@ export async function GET(
         provider,
         message: CONNECT_MESSAGES.finishFailed,
       });
+    }
+  }
+
+  if (provider === LINKEDIN_PROVIDER) {
+    try {
+      const result = await completeLinkedInConnect(code, state);
+      if (!result.success) {
+        return redirectToConnections(base, {
+          oauth: "error",
+          provider,
+          message: result.error ?? CONNECT_MESSAGES.finishFailed,
+        });
+      }
+      if (result.organisationChoice) {
+        // Several company pages: the owner chooses. Only the random reference travels.
+        const chooserUrl = new URL(LINKEDIN_ORGANISATION_CHOICE_PATH, base);
+        chooserUrl.searchParams.set("choice", result.organisationChoice);
+        return NextResponse.redirect(chooserUrl);
+      }
+      return redirectToConnections(base, { oauth: "success", provider });
+    } catch (error) {
+      unstable_rethrow(error);
+      logger.error("LinkedIn OAuth callback failed", toLoggableError(error), { provider });
+      return redirectToConnections(base, { oauth: "error", provider, message: CONNECT_MESSAGES.finishFailed });
     }
   }
 
@@ -122,6 +153,12 @@ export async function GET(
 }
 
 export const dynamic = "force-dynamic";
+
+function cancelledMessage(provider: string): string {
+  if (provider === GOOGLE_PROVIDER) return GOOGLE_CONNECT_MESSAGES.cancelled;
+  if (provider === LINKEDIN_PROVIDER) return LINKEDIN_CONNECT_MESSAGES.cancelled;
+  return CONNECT_MESSAGES.cancelled;
+}
 
 async function markOAuthStateFailed(state: string, provider: string, reason: string) {
   const supabase = createServiceSupabaseClient();
