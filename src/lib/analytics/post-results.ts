@@ -14,11 +14,12 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { DateTime } from 'luxon';
 
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
 /** How far back posts are read: Meta's numbers settle within a few weeks. */
 export const RESULTS_WINDOW_DAYS = 28;
 
-export type ResultsPlatform = 'facebook' | 'instagram';
+export type ResultsPlatform = MetaPlatform;
 
 export interface PublishedPost {
   jobId: string;

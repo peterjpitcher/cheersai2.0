@@ -16,6 +16,8 @@
  * email routes can share it.
  */
 
+import type { MetaPlatform } from '@/lib/platforms/registry';
+
 export type PublishFailureKind =
   /** A billing hold: its stored wording was written for owners and is kept. */
   | "held"
@@ -68,7 +70,7 @@ interface PlatformWords {
   pick: string;
 }
 
-const PLATFORM_WORDS: Record<"facebook" | "instagram", PlatformWords> = {
+const PLATFORM_WORDS: Record<MetaPlatform, PlatformWords> = {
   facebook: { name: "Facebook", account: "Facebook Page", pick: "your Page" },
   instagram: { name: "Instagram", account: "Instagram account", pick: "your Instagram account" },
 };
@@ -271,7 +273,7 @@ function platformWords(platform: string | null, text: string): PlatformWords {
   if (platform === "facebook" || platform === "instagram") return PLATFORM_WORDS[platform];
   // The worker's phase prefix ("[instagram_create_container]") or its own wording names the platform.
   const named = /\[(facebook|instagram)_/i.exec(text)?.[1] ?? /\b(facebook|instagram)\b/i.exec(text)?.[1];
-  return named ? PLATFORM_WORDS[named.toLowerCase() as "facebook" | "instagram"] : EITHER_PLATFORM;
+  return named ? PLATFORM_WORDS[named.toLowerCase() as MetaPlatform] : EITHER_PLATFORM;
 }
 
 /**

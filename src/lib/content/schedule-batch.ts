@@ -13,7 +13,8 @@ import { withPostLink } from '@/lib/content/post-links';
 import { buildPreviewData, composePublishBody } from '@/lib/publishing/compose-body';
 import { readPlatformCtaLinks } from '@/lib/publishing/copy-rules';
 import { enqueueAndDispatch } from '@/lib/publishing/queue';
-import type { ContentType, Platform, PlatformCopy } from '@/types/content';
+import type { ContentType, MetaPlatform, Platform, PlatformCopy } from '@/types/content';
+import { isMetaPlatform } from '@/lib/platforms/registry';
 
 /**
  * Scheduling a batch of posts: the one path that writes planner content for
@@ -102,14 +103,13 @@ function resolveBatchPlacements(
   return requested.length ? requested : ['feed'];
 }
 
-function platformsForPlacement(
-  platforms: Platform[],
-  placement: 'feed' | 'story',
-): Platform[] {
-  if (placement === 'story') {
-    return platforms.filter((platform) => platform === 'facebook' || platform === 'instagram');
-  }
-  return platforms;
+/**
+ * The requested platforms that can be scheduled. The list comes from the client,
+ * and the database accepts LinkedIn and Pinterest, so anything but Meta is
+ * dropped here, before any write.
+ */
+function schedulablePlatforms(platforms: Platform[]): MetaPlatform[] {
+  return platforms.filter(isMetaPlatform);
 }
 
 // ---------------------------------------------------------------------------
@@ -243,10 +243,8 @@ export async function scheduleContentBatch(
 
   const placements = resolveBatchPlacements(contentType, brief);
 
-  const hasPublishablePlacement = placements.some(
-    (placement) => platformsForPlacement(platforms, placement).length > 0,
-  );
-  if (!hasPublishablePlacement) {
+  const eligiblePlatforms = schedulablePlatforms(platforms);
+  if (!eligiblePlatforms.length) {
     return { error: 'Select Facebook or Instagram when scheduling stories.' };
   }
 
@@ -429,7 +427,7 @@ export async function scheduleContentBatch(
 
   // Build content_items rows: one per slotCopy x platform
   const contentRows: Record<string, unknown>[] = [];
-  const slotPlatformIndex: Array<{ slotIdx: number; platform: Platform; placement: 'feed' | 'story' }> = [];
+  const slotPlatformIndex: Array<{ slotIdx: number; platform: MetaPlatform; placement: 'feed' | 'story' }> = [];
 
   for (let si = 0; si < slotCopies.length; si++) {
     const slot = slotCopies[si];
@@ -439,7 +437,6 @@ export async function scheduleContentBatch(
       scheduledAt: slot.scheduledAt,
     });
     for (const placement of placements) {
-      const eligiblePlatforms = platformsForPlacement(platforms, placement);
       for (const platform of eligiblePlatforms) {
         contentRows.push({
           account_id: accountId,
@@ -506,7 +503,7 @@ export async function scheduleContentBatch(
   const variantPayloads = insertedItems.map((item, index) => {
     const { slotIdx, platform, placement } = slotPlatformIndex[index];
     const slot = slotCopies[slotIdx];
-    const copy = slot.copy[platform as Platform];
+    const copy = slot.copy[platform];
     // A Facebook post's own link, when the management app made one for its slot.
     const postLink = platform === 'facebook' ? input.facebookPostLinks?.get(slot.slotKey) : undefined;
     const slotCtaLinks = postLink ? { ...ctaLinks, facebook: postLink } : ctaLinks;
@@ -517,12 +514,12 @@ export async function scheduleContentBatch(
     const body = placement === 'story'
       ? ''
       : slotCopy
-      ? composePublishBody(platform as Platform, slotCopy, { ctaLinks: slotCtaLinks, contentType, ctaLabel })
+      ? composePublishBody(platform, slotCopy, { ctaLinks: slotCtaLinks, contentType, ctaLabel })
       : '';
     const previewData = placement === 'story'
       ? null
       : slotCopy
-      ? buildPreviewData(platform as Platform, slotCopy, {
+      ? buildPreviewData(platform, slotCopy, {
           slotLabel: slot.label,
           slotKey: slot.slotKey,
           brief,
@@ -618,7 +615,7 @@ export async function scheduleContentBatch(
       await enqueueAndDispatch({
         contentItemId: item.id,
         accountId,
-        platform: platform as Platform,
+        platform,
         scheduledAt,
         placement,
       });

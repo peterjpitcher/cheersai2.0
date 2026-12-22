@@ -6,7 +6,7 @@
 
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { dispatchToQStash } from './dispatch';
-import type { Platform } from '@/types/content';
+import type { MetaPlatform } from '@/types/content';
 
 /** Jobs due within this window are dispatched immediately instead of waiting for the scheduler cron. */
 const IMMEDIATE_THRESHOLD_MS = 60_000;
@@ -15,7 +15,7 @@ const SUPPORTED_PUBLISH_PLATFORMS = new Set<string>(['facebook', 'instagram']);
 interface EnqueuePublishJobOptions {
   contentItemId: string;
   accountId: string;
-  platform: Platform;
+  platform: MetaPlatform;
   scheduledAt: Date;
   placement?: 'feed' | 'story';
   variantId?: string | null;
@@ -90,7 +90,7 @@ export async function enqueuePublishJob({
   return data.id as string;
 }
 
-function assertSupportedPublishPlatform(platform: Platform): void {
+function assertSupportedPublishPlatform(platform: MetaPlatform): void {
   if (!SUPPORTED_PUBLISH_PLATFORMS.has(platform)) {
     throw new Error(`Unsupported publishing platform: ${platform}`);
   }

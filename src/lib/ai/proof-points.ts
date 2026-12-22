@@ -1,4 +1,6 @@
-export type ProofPointPlatform = "facebook" | "instagram";
+import type { MetaPlatform } from '@/lib/platforms/registry';
+
+export type ProofPointPlatform = MetaPlatform;
 export type ProofPointUseCase = "event" | "promotion" | "weekly" | "instant";
 export type ProofPointMode = "off" | "auto" | "selected";
 export type ProofPointIntentTag = "convenience" | "location" | "food" | "community" | "family" | "travel";

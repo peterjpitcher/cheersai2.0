@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 
 import { updateConnectionMetadata } from "@/app/(app)/connections/actions";
 import { useToast } from "@/components/providers/toast-provider";
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
-type Provider = "facebook" | "instagram";
+type Provider = MetaPlatform;
 
 const SAVE_FAILED = "We could not save this. Please try again.";
 

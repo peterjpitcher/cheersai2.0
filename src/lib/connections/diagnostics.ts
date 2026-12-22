@@ -2,9 +2,10 @@ import { requireAuthContext } from "@/lib/auth/server";
 import { activeBrandHasGooglePosts } from "@/lib/connections/google-access";
 import { tryCreateServiceSupabaseClient } from "@/lib/supabase/service";
 import { isSchemaMissingError } from "@/lib/supabase/errors";
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
 export interface ConnectionDiagnostic {
-  provider: "facebook" | "instagram" | "gbp";
+  provider: MetaPlatform | "gbp";
   status: "active" | "expiring" | "needs_action";
   displayName: string | null;
   accessTokenPreview: string | null;
@@ -16,7 +17,7 @@ export interface ConnectionDiagnostic {
 }
 
 type ConnectionRow = {
-  provider: "facebook" | "instagram" | "gbp";
+  provider: MetaPlatform | "gbp";
   status: string | null;
   display_name: string | null;
   access_token: string | null;

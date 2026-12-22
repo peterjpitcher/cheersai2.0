@@ -7,7 +7,7 @@
  * sent to the publish pipeline.
  */
 
-import type { ContentType, PlatformCopy, Platform, PlatformCtaLinks } from '@/types/content';
+import type { ContentType, PlatformCopy, MetaPlatform, PlatformCtaLinks } from '@/types/content';
 import {
   normalizeHashtags,
   resolvePlatformCtaUrl,
@@ -16,7 +16,7 @@ import {
 } from '@/lib/publishing/copy-rules';
 
 /** Union of all platform-specific copy shapes */
-type PlatformCopyEntry = PlatformCopy[Platform];
+type PlatformCopyEntry = PlatformCopy[MetaPlatform];
 
 interface ComposeOptions {
   ctaLinks?: PlatformCtaLinks | null;
@@ -32,7 +32,7 @@ interface ComposeOptions {
  * - Instagram: body + linkInBioLine + hashtags
  */
 export function composePublishBody(
-  platform: Platform,
+  platform: MetaPlatform,
   copy: PlatformCopyEntry,
   options: ComposeOptions = {},
 ): string {
@@ -76,7 +76,7 @@ export function composePublishBody(
  * optional slot context for the publishing pipeline.
  */
 export function buildPreviewData(
-  platform: Platform,
+  platform: MetaPlatform,
   copy: PlatformCopyEntry,
   slotContext?: { slotLabel?: string; slotKey?: string; brief?: Record<string, unknown> },
   options: ComposeOptions = {},

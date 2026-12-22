@@ -18,6 +18,8 @@ import {
 } from "@/lib/banner/config";
 import { extractCampaignTiming } from "@/lib/scheduling/campaign-timing";
 import { getProximityLabel, getStoryBookingPrompt } from "@/lib/scheduling/proximity-label";
+import type { MetaPlatform, Platform } from '@/lib/platforms/registry';
+import { isMetaPlatform } from '@/lib/platforms/registry';
 
 const DEFAULT_ACCOUNT_BANNER_DEFAULTS: AccountBannerDefaults = {
   banners_enabled: true,
@@ -121,7 +123,7 @@ type ContentPlacement = "feed" | "story";
 
 interface PlannerItem {
   id: string;
-  platform: "facebook" | "instagram";
+  platform: Platform;
   placement: ContentPlacement;
   scheduledFor: string;
   campaignName: string;
@@ -137,7 +139,7 @@ interface PlannerItem {
 
 export interface TrashedPlannerItem {
   id: string;
-  platform: "facebook" | "instagram";
+  platform: Platform;
   placement: ContentPlacement;
   status: PlannerItem["status"];
   scheduledFor: string | null;
@@ -170,7 +172,7 @@ export interface PlannerOverview {
 
 export interface PlannerContentDetail {
   id: string;
-  platform: "facebook" | "instagram" | null;
+  platform: MetaPlatform | null;
   placement: ContentPlacement;
   status: PlannerItem["status"];
   scheduledFor: string | null;
@@ -213,7 +215,7 @@ type ContentVariantRow = {
 
 type ContentRow = {
   id: string;
-  platform: "facebook" | "instagram";
+  platform: Platform;
   placement: ContentPlacement;
   scheduled_for: string | null;
   status: PlannerItem["status"];
@@ -257,7 +259,7 @@ type ContentDetailRow = {
 
 type TrashedContentRow = {
   id: string;
-  platform: "facebook" | "instagram";
+  platform: Platform;
   placement: ContentPlacement;
   status: PlannerItem["status"];
   auto_generated: boolean | null;
@@ -786,8 +788,8 @@ async function loadPrimaryMediaPreviewsByContent({
  */
 function normalisePlatform(
   value: string | null | undefined,
-): "facebook" | "instagram" | null {
-  return value === "facebook" || value === "instagram" ? value : null;
+): MetaPlatform | null {
+  return isMetaPlatform(value) ? value : null;
 }
 
 export async function getPlannerContentDetail(contentId: string): Promise<PlannerContentDetail | null> {

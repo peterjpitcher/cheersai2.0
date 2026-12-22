@@ -33,7 +33,7 @@ import { useToast } from '@/components/providers/toast-provider';
 import type { ContentBrief } from '@/features/create/schemas/content-schemas';
 import type {
   GenerationBatchContext,
-  Platform,
+  MetaPlatform,
   PlatformCopy,
   ScheduleSlot,
   SlotGeneratedCopy,
@@ -282,7 +282,7 @@ export function GenerateStep({
   onLibraryUpdate,
   bannerDefaults,
 }: GenerateStepProps): React.JSX.Element {
-  const platforms = (contentBrief.platforms ?? []) as Platform[];
+  const platforms = (contentBrief.platforms ?? []) as MetaPlatform[];
   const contentPlacement =
     "placement" in contentBrief && typeof contentBrief.placement === "string"
       ? contentBrief.placement
@@ -687,7 +687,7 @@ export function GenerateStep({
   // -----------------------------------------------------------------------
 
   const handleEditCopy = useCallback(
-    (slotKey: string, platform: Platform, field: string, value: string) => {
+    (slotKey: string, platform: MetaPlatform, field: string, value: string) => {
       const updated = generatedSlotCopies.map(sc => {
         if (sc.slotKey !== slotKey || !sc.copy) return sc;
         return {

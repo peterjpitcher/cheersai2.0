@@ -12,8 +12,9 @@ import { BANNED_PHRASES, detectBannedPhrases, reduceHype, scrubBannedPhrases } f
 import type { InstantPostAdvancedOptions } from "@/lib/create/schema";
 import { DEFAULT_TIMEZONE } from "@/lib/constants";
 import { containsDirectLink, extractDirectLinks, stripDirectLinks, stripDirectLinkSentences } from "@/lib/utils/social-links";
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
-export type Platform = "facebook" | "instagram";
+export type Platform = MetaPlatform;
 export type Placement = "feed" | "story";
 
 export type LintSeverity = "error" | "warning";

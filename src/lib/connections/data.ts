@@ -7,9 +7,11 @@ import {
   type ConnectionStatus,
 } from "@/lib/connections/readiness";
 import { isSchemaMissingError } from "@/lib/supabase/errors";
+import { META_PLATFORMS } from '@/lib/platforms/registry';
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
 export interface ConnectionSummary {
-  provider: "facebook" | "instagram";
+  provider: MetaPlatform;
   status: ConnectionStatus;
   ready: boolean;
   lastSyncedAt?: string;
@@ -28,7 +30,7 @@ export interface ConnectionSummary {
  */
 type ConnectionRow = {
   id: string;
-  provider: "facebook" | "instagram";
+  provider: MetaPlatform;
   status: string | null;
   platform_account_name: string | null;
   display_name: string | null;
@@ -44,7 +46,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   instagram: "Instagram Business",
 };
 
-const PROVIDERS = ["facebook", "instagram"] as const;
+const PROVIDERS = META_PLATFORMS;
 
 export async function listConnectionSummaries(): Promise<ConnectionSummary[]> {
   const { supabase, accountId } = await requireAuthContext();

@@ -24,7 +24,8 @@ import { mapManagementEventToEventCampaignPrefill } from '@/lib/management-app/m
 import { buildPreviewData, composePublishBody } from '@/lib/publishing/compose-body';
 import { readPlatformCtaLinks } from '@/lib/publishing/copy-rules';
 import { evaluateTemporalDrift } from '@/lib/publishing/temporal-drift';
-import type { Platform, PlatformCopy } from '@/types/content';
+import type { PlatformCopy } from '@/types/content';
+import { META_PLATFORMS, type MetaPlatform } from '@/lib/platforms/registry';
 
 /**
  * Rewriting the copy of event posts that are already scheduled, with the
@@ -52,7 +53,7 @@ const DEFAULT_TONE = 'friendly_warm';
 const IMPORTED_SUMMARY_LEAD = 'Imported from management app event "';
 const CANCELLED_EVENT = /cancel|postpon/i;
 
-type FeedPlatform = Extract<Platform, 'facebook' | 'instagram'>;
+type FeedPlatform = MetaPlatform;
 
 export interface PlannedPost {
   contentItemId: string;
@@ -560,7 +561,7 @@ export async function planEventPostRewrites(deps: PlanDeps, options: PlanOptions
 const plannedPostSchema = z.object({
   contentItemId: z.string().uuid(),
   variantId: z.string().uuid(),
-  platform: z.enum(['facebook', 'instagram']),
+  platform: z.enum(META_PLATFORMS),
   scheduledFor: z.string().min(1),
   oldBody: z.string().min(1),
   newBody: z.string().min(1),

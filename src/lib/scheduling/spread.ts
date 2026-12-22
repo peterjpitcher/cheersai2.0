@@ -11,8 +11,9 @@
  */
 
 import { DateTime } from "luxon";
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
-type Platform = "facebook" | "instagram";
+type Platform = MetaPlatform;
 
 export interface SpreadConfig {
   postsPerWeek: number;

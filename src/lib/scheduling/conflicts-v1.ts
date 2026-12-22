@@ -4,9 +4,11 @@
  * New code should use detectConflicts from conflicts.ts instead.
  */
 
+import type { MetaPlatform } from '@/lib/platforms/registry';
+
 export interface ScheduledSlot {
   id: string;
-  platform: "facebook" | "instagram";
+  platform: MetaPlatform;
   scheduledFor: Date;
 }
 

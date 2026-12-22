@@ -79,11 +79,15 @@ Both platforms gate even test use behind an application, and Pieces 3 and 5 cann
 
 ### Piece 1: brands and brand-aware wording
 
+Code shipped 22 December 2026 in PR #258 (deployment `dpl_jRmCDvH7aLNFvnCuMG5aUCJJpRsn`).
+
 - Prompts, pillars and booking-line rules read the brand's business type (design point 6). Tests prove The Anchor's prompts are unchanged, character for character.
 - Data, through the admin screen: create Plan and Organise (comped, business type set), add Peter as owner of Plan and Organise and of Orange Jelly, fill both brand profiles (voice, banned words, hashtags).
 - Orange Jelly: reconnect Facebook and choose the Orange Jelly page. The old rows still hold The Anchor's page id and name with no token, so the check is that the page id changes.
 
 ### Piece 2: foundations, invisible until switched on
+
+First half (migration, switches, worker skip) shipped 22 December 2026 in PR #257: migration recorded as `20261222112813`, deployment `dpl_GbgYT4sZsVcEcU2uxGsQtxUbguT9`, `publish-queue` edge function version 51.
 
 - Migration: widen the three platform rules to add `linkedin` and `pinterest`; add `accounts.linkedin_enabled` and `accounts.pinterest_enabled` (boolean, default false). Additive only.
 - Worker: skip the two new platforms in `ensureJobsForScheduledContent`. Deployed and verified on The Anchor's next post before any new-platform content can exist. The app's enqueue step (`src/lib/publishing/queue.ts`) writes to `platform_send_jobs`, never `publish_jobs`, for these platforms.
@@ -96,6 +100,7 @@ Both platforms gate even test use behind an application, and Pieces 3 and 5 cann
 ### Piece 4: LinkedIn publishing
 
 - Sender cron and LinkedIn adapter: text, one image, several images, link post. Copy rules, wizard, planner tile, badges, failure messages.
+- Filter LinkedIn and Pinterest out of the worker's scheduled-content query (it takes 50 unordered rows) before any such content can be scheduled.
 
 ### Piece 5: Pinterest connection
 

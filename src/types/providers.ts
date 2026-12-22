@@ -3,7 +3,9 @@
  * Used by publishing pipeline, connection health, and OAuth flows.
  */
 
-export type ProviderPlatform = 'facebook' | 'instagram';
+import type { MetaPlatform } from '@/lib/platforms/registry';
+
+export type ProviderPlatform = MetaPlatform;
 
 export interface PublishResult {
   platformPostId: string;

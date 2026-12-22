@@ -1,3 +1,5 @@
+import type { MetaPlatform } from '@/lib/platforms/registry';
+
 export type TournamentStatus = 'draft' | 'active' | 'archived';
 
 export type TournamentRound =
@@ -11,7 +13,7 @@ export type TournamentRound =
   | 'league_round'
   | 'placement_final';
 
-export type TournamentPlatform = 'instagram' | 'facebook';
+export type TournamentPlatform = MetaPlatform;
 export type ContentPlacement = 'feed' | 'story';
 
 export interface Tournament {

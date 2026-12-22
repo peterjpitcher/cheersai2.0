@@ -6,7 +6,7 @@ import { ChevronRight } from 'lucide-react';
 
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import type { MaterialisedSlot } from '@/lib/scheduling/materialise';
-import type { ContentItem, ContentStatus, Platform } from '@/types/content';
+import type { ContentItem, ContentStatus, MetaPlatform } from '@/types/content';
 import type { CalendarDisplayItem } from '@/features/planner/calendar-cell';
 import { getDisplayTitle } from '@/lib/content/display-helpers';
 import { PostDrawer } from '@/features/planner/post-drawer';
@@ -15,6 +15,7 @@ import { googlePostIdForTile, isGoogleTile, placeGoogleTiles, type ChannelKey } 
 import { PlatformDot } from '@/components/ui/platform-dot';
 import { Status, type DesignStatus } from '@/components/ui/status';
 import { Button } from '@/components/ui/button';
+import { isMetaPlatform } from '@/lib/platforms/registry';
 
 /** Map ContentStatus to DesignStatus for the Status chip */
 export function toDesignStatus(status: ContentStatus): DesignStatus {
@@ -53,9 +54,7 @@ function getItemPlatforms(item: CalendarDisplayItem): ChannelKey[] {
   const draft = ci.bodyDraft as Record<string, unknown> | null;
   const platforms = draft?.platforms;
   if (!Array.isArray(platforms)) return [];
-  return platforms.filter(
-    (p): p is Platform => p === 'facebook' || p === 'instagram',
-  );
+  return platforms.filter(isMetaPlatform);
 }
 
 function getItemCaption(item: CalendarDisplayItem): string | null {
@@ -90,7 +89,7 @@ export interface PlannerAgendaProps {
   materialisedSlots: MaterialisedSlot[];
   month?: string;
   statusFilter?: ContentStatus[];
-  platformFilter?: Platform[];
+  platformFilter?: MetaPlatform[];
 }
 
 /**
@@ -156,7 +155,7 @@ export function PlannerAgenda({
       if (platformFilter.length > 0 && 'bodyDraft' in item) {
         const draft = item.bodyDraft as Record<string, unknown> | null;
         const platforms = Array.isArray(draft?.platforms) ? (draft.platforms as string[]) : [];
-        if (!platforms.some((p) => platformFilter.includes(p as Platform))) return false;
+        if (!platforms.some((p) => platformFilter.includes(p as MetaPlatform))) return false;
       }
       return true;
     });

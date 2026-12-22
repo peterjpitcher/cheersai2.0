@@ -1,5 +1,6 @@
 import { env } from "@/env";
 import { getMetaOAuthBase } from "@/lib/meta/graph";
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
 // Only what CheersAI uses. Meta App Review rejects permissions the app never
 // calls, so pages_manage_metadata and instagram_manage_comments were dropped
@@ -37,7 +38,7 @@ const INSTAGRAM_SCOPES = INSTAGRAM_SCOPE_LIST.join(",");
 
 const SITE_URL = env.client.NEXT_PUBLIC_SITE_URL.replace(/\/$/, "");
 
-export type Provider = "facebook" | "instagram";
+export type Provider = MetaPlatform;
 
 export function buildOAuthRedirectUrl(provider: Provider, state: string) {
   switch (provider) {

@@ -15,6 +15,7 @@ import type {
 } from '@/types/providers';
 import { requireAuthContext } from '@/lib/auth/server';
 import { activeBrandHasGooglePosts } from '@/lib/connections/google-access';
+import { isUnbuiltPlatform } from '@/lib/platforms/registry';
 
 const EXPIRY_WARNING_DAYS = 7;
 const EXPIRY_WARNING_MS = EXPIRY_WARNING_DAYS * 24 * 60 * 60 * 1000;
@@ -98,7 +99,10 @@ export async function getConnectionHealthSummaries(): Promise<ConnectionHealthSu
 
   // Google is for brands with the googlePosts switch only (decision D10): for
   // every other brand a stored Google row is not shown anywhere.
-  const rows = (data as HealthRow[]).filter((row) => row.provider !== 'gbp' || activeBrandHasGooglePosts(ctx));
+  // LinkedIn and Pinterest have no health rules until their connections are built.
+  const rows = (data as HealthRow[])
+    .filter((row) => !isUnbuiltPlatform(row.provider))
+    .filter((row) => row.provider !== 'gbp' || activeBrandHasGooglePosts(ctx));
   const googleIds = rows.filter((row) => row.provider === 'gbp').map((row) => row.id);
   const withRefreshToken = new Set<string>();
   if (googleIds.length) {

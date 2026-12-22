@@ -7,12 +7,13 @@
 
 import { DateTime } from 'luxon';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
-import type { ContentItem, Platform } from '@/types/content';
+import type { ContentItem, MetaPlatform } from '@/types/content';
+import { isMetaPlatform } from '@/lib/platforms/registry';
 
 export interface Conflict {
   itemA: { id: string; title: string | null; scheduledAt: Date };
   itemB: { id: string; title: string | null; scheduledAt: Date };
-  platform: Platform;
+  platform: MetaPlatform;
   gapMinutes: number;
   suggestion: string;
 }
@@ -23,15 +24,12 @@ const CONFLICT_WINDOW_MINUTES = 30;
  * Extract platforms from a content item's bodyDraft.
  * Falls back to empty array if bodyDraft is missing or malformed.
  */
-function extractPlatforms(item: ContentItem): Platform[] {
+function extractPlatforms(item: ContentItem): MetaPlatform[] {
   const draft = item.bodyDraft as Record<string, unknown> | null;
   if (!draft) return [];
   const platforms = draft.platforms;
   if (!Array.isArray(platforms)) return [];
-  return platforms.filter(
-    (p): p is Platform =>
-      p === 'facebook' || p === 'instagram',
-  );
+  return platforms.filter(isMetaPlatform);
 }
 
 /**
@@ -48,7 +46,7 @@ export function detectConflicts(items: ContentItem[]): Conflict[] {
   );
 
   // Build a list of (item, platform) pairs for grouping
-  const entries: Array<{ item: ContentItem & { scheduledAt: Date }; platform: Platform }> = [];
+  const entries: Array<{ item: ContentItem & { scheduledAt: Date }; platform: MetaPlatform }> = [];
   for (const item of scheduled) {
     const platforms = extractPlatforms(item);
     for (const platform of platforms) {
@@ -57,7 +55,7 @@ export function detectConflicts(items: ContentItem[]): Conflict[] {
   }
 
   // Group by platform
-  const byPlatform = new Map<Platform, Array<ContentItem & { scheduledAt: Date }>>();
+  const byPlatform = new Map<MetaPlatform, Array<ContentItem & { scheduledAt: Date }>>();
   for (const { item, platform } of entries) {
     const group = byPlatform.get(platform) ?? [];
     group.push(item);

@@ -5,9 +5,10 @@ import { useTransition } from "react";
 import { initiateOAuthConnect } from "@/app/(app)/connections/actions";
 import { initiateGoogleConnect } from "@/app/(app)/connections/google-actions";
 import { useToast } from "@/components/providers/toast-provider";
+import type { MetaPlatform } from '@/lib/platforms/registry';
 
 interface ConnectionOAuthButtonProps {
-  provider: "facebook" | "instagram" | "gbp";
+  provider: MetaPlatform | "gbp";
   status: "active" | "expiring" | "needs_action";
   /** False when nothing is stored yet (never connected, or disconnected). */
   hasAccessToken: boolean;
