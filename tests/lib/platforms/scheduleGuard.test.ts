@@ -95,7 +95,12 @@ describe('scheduling LinkedIn for a switched-on brand', () => {
 
   function linkedInBatch(platforms: Platform[]) {
     const input = batch(platforms);
-    Object.assign(input.slotCopies[0].copy, { linkedin: { body: 'We built a new website.', hashtags: ['#Web'] } });
+    // As writeCopy returns a LinkedIn only post: empty Facebook and Instagram bodies.
+    input.slotCopies[0].copy = {
+      facebook: { body: '' },
+      instagram: { body: '' },
+      ...{ linkedin: { body: 'We built a new website.', hashtags: ['#Web'] } },
+    };
     return input;
   }
 

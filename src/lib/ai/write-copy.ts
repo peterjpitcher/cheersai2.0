@@ -154,7 +154,11 @@ export async function writeCopy(input: WriteCopyInput): Promise<WriteCopyResult>
   const platforms = input.brief.platforms as readonly string[];
   if (!platforms.includes('linkedin')) return writeMetaCopy(input);
 
-  const meta = platforms.some((platform) => platform !== 'linkedin') ? await writeMetaCopy(input) : null;
+  // The Meta call is given exactly the brief it would have had without LinkedIn.
+  const metaPlatforms = input.brief.platforms.filter((platform) => platform !== 'linkedin');
+  const meta = metaPlatforms.length
+    ? await writeMetaCopy({ ...input, brief: { ...input.brief, platforms: metaPlatforms } as ContentBrief })
+    : null;
   const temporal =
     meta?.temporal ??
     buildGenerationTemporalContext({
@@ -167,8 +171,10 @@ export async function writeCopy(input: WriteCopyInput): Promise<WriteCopyResult>
     brand: input.brand,
     accountId: input.accountId,
     temperature,
+    includeHashtags: input.brief.includeHashtags !== false,
+    includeEmojis: input.brief.includeEmojis !== false,
     // Without the CTA links: the link is added when the post is put together.
-    userPrompt: buildUserPrompt({ ...input.brief, ctaLinks: undefined }, input.modifier, {
+    userPrompt: buildUserPrompt({ ...input.brief, platforms: ['linkedin'], ctaLinks: undefined } as ContentBrief, input.modifier, {
       scheduledAt: input.scheduledAt,
       media: input.media?.length ? input.media : undefined,
       slotLabel: input.slotLabel,

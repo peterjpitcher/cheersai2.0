@@ -67,7 +67,9 @@ function getItemCaption(item: CalendarDisplayItem): string | null {
   const generatedCopy = draft.generatedCopy as Record<string, Record<string, string>> | undefined;
   if (!generatedCopy) return null;
   // Try facebook body, then instagram
-  return generatedCopy.facebook?.body || generatedCopy.instagram?.body || generatedCopy.linkedin?.body || null;
+  const meta = generatedCopy.facebook?.body ?? generatedCopy.instagram?.body ?? null;
+  // A LinkedIn only post has empty Facebook and Instagram bodies.
+  return meta || (generatedCopy.linkedin?.body ?? meta);
 }
 
 interface DayGroup {

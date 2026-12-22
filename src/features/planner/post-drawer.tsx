@@ -30,6 +30,7 @@ import { useNowMinute } from '@/lib/hooks/use-now-minute';
 import { extractCampaignTiming } from '@/lib/scheduling/campaign-timing';
 import { getProximityLabel } from '@/lib/scheduling/proximity-label';
 import type { PlannerContentDetail } from '@/lib/planner/data';
+import { RetrySendButton } from '@/features/planner/planner-post-actions';
 import { publishFailureText } from '@/lib/publishing/failure-messages';
 
 interface PostDrawerProps {
@@ -333,7 +334,7 @@ function DrawerContent({
       />
 
       {/* Error info for failed posts */}
-      {content.status === 'failed' && content.lastError && (
+      {(content.status === 'failed' || content.sendState === 'uncertain' || content.sendState === 'held') && content.lastError && (
         <div className="space-y-1.5">
           <h4 className="text-xs font-semibold uppercase tracking-wider text-destructive">
             <AlertTriangle className="mb-0.5 mr-1 inline size-3.5" aria-hidden />
@@ -353,6 +354,9 @@ function DrawerContent({
       )}
 
       <div className="space-y-2 border-t border-border pt-4">
+        {content.sendState === 'failed' || content.sendState === 'uncertain' ? (
+          <RetrySendButton contentId={contentId} unconfirmed={content.sendState === 'uncertain'} />
+        ) : null}
         {content.status === 'failed' ? (
           <button
             type="button"

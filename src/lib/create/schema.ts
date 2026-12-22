@@ -2,9 +2,9 @@ import { z } from "zod";
 
 import { DEFAULT_TIMEZONE } from "@/lib/constants";
 import { BannerDefaultsSchema } from "@/lib/scheduling/banner-config";
-import { CREATABLE_PLATFORMS } from '@/lib/platforms/registry';
+import { META_PLATFORMS } from '@/lib/platforms/registry';
 
-export const platformEnum = z.enum(CREATABLE_PLATFORMS);
+export const platformEnum = z.enum(META_PLATFORMS);
 export const placementEnum = z.enum(["feed", "story"]);
 // Events post to the feed and to stories on the same day. See the note on the
 // matching schema in features/create/schemas/content-schemas.ts.

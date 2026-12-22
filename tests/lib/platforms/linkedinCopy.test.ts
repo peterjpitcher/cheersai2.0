@@ -53,4 +53,22 @@ describe('LinkedIn copy', () => {
   it('shows LinkedIn failures in the words already recorded, not as a retired platform', () => {
     expect(publishFailureText({ error: 'LinkedIn refused this.', platform: 'linkedin' })).toBe('LinkedIn refused this.');
   });
+
+  it('writes copy that passes the check at approval, with the owner switches honoured', () => {
+    const raw = { body: 'We launched \u{1F389}\u{1F680}\u{2728}\u{1F44F}\u{1F4BB} today.', hashtags: ['#Web'] };
+    const ctaLinks = { facebook: 'https://x.example/new' };
+
+    for (const options of [{}, { includeHashtags: false, includeEmojis: false }]) {
+      const { copy } = tidyLinkedInCopy(raw, agency, options);
+      const body = composePublishBody('linkedin', { body: copy.body, hashtags: copy.hashtags ?? undefined }, { ctaLinks });
+      const lint = lintContent({
+        body,
+        platform: 'linkedin',
+        placement: 'feed',
+        businessType: 'agency',
+        advanced: options,
+      });
+      expect(lint.issues).toEqual([]);
+    }
+  });
 });
