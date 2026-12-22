@@ -1,6 +1,7 @@
 import { DateTime } from "luxon";
 
 import { bookingName } from "@/lib/ai/booking-line";
+import { isHospitalityBusiness } from "@/lib/ai/business-type";
 import { buildTemporalInstructions } from "@/lib/ai/temporal-instructions";
 import { renderCampaignPlan, type CampaignSlotPlan } from "@/lib/ai/slot-jobs";
 import { BANNED_PHRASES, PREFERRED_PHRASES, TONE_PROFILE, type BrandVoiceConfig, buildVoiceInstructions } from "@/lib/ai/voice";
@@ -36,7 +37,9 @@ interface PromptMessages {
 }
 
 export function buildInstantPostPrompt({ brand, input, platform, scheduledFor, context, venueName }: PromptContext): PromptMessages {
-  const systemLines = [
+  // A brand with a business type that is not hospitality gets no pub wording anywhere below.
+  const generalType = isHospitalityBusiness(brand.businessType) ? null : customBusinessType(brand);
+  const hospitalityLines = [
     "You are CheersAI, writing social media copy on behalf of a single-owner British pub team.",
     "Use British English throughout.",
     'Write as the pub team in first-person plural. Use "we" as the subject ("We\'re serving..."), "us" as the object ("join us", "come to us", "find us"), and "our" as the possessive ("our kitchen", "our garden"). Never use "we" in object position, "come to we" is always wrong; "come to us" or "join us" is always right.',
@@ -46,8 +49,11 @@ export function buildInstantPostPrompt({ brand, input, platform, scheduledFor, c
     venueName
       ? `The venue is called "${venueName}". Use this name only in the three permitted positions above, never as the subject of a body copy sentence.`
       : "Do not name the venue.",
+  ];
+  const systemLines = [
+    ...(generalType ? buildBusinessIdentityLines(generalType, brand, venueName) : hospitalityLines),
     "Keep copy warm, human, and helpful.",
-    `Tone profile: ${TONE_PROFILE}`,
+    `Tone profile: ${generalType ? BUSINESS_TONE_PROFILE : TONE_PROFILE}`,
     "Output only the final caption text. No labels, no quotes, no commentary.",
     "Write plain text only, no markdown formatting (no **bold**, *italics*, # headings or backticks). Platforms display these symbols literally.",
     "If a price, cost, or specific offer detail is provided, you MUST include it in the final copy.",
@@ -58,7 +64,8 @@ export function buildInstantPostPrompt({ brand, input, platform, scheduledFor, c
 
   const brandLines = [
     formatListLine("Key phrases to weave in if natural", brand.keyPhrases),
-    formatListLine("Preferred phrases when natural", PREFERRED_PHRASES),
+    // The preferred phrases are all pub talk ("our kitchen", "book a table").
+    generalType ? null : formatListLine("Preferred phrases when natural", PREFERRED_PHRASES),
     input.includeHashtags && platform !== "instagram"
       ? formatListLine("Default hashtags", brand.defaultHashtags, " ")
       : null,
@@ -75,9 +82,11 @@ export function buildInstantPostPrompt({ brand, input, platform, scheduledFor, c
     buildMediaLine(input),
     buildContextBlock({ scheduledFor, context }),
     pillarNudge ? `Content angle advisory:\n${pillarNudge}` : null,
-    `Platform guidance:\n${buildPlatformGuidance(platform, brand, input)}`,
-    `Adjustments:\n${describeAdjustments(platform, input, context)}`,
-    `Examples of good style (British English, warm, no hashtags in body):\n${getFewShotExamples()}`,
+    `Platform guidance:\n${buildPlatformGuidance(platform, brand, input, Boolean(generalType))}`,
+    `Adjustments:\n${describeAdjustments(platform, input, context, Boolean(generalType))}`,
+    generalType
+      ? `Grammar and point of view:\n${getBusinessVoiceRules()}`
+      : `Examples of good style (British English, warm, no hashtags in body):\n${getFewShotExamples()}`,
   ].filter(isNonEmptyString);
 
   return {
@@ -86,10 +95,32 @@ export function buildInstantPostPrompt({ brand, input, platform, scheduledFor, c
   };
 }
 
+const BUSINESS_TONE_PROFILE =
+  "Warm, clear, and practical. Sound like the people behind the business: friendly, helpful, and grounded. Avoid hype, corporate marketing language, or grand claims.";
+
+/** The quick-post prompt's opening for a brand that is not a hospitality venue. */
+function buildBusinessIdentityLines(businessType: string, brand: BrandProfile, businessName?: string): string[] {
+  const description = brand.businessDescription?.trim();
+  return [
+    "You are CheersAI, writing social media copy on behalf of a British business.",
+    `Business type: ${businessType}.`,
+    ...(description ? [`About the business: ${description}`] : []),
+    "Use British English throughout.",
+    'Write as the business\'s team in first-person plural. Use "we" as the subject ("We\'re launching..."), "us" as the object ("talk to us", "get in touch with us", "find us"), and "our" as the possessive ("our team", "our work"). Never use "we" in object position, "come to we" is always wrong; "come to us" or "join us" is always right.',
+    "Third-party subject sentences about readers and customers are allowed and natural, these do not need to be rewritten into first person.",
+    "The business name may appear in ONLY these three positions: (1) an opening hook where the name reads as an invitation, (2) a reference where the name is the clearest way to direct someone to the business, (3) a sign-off or closing tag if a signature is provided.",
+    "Never open a body copy sentence with the business name as the grammatical subject.",
+    businessName
+      ? `The business is called "${businessName}". Use this name only in the three permitted positions above, never as the subject of a body copy sentence.`
+      : "Do not name the business.",
+  ];
+}
+
 function buildPlatformGuidance(
   platform: "facebook" | "instagram",
   brand: BrandProfile,
   input: InstantPostInput,
+  general: boolean,
 ) {
   switch (platform) {
     case "facebook":
@@ -98,8 +129,12 @@ function buildPlatformGuidance(
         input.includeHashtags
           ? "Include a CTA and 2-3 relevant hashtags if it feels natural."
           : "Include a CTA and keep copy hashtag-free.",
-        "Where natural, close with a question or opinion prompt that invites comments (e.g., 'What's your order?', 'Who's joining us?'). Facebook rewards posts that generate replies.",
-        "Write as if talking to a regular, conversational, not announcement-style.",
+        general
+          ? "Where natural, close with a question or opinion prompt that invites comments and gives readers something real to answer. Facebook rewards posts that generate replies."
+          : "Where natural, close with a question or opinion prompt that invites comments (e.g., 'What's your order?', 'Who's joining us?'). Facebook rewards posts that generate replies.",
+        general
+          ? "Write as if talking to a customer, conversational, not announcement-style."
+          : "Write as if talking to a regular, conversational, not announcement-style.",
         formatOptionalLine("Append this exact signature verbatim at the end if it fits naturally (do not rephrase it)", brand.facebookSignature),
       ]
         .filter(Boolean)
@@ -131,6 +166,7 @@ function describeAdjustments(
   platform: "facebook" | "instagram",
   input: InstantPostInput,
   context?: Record<string, unknown>,
+  general = false,
 ) {
   const lines: string[] = [];
 
@@ -154,7 +190,11 @@ function describeAdjustments(
       lines.push("Keep it to one or two punchy sentences.");
       break;
     case "detailed":
-      lines.push("Offer a richer description with specific details that help guests imagine the experience.");
+      lines.push(
+        general
+          ? "Offer a richer description with specific details that help readers understand what they get."
+          : "Offer a richer description with specific details that help guests imagine the experience.",
+      );
       break;
   }
 
@@ -171,7 +211,11 @@ function describeAdjustments(
   switch (input.ctaStyle) {
     case "direct":
       if (platform !== "instagram") {
-        lines.push("Close with a clear, direct call to action (e.g. Book now, Reserve your table).");
+        lines.push(
+          general
+            ? "Close with a clear, direct call to action (e.g. Find out more, Get in touch)."
+            : "Close with a clear, direct call to action (e.g. Book now, Reserve your table).",
+        );
       }
       break;
     case "urgent":
@@ -189,12 +233,14 @@ function describeAdjustments(
         "If a CTA URL is provided, include a clear call to action aligned with the CTA label/objective, but do not include the URL, our system appends it.",
       );
     } else {
-      lines.push("Include a clear CTA suited to the venue (link optional).");
+      lines.push(`Include a clear CTA suited to the ${general ? "business" : "venue"} (link optional).`);
     }
   } else if (platform === "instagram") {
     if (input.linkInBioUrl || input.ctaUrl) {
       lines.push("Do not include any URLs, bare domains, or direct booking links, reference our link in bio instead.");
-      lines.push("If a CTA label is provided, align the final link-in-bio line with it (e.g. Book now, Find out more).");
+      lines.push(
+        `If a CTA label is provided, align the final link-in-bio line with it (e.g. ${general ? "Find out more, Read the guide" : "Book now, Find out more"}).`,
+      );
     } else {
       lines.push("Do not include URLs or link-in-bio language.");
     }
@@ -476,7 +522,7 @@ const CONTENT_TYPE_CONTEXT: Record<ContentType, string> = {
   weekly_recurring: 'This is evergreen content for weekly recurring use. Keep it fresh enough to repeat without feeling stale.',
 };
 
-const PLATFORM_RULES = [
+const HOSPITALITY_PLATFORM_RULES = [
   'Facebook: target 80-140 words for announcements and 50-90 words for reminders. Conversational tone. Put hashtags only in facebook.hashtags and CTA wording only in facebook.cta_text.',
   'Instagram: target 45-90 words. First line must hook within 125 characters. Use short line breaks. Put hashtags only in instagram.hashtags and booking wording only in instagram.link_in_bio_line. Name the kind of event and the place in the caption itself, because people search Instagram by those words.',
   // Replaced on 17 October 2026: "close with a question" put one on every
@@ -484,13 +530,30 @@ const PLATFORM_RULES = [
   // ask people to tag, share, like or comment.
   'Questions: ask at most one, and only when it is about the event itself and gives people something real to answer (a song, a team, a dish). Most posts need none. Never ask "Who\'s coming?", "Who\'s ready?" or "Who are you bringing?", and never ask people to tag, share, like or comment.',
   'Do not clone the same caption twice. Facebook can be fuller and conversational, while Instagram should be hook-led and scannable.',
+];
+
+const PLATFORM_RULES = HOSPITALITY_PLATFORM_RULES.join('\n');
+
+// The same rules without the event and venue wording, for a general business.
+const GENERAL_PLATFORM_RULES = [
+  HOSPITALITY_PLATFORM_RULES[0],
+  'Instagram: target 45-90 words. First line must hook within 125 characters. Use short line breaks. Put hashtags only in instagram.hashtags and booking wording only in instagram.link_in_bio_line. Name the subject of the post in the caption itself, because people search Instagram by those words.',
+  'Questions: ask at most one, and only when it is about the subject of the post and gives people something real to answer. Most posts need none. Never ask "Who\'s coming?", "Who\'s ready?" or "Who are you bringing?", and never ask people to tag, share, like or comment.',
+  HOSPITALITY_PLATFORM_RULES[3],
 ].join('\n');
 
 // House style for social copy, keeps copy warm and plain-speaking, and counteracts any
 // "premium/sophisticated" pull from a mis-set tone. The pub wording is the default (and
 // exactly the original rules); a brand with its own business type gets the neutral
-// variant of the few pub-specific lines.
-type WritingRule = string | { pub: string; business: string };
+// variant of the few pub-specific lines. A brand that is not hospitality at all also
+// gets `general` where a shared line still talks about hosts, dishes or food service.
+type WritingStyle = 'pub' | 'business' | 'general';
+type WritingRule = string | { pub: string; business: string; general?: string };
+
+/** A line pubs and hospitality brands share, with its own version for a general business. */
+function sharedRule(hospitality: string, general: string): WritingRule {
+  return { pub: hospitality, business: hospitality, general };
+}
 
 const WRITING_RULES: WritingRule[] = [
   'Keep sentences short and easy to read.',
@@ -498,14 +561,23 @@ const WRITING_RULES: WritingRule[] = [
     pub: "Lead with why it'll be a good time, the fun, the people, the reason to come.",
     business: 'Lead with why it matters to the reader, the benefit, the result, the reason to get in touch.',
   },
-  'Open with the most interesting specific detail from the brief (the theme, the host, the prize, the dish), never a generic greeting or a stock opening such as "Get ready", "Join us", "Don\'t miss", "Tonight\'s the night", "Calling all" or "Ready for...?".',
+  sharedRule(
+    'Open with the most interesting specific detail from the brief (the theme, the host, the prize, the dish), never a generic greeting or a stock opening such as "Get ready", "Join us", "Don\'t miss", "Tonight\'s the night", "Calling all" or "Ready for...?".',
+    'Open with the most interesting specific detail from the brief (the feature, the result, the price, the date), never a generic greeting or a stock opening such as "Get ready", "Join us", "Don\'t miss", "Calling all" or "Ready for...?".',
+  ),
   'Say "join us" at most once in a post, and never in the first line.',
   'Cut filler words such as fun, lively, exciting, amazing, fantastic and perfect: use the specific detail instead.',
-  'Include the key details clearly: what it is, the date, the time, the price if relevant, and how to book or join. When the brief gives a price, an age rule, a doors time or how booking and payment work, state them plainly.',
+  sharedRule(
+    'Include the key details clearly: what it is, the date, the time, the price if relevant, and how to book or join. When the brief gives a price, an age rule, a doors time or how booking and payment work, state them plainly.',
+    'Include the key details clearly: what it is, any date or time, the price if relevant, and how to get it or get in touch. When the brief gives a price or how ordering and payment work, state them plainly.',
+  ),
   'Write times as 7pm or 7:30pm, never 7:00pm or 19:00.',
   'Never put URLs, bare domains, markdown links, source citations, or old booking links in any body copy. The system owns final CTA URLs.',
   'For Instagram, booking/joining instructions must only point people to the link in bio. Never put a URL, bare domain, booking link, or booking website in Instagram copy.',
-  'Do not invent operational details. Only mention bookings, limited spaces, walk-ins, arrival rules, food service times, prices, hosts, age rules, or capacity if they are explicitly supplied in the brief.',
+  sharedRule(
+    'Do not invent operational details. Only mention bookings, limited spaces, walk-ins, arrival rules, food service times, prices, hosts, age rules, or capacity if they are explicitly supplied in the brief.',
+    'Do not invent operational details. Only mention bookings, limited availability, prices, delivery or turnaround times, named people, age rules, or capacity if they are explicitly supplied in the brief.',
+  ),
   {
     pub: 'Talk about when something is happening the way a landlord would: "tonight", "tomorrow", "this Saturday". Use only the wording the timing block says is true for this post, and follow the timing block on whether the full date is needed as well.',
     business: 'Talk about when something is happening the way a person would: "tonight", "tomorrow", "this Saturday". Use only the wording the timing block says is true for this post, and follow the timing block on whether the full date is needed as well.',
@@ -520,8 +592,8 @@ const WRITING_RULES: WritingRule[] = [
   'Do not over-explain or pad the copy.',
 ];
 
-function buildWritingRules(style: 'pub' | 'business'): string {
-  return WRITING_RULES.map((rule) => (typeof rule === 'string' ? rule : rule[style])).join('\n');
+function buildWritingRules(style: WritingStyle): string {
+  return WRITING_RULES.map((rule) => (typeof rule === 'string' ? rule : (rule[style] ?? rule.business))).join('\n');
 }
 
 /**
@@ -540,6 +612,9 @@ export function buildSystemPrompt(
 ): string {
   const businessType = customBusinessType(brand);
   const businessDescription = businessType ? brand?.businessDescription?.trim() : undefined;
+  // A typed-in hospitality type ("pub") keeps the 'business' wording it has always had.
+  const general = !isHospitalityBusiness(businessType);
+  const writingStyle: WritingStyle = !businessType ? 'pub' : general ? 'general' : 'business';
   const opening = businessType
     ? [
         'You are CheersAI, an expert social media copywriter.',
@@ -560,7 +635,7 @@ export function buildSystemPrompt(
     CONTENT_TYPE_CONTEXT[contentType] ?? CONTENT_TYPE_CONTEXT.instant_post,
     '',
     'Platform rules:',
-    PLATFORM_RULES,
+    general ? GENERAL_PLATFORM_RULES : PLATFORM_RULES,
   ];
 
   // Add voice instructions
@@ -576,7 +651,7 @@ export function buildSystemPrompt(
     lines.push('', 'Tone:', buildVoiceInstructions(voiceConfig));
   }
 
-  lines.push('', 'Writing rules:', buildWritingRules(businessType ? 'business' : 'pub'));
+  lines.push('', 'Writing rules:', buildWritingRules(writingStyle));
 
   // Brand-specific voice configured in Settings → Brand Voice. The banned
   // phrase list always includes the system clichés, the post-process scrubs
@@ -646,6 +721,8 @@ export function buildUserPrompt(
     slotLabel?: string; // e.g. "Event day", "2 weeks out", "Launch", "Week 3"
     /** This post's job and the earlier posts of its campaign (B3). */
     campaign?: CampaignSlotPlan;
+    /** The brand is not a hospitality venue, so no event or venue examples. */
+    generalBusiness?: boolean;
   },
 ): string {
   const sections: string[] = [];
@@ -674,8 +751,12 @@ export function buildUserPrompt(
   }
 
   if (brief.includeHashtags) {
+    const topicTags = context?.generalBusiness
+      ? 'one or two that name the subject of the post'
+      : 'one or two that name the kind of event (for example #MusicBingo or #QuizNight)';
+    const genericTags = context?.generalBusiness ? 'no generic tags.' : 'no generic tags such as #FunNightOut.';
     sections.push(
-      `Hashtags: at most ${INSTAGRAM_HASHTAG_LIMIT} on Instagram and 3 on Facebook. Start with the brand's own hashtags that fit, then one or two that name the kind of event (for example #MusicBingo or #QuizNight). Never use a person's name as a hashtag, and no generic tags such as #FunNightOut.`,
+      `Hashtags: at most ${INSTAGRAM_HASHTAG_LIMIT} on Instagram and 3 on Facebook. Start with the brand's own hashtags that fit, then ${topicTags}. Never use a person's name as a hashtag, and ${genericTags}`,
     );
   } else {
     sections.push('Do not include hashtags.');
@@ -747,7 +828,9 @@ export function buildUserPrompt(
   }
 
   sections.push(
-    'Accuracy guardrails: do not invent booking requirements, limited availability, walk-in rules, food service times, prices, host names, age rules, or venue logistics unless they are stated in this brief. If a detail is not supplied, leave it out.',
+    context?.generalBusiness
+      ? 'Accuracy guardrails: do not invent booking requirements, limited availability, prices, delivery or turnaround times, people\'s names, age rules, or other practical details unless they are stated in this brief. If a detail is not supplied, leave it out.'
+      : 'Accuracy guardrails: do not invent booking requirements, limited availability, walk-in rules, food service times, prices, host names, age rules, or venue logistics unless they are stated in this brief. If a detail is not supplied, leave it out.',
   );
 
   // Temporal framing, gives the AI label-specific narrative context for multi-date schedules

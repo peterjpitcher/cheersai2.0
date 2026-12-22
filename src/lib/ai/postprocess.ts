@@ -367,6 +367,8 @@ export interface PostprocessConfig {
   protectedTerms?: readonly string[];
   /** The event's name, on event posts only: the Instagram booking line must name it. */
   eventName?: string | null;
+  /** Not a hospitality venue: never guess that a post wants the reader to book. */
+  generalBusiness?: boolean;
 }
 
 /**
@@ -486,6 +488,7 @@ export function postprocessCopy(
   let instagramLinkInBioLine = sanitiseInstagramLinkInBioLine(
     raw.instagram.link_in_bio_line,
     hasInstagramLink,
+    config.generalBusiness,
   );
   // An event post's booking line says which event to tap on the bio page, which lists them all
   // (booking-line.ts). Settled before the body is tidied, so the body never keeps its own.
@@ -499,7 +502,7 @@ export function postprocessCopy(
   );
 
   if (instagramSanitised.removedDirectLink && hasInstagramLink && !instagramLinkInBioLine) {
-    instagramLinkInBioLine = defaultInstagramLinkInBioLine(raw.instagram.body);
+    instagramLinkInBioLine = defaultInstagramLinkInBioLine(raw.instagram.body, config.generalBusiness);
   }
 
   const instagramBody = instagramSanitised.body;
@@ -766,20 +769,26 @@ function sanitiseInstagramBody(
   };
 }
 
-function sanitiseInstagramLinkInBioLine(value: string | null, hasInstagramLink: boolean): string | null {
+function sanitiseInstagramLinkInBioLine(
+  value: string | null,
+  hasInstagramLink: boolean,
+  generalBusiness?: boolean,
+): string | null {
   if (!hasInstagramLink) return null;
 
   const cleaned = stripDirectLinks(stripMarkdown(value ?? ""));
   if (!cleaned) return null;
   if (!LINK_IN_BIO_LANGUAGE_PATTERN.test(cleaned)) {
-    return defaultInstagramLinkInBioLine(value ?? "");
+    return defaultInstagramLinkInBioLine(value ?? "", generalBusiness);
   }
 
   return cleaned;
 }
 
-function defaultInstagramLinkInBioLine(source: string): string {
-  return BOOKING_INTENT_PATTERN.test(source)
+function defaultInstagramLinkInBioLine(source: string, generalBusiness?: boolean): string {
+  // "book", "table" and "spots" mean a booking in a venue's copy, but not for, say,
+  // a planner guide writing about a book or a habit table.
+  return !generalBusiness && BOOKING_INTENT_PATTERN.test(source)
     ? "Link in bio to book."
     : "Details in bio.";
 }
