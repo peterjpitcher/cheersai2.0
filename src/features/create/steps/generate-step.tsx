@@ -443,7 +443,14 @@ export function GenerateStep({
     ? []
     : platforms.filter((platform) =>
         generatedSlotCopies.some(
-          (sc) => sc.approved && sc.status === 'ready' && sc.copy && needsCopy(platform, sc.copy[platform]),
+          (sc) =>
+            sc.approved &&
+            sc.status === 'ready' &&
+            sc.copy &&
+            // Only copy generated with LinkedIn leaves Facebook or Instagram blank
+            // on purpose; without it they behave as they always have.
+            (platform === 'linkedin' || sc.copy.linkedin !== undefined) &&
+            needsCopy(platform, sc.copy[platform]),
         ),
       );
   const hasAnyGenerated = generatedSlotCopies.length > 0;
