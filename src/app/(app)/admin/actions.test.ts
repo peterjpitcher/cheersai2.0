@@ -278,6 +278,14 @@ describe('setBrandFeature', () => {
     );
   });
 
+  it.each(['linkedin', 'pinterest'] as const)('switches %s on for a brand and audits it', async (feature) => {
+    const { setBrandFeature } = await import('./actions');
+    expect(await setBrandFeature(A_BRAND, feature, true)).toEqual({ success: true });
+    expect(mockLogAdminEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: { feature, enabled: true } }),
+    );
+  });
+
   it('refuses Google posting from anyone but a super-admin', async () => {
     mockRequireAuthContext.mockResolvedValue({ ...SUPER_ADMIN_CTX, isSuperAdmin: false, supabase: buildSupabase() });
     const { setBrandFeature } = await import('./actions');

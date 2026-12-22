@@ -14,6 +14,10 @@ export interface BrandFeatures {
    * (tasks/SPEC-gbp-posting-reintroduction.md, D10).
    */
   googlePosts: boolean;
+  /** LinkedIn posting (accounts.linkedin_enabled). Nothing reads it until the connection is built. */
+  linkedin: boolean;
+  /** Pinterest posting (accounts.pinterest_enabled). Nothing reads it until the connection is built. */
+  pinterest: boolean;
 }
 
 /** Role within a brand (decision D4). */

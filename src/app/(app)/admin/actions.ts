@@ -375,7 +375,7 @@ function siteUrlOrThrow(): string {
 
 // ---------------------------------------------------------------------------
 // setBrandFeature -- per-brand feature switches (paid ads, tournaments,
-// management-app import, Google posting). See src/lib/auth/features.ts.
+// management-app import, Google posting, LinkedIn, Pinterest). See src/lib/auth/features.ts.
 // ---------------------------------------------------------------------------
 
 const FEATURE_COLUMNS = {
@@ -383,9 +383,11 @@ const FEATURE_COLUMNS = {
   tournaments: 'tournaments_enabled',
   managementImport: 'management_import_enabled',
   googlePosts: 'google_posts_enabled',
+  linkedin: 'linkedin_enabled',
+  pinterest: 'pinterest_enabled',
 } as const satisfies Record<BrandFeature, string>;
 
-const brandFeatureSchema = z.enum(['paidAds', 'tournaments', 'managementImport', 'googlePosts']);
+const brandFeatureSchema = z.enum(['paidAds', 'tournaments', 'managementImport', 'googlePosts', 'linkedin', 'pinterest']);
 
 export async function setBrandFeature(
   accountId: string,
