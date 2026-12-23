@@ -19,6 +19,16 @@ import { isCreatablePlatform } from '@/lib/platforms/registry';
 // Mapper: snake_case DB row -> camelCase ContentItem
 // ---------------------------------------------------------------------------
 
+/**
+ * When a post goes out. `scheduled_for` is the time the planner saves and the
+ * publisher follows; `scheduled_at` is a bridge column that is not updated when
+ * a post is moved, so it only counts for rows that have no `scheduled_for`.
+ */
+function readScheduledAt(row: Record<string, unknown>): Date | null {
+  const value = (row.scheduled_for as string | null) ?? (row.scheduled_at as string | null);
+  return value ? new Date(value) : null;
+}
+
 function mapContentItem(row: Record<string, unknown>): ContentItem {
   return {
     id: row.id as string,
@@ -28,7 +38,7 @@ function mapContentItem(row: Record<string, unknown>): ContentItem {
     title: (row.title as string) ?? null,
     bodyDraft: (row.body_draft as Record<string, unknown>) ?? null,
     campaignName: (row.campaign_name as string) ?? null,
-    scheduledAt: row.scheduled_at ? new Date(row.scheduled_at as string) : null,
+    scheduledAt: readScheduledAt(row),
     eventDate: (row.event_date as string) ?? null,
     eventEndDate: (row.event_end_date as string) ?? null,
     couponCode: (row.coupon_code as string) ?? null,
@@ -124,7 +134,8 @@ export async function getContentByAccount(
 
 /**
  * Fetch content items scheduled within a date range (for planner calendar),
- * scoped to the active brand. Only returns items with a scheduled_at timestamp.
+ * scoped to the active brand. Matches on `scheduled_for`, or on
+ * `scheduled_at` for rows without one (see readScheduledAt).
  *
  * @param accountId - The active brand id to scope to (required)
  * @param startDate - ISO date string (inclusive)
@@ -143,13 +154,18 @@ export async function getContentForCalendar(
     .select('*')
     .eq('account_id', accountId)
     .is('deleted_at', null)
-    .gte('scheduled_at', startDate)
-    .lte('scheduled_at', endDate)
-    .order('scheduled_at', { ascending: true });
+    .or(
+      `and(scheduled_for.gte.${startDate},scheduled_for.lte.${endDate}),` +
+      `and(scheduled_for.is.null,scheduled_at.gte.${startDate},scheduled_at.lte.${endDate})`,
+    )
+    .order('scheduled_for', { ascending: true, nullsFirst: false });
 
   if (error || !data) {
     return [];
   }
 
-  return (data as Record<string, unknown>[]).map(mapContentItem);
+  // Sorted again here so rows that only have scheduled_at fall into place.
+  return (data as Record<string, unknown>[])
+    .map(mapContentItem)
+    .sort((a, b) => (a.scheduledAt?.getTime() ?? 0) - (b.scheduledAt?.getTime() ?? 0));
 }
