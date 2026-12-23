@@ -40,7 +40,7 @@ function createQueryMock(result: { data: unknown; error: unknown }) {
   const calls: Array<{ method: string; args: unknown[] }> = [];
   const chain: Record<string, unknown> = {};
 
-  for (const method of ['from', 'select', 'eq', 'is', 'order', 'range', 'in', 'gte', 'lte']) {
+  for (const method of ['from', 'select', 'eq', 'is', 'order', 'range', 'in', 'or']) {
     chain[method] = vi.fn((...args: unknown[]) => {
       calls.push({ method, args });
       return chain;
@@ -107,14 +107,43 @@ describe('content queries', () => {
 
     expect(query.calls).toContainEqual({ method: 'is', args: ['deleted_at', null] });
     expect(query.calls).toContainEqual({ method: 'eq', args: ['account_id', 'account-1'] });
+  });
+
+  it('finds calendar posts by the time they will go out, not the old one', async () => {
+    const query = createQueryMock({ data: [], error: null });
+    vi.mocked(createServerSupabaseClient).mockResolvedValue(query.client as never);
+    const start = '2026-06-01T00:00:00.000Z';
+    const end = '2026-06-30T23:59:59.999Z';
+
+    await getContentForCalendar('account-1', start, end);
+
     expect(query.calls).toContainEqual({
-      method: 'gte',
-      args: ['scheduled_at', '2026-06-01T00:00:00.000Z'],
+      method: 'or',
+      args: [
+        `and(scheduled_for.gte.${start},scheduled_for.lte.${end}),` +
+        `and(scheduled_for.is.null,scheduled_at.gte.${start},scheduled_at.lte.${end})`,
+      ],
     });
-    expect(query.calls).toContainEqual({
-      method: 'lte',
-      args: ['scheduled_at', '2026-06-30T23:59:59.999Z'],
+  });
+
+  it('shows a moved post at its new time and keeps the calendar in time order', async () => {
+    const query = createQueryMock({
+      data: [
+        makeContentRow({ id: 'moved', scheduled_for: '2026-12-24T07:00:00.000Z', scheduled_at: '2026-12-24T11:00:00.000Z' }),
+        makeContentRow({ id: 'later', scheduled_for: '2026-12-24T12:00:00.000Z', scheduled_at: '2026-12-24T12:00:00.000Z' }),
+        makeContentRow({ id: 'bridge-only', scheduled_for: null, scheduled_at: '2026-12-24T09:00:00.000Z' }),
+      ],
+      error: null,
     });
+    vi.mocked(createServerSupabaseClient).mockResolvedValue(query.client as never);
+
+    const items = await getContentForCalendar('account-1', '2026-12-21T00:00:00.000Z', '2026-12-31T23:59:59.999Z');
+
+    expect(items.map((item) => [item.id, item.scheduledAt?.toISOString()])).toEqual([
+      ['moved', '2026-12-24T07:00:00.000Z'],
+      ['bridge-only', '2026-12-24T09:00:00.000Z'],
+      ['later', '2026-12-24T12:00:00.000Z'],
+    ]);
   });
 
   it.each([
