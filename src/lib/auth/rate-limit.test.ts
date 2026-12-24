@@ -155,6 +155,7 @@ describe('checkAuthRateLimit: allow, block, reset', () => {
       booking_key_failure: [{ scope: 'ip', limit: 20, windowSeconds: 60 }],
       link_in_bio_tracking: [{ scope: 'ip', limit: 60, windowSeconds: 60 }],
       link_in_bio_picture: [{ scope: 'ip', limit: 600, windowSeconds: 60 }],
+      ai_post_generation: [{ scope: 'account', limit: 300, windowSeconds: 86400 }],
     });
   });
 });

@@ -1,3 +1,4 @@
+import { BRIEF_PROMPT_MAX_CHARS } from '@/lib/ai/limits';
 import type { CopyTone } from '@/lib/management-app/event-facts';
 
 /**
@@ -12,7 +13,7 @@ import type { CopyTone } from '@/lib/management-app/event-facts';
  */
 export function importedBriefText(fields: { description?: string; prompt?: string }, hasFacts: boolean): string {
   const parts = hasFacts ? [fields.description] : [fields.description, fields.prompt];
-  return parts.filter((part): part is string => Boolean(part?.trim())).join('\n\n');
+  return parts.filter((part): part is string => Boolean(part?.trim())).join('\n\n').slice(0, BRIEF_PROMPT_MAX_CHARS);
 }
 
 /**

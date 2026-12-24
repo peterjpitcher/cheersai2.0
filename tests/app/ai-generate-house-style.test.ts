@@ -6,6 +6,7 @@ import type { CampaignSlotPlan } from '@/lib/ai/slot-jobs';
 
 const generatePlatformCopy = vi.fn();
 
+vi.mock('@/lib/auth/rate-limit', () => ({ consumeAuthRateLimit: async () => ({ status: 'allowed' }) }));
 vi.mock('@/lib/ai/generate', () => ({
   AI_OWNER_MESSAGES: { empty: 'empty', timeout: 'timeout' },
   generatePlatformCopy: (...args: unknown[]) => generatePlatformCopy(...args),

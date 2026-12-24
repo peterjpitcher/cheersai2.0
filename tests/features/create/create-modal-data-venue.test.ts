@@ -25,25 +25,25 @@ function settingsWithVenue(defaultEventVenue?: string) {
   };
 }
 
-describe("getCreateModalData default event venue", () => {
+describe("getCreateModalSettings default event venue", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   it("returns the active brand's default event venue", async () => {
     getOwnerSettingsMock.mockResolvedValue(settingsWithVenue("The Anchor, Stanwell Moor Village"));
-    const { getCreateModalData } = await import("@/features/create/create-modal-actions");
+    const { getCreateModalSettings } = await import("@/features/create/create-modal-actions");
 
-    const data = await getCreateModalData();
+    const data = await getCreateModalSettings();
 
     expect(data.defaultEventVenue).toBe("The Anchor, Stanwell Moor Village");
   });
 
   it("returns an empty venue when the brand has none", async () => {
     getOwnerSettingsMock.mockResolvedValue(settingsWithVenue(undefined));
-    const { getCreateModalData } = await import("@/features/create/create-modal-actions");
+    const { getCreateModalSettings } = await import("@/features/create/create-modal-actions");
 
-    const data = await getCreateModalData();
+    const data = await getCreateModalSettings();
 
     expect(data.defaultEventVenue).toBe("");
   });

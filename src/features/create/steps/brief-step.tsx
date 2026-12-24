@@ -22,6 +22,7 @@ import { PLATFORM_LABELS, creatablePlatformsForBrand, isMetaPlatform } from '@/l
 
 import { InstantPostFields } from '@/features/create/forms/instant-post-fields';
 import { StoryFields } from '@/features/create/forms/story-fields';
+import { LinkFields } from '@/features/create/forms/link-fields';
 import { EventFields } from '@/features/create/forms/event-fields';
 import type { ArtworkUiState } from '@/features/create/artwork-status';
 import { PromotionFields } from '@/features/create/forms/promotion-fields';
@@ -147,6 +148,12 @@ export function BriefStep({
       : [...current, platform];
     setValue('platforms', updated, { shouldValidate: true });
   }
+
+  const weeklyPlacement = watch('placement') as 'feed' | 'story' | undefined;
+  const takesLink =
+    contentType !== 'story' &&
+    !(contentType === 'weekly_recurring' && weeklyPlacement === 'story') &&
+    !(hasCampaignPlacements && !(selectedPlacements as Array<'feed' | 'story'>).includes('feed'));
 
   function handlePlacementToggle(placement: 'feed' | 'story'): void {
     const current = selectedPlacements as Array<'feed' | 'story'>;
@@ -302,6 +309,9 @@ export function BriefStep({
       )}
       {contentType === 'promotion' && <PromotionFields form={form} />}
       {contentType === 'weekly_recurring' && <WeeklyRecurringFields form={form} />}
+
+      {/* A story cannot carry a link, so it is not offered where only stories are made. */}
+      {takesLink && <LinkFields form={form} />}
 
       {/* Advanced Options (D-04 progressive disclosure) */}
       <details className="group">

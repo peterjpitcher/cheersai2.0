@@ -57,6 +57,18 @@ function createChainMock() {
     });
   }
 
+  // The release of a finished batch answers with the rows it was asked to move.
+  chain.update = vi.fn((...args: unknown[]) => {
+    calls.push({ method: 'update', args });
+    const { status, ...rest } = args[0] as Record<string, unknown>;
+    if (!status || Object.keys(rest).length) return chain;
+    const released = {
+      eq: () => released,
+      in: (_column: string, ids: string[]) => ({ select: async () => ({ data: ids.map((id) => ({ id })), error: null }) }),
+    };
+    return released;
+  });
+
   // Terminal methods resolve from the queue
   chain.single = vi.fn(() => {
     calls.push({ method: 'single', args: [] });
@@ -273,6 +285,7 @@ describe('createScheduledBatch', () => {
     supabaseMock.enqueueResult({ data: { id: 'draft-1' }, error: null });
     // Media ownership: Instagram needs a picture.
     supabaseMock.enqueueResult({ data: [{ id: 'media-1', media_type: 'image' }], error: null });
+    supabaseMock.enqueueResult({ data: null, error: null }); // banner setting
     // 2. Campaign insert (.from('campaigns').insert(...).select('id').single())
     supabaseMock.enqueueResult({ data: { id: 'camp-1' }, error: null });
     // 3. Content items insert (.from('content_items').insert(...).select('id, platform'))
@@ -590,6 +603,7 @@ describe('createScheduledBatch', () => {
   it('persists per-post overlay text and enables the banner when supplied', async () => {
     supabaseMock.enqueueResult({ data: { id: 'draft-1' }, error: null }); // draft lookup
     supabaseMock.enqueueResult({ data: [{ id: 'media-1' }], error: null }); // media ownership
+    supabaseMock.enqueueResult({ data: null, error: null }); // banner setting
     supabaseMock.enqueueResult({ data: { id: 'camp-1' }, error: null }); // campaign insert
 
     (supabaseMock.mock as Record<string, unknown>).select = vi.fn((...args: unknown[]) => {
@@ -691,6 +705,7 @@ describe('createScheduledBatch', () => {
       data: [{ id: 'media-1', media_type: 'image', derived_variants: { story: 'derived/media-1/story.jpg' } }],
       error: null,
     }); // story media readiness
+    supabaseMock.enqueueResult({ data: null, error: null }); // banner setting
     supabaseMock.enqueueResult({ data: { id: 'camp-1' }, error: null }); // campaign insert
     supabaseMock.enqueueResult({ data: [], error: null }); // provenance lookup
 
@@ -809,7 +824,9 @@ describe('createScheduledBatch', () => {
   /** Queue the terminal results for one event batch. */
   function stubBatchChain(ownedIds: string[]) {
     supabaseMock.enqueueResult({ data: { id: 'draft-1' }, error: null }); // draft lookup
-    supabaseMock.enqueueResult({ data: ownedIds.map((id) => ({ id })), error: null }); // media ownership
+    // With no media there is no ownership lookup to answer.
+    if (ownedIds.length) supabaseMock.enqueueResult({ data: ownedIds.map((id) => ({ id })), error: null }); // media ownership
+    supabaseMock.enqueueResult({ data: null, error: null }); // banner setting
     supabaseMock.enqueueResult({ data: { id: 'camp-1' }, error: null }); // campaign insert
 
     (supabaseMock.mock as Record<string, unknown>).select = vi.fn((...args: unknown[]) => {
@@ -1028,6 +1045,7 @@ describe('createScheduledBatch', () => {
       data: [{ id: 'media-1', media_type: 'image', derived_variants: { story: 'derived/media-1/story.jpg' } }],
       error: null,
     });
+    supabaseMock.enqueueResult({ data: null, error: null }); // banner setting
     supabaseMock.enqueueResult({ data: { id: 'camp-1' }, error: null });
 
     (supabaseMock.mock as Record<string, unknown>).select = vi.fn((...args: unknown[]) => {
@@ -1392,6 +1410,7 @@ describe('createScheduledBatch', () => {
       data: [{ id: 'media-1', media_type: 'image', derived_variants: { story: 'derived/media-1/story.jpg' } }],
       error: null,
     }); // story media readiness
+    supabaseMock.enqueueResult({ data: null, error: null }); // banner setting
     supabaseMock.enqueueResult({ data: { id: 'camp-1' }, error: null }); // campaign insert
     supabaseMock.enqueueResult({ data: [], error: null }); // provenance lookup
 
@@ -1457,6 +1476,7 @@ describe('createScheduledBatch', () => {
     supabaseMock.enqueueResult({ data: { id: 'draft-1' }, error: null });
     // Media ownership: Instagram needs a picture.
     supabaseMock.enqueueResult({ data: [{ id: 'media-1', media_type: 'image' }], error: null });
+    supabaseMock.enqueueResult({ data: null, error: null }); // banner setting
     // 2. Campaign insert
     supabaseMock.enqueueResult({ data: { id: 'camp-1' }, error: null });
 

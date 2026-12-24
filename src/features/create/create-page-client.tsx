@@ -16,6 +16,8 @@ interface CreatePageClientProps {
   /** Accepted for backward compatibility with ?flow= links; the wizard's
    * Brief step is where the content type is chosen, so it is not used here. */
   initialFlow?: string;
+  /** The day a new post was asked for, from ?date=. */
+  initialDate?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -29,7 +31,7 @@ interface CreatePageClientProps {
  * the wizard's first step (Brief) is where the content type is chosen, so a
  * preceding "what are we making?" grid would just ask the same question twice.
  */
-export function CreatePageClient({ initialDraftId }: CreatePageClientProps): React.JSX.Element {
+export function CreatePageClient({ initialDraftId, initialDate }: CreatePageClientProps): React.JSX.Element {
   const router = useRouter();
   const user = useAuth();
   const [wizardOpen, setWizardOpen] = useState(true);
@@ -64,6 +66,7 @@ export function CreatePageClient({ initialDraftId }: CreatePageClientProps): Rea
         key={session.key}
         initialDraftId={session.key ? session.draft ?? undefined : initialDraftId}
         onDraftCreated={handleDraftCreated}
+        initialDate={session.key ? undefined : initialDate}
         accountId={user?.accountId ?? ''}
         onClose={handleWizardClose}
         onDraftSaved={handleDraftSaved}

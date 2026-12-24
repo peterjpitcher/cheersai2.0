@@ -52,6 +52,15 @@ function fakeDb(rows: Record<string, Row[]>, { failUpsert = false } = {}) {
         op = 'delete';
         return builder;
       },
+      // The release of a finished batch.
+      update: (next: Row) => {
+        writes.push({ table, op: 'update', payload: next });
+        const released = {
+          eq: () => released,
+          in: (_column: string, wanted: string[]) => ({ select: async () => ({ data: wanted.map((id) => ({ id })), error: null }) }),
+        };
+        return released;
+      },
       upsert: (next: Row[]) => {
         writes.push({ table, op: 'upsert', payload: next });
         return Promise.resolve({ error: failUpsert ? { message: 'variant write failed' } : null });

@@ -3,13 +3,18 @@
 /**
  * Server actions for AI content generation (AI-01, AI-02, AI-03).
  *
+ * The wizard calls these through /api/create/generate, so posts are written side
+ * by side rather than one after another.
+ *
  * generateContent: generates platform-specific copy from a brief
  * regenerateWithModifier: regenerates with an appended instruction modifier
  */
 
 import { unstable_rethrow } from 'next/navigation';
 
-import type { ContentBrief } from '@/features/create/schemas/content-schemas';
+import { contentBriefSchema, type ContentBrief } from '@/features/create/schemas/content-schemas';
+import { AI_DAILY_GENERATIONS_PER_BRAND, CURRENT_COPY_MAX_CHARS } from '@/lib/ai/limits';
+import { consumeAuthRateLimit } from '@/lib/auth/rate-limit';
 import { AI_OWNER_MESSAGES } from '@/lib/ai/generate';
 import type { PostprocessResult } from '@/lib/ai/postprocess';
 import { resolveCopyModel } from '@/lib/ai/models';
@@ -60,6 +65,44 @@ interface GenerationContextInput {
   slotLabel?: string; // e.g. "Event day", "2 weeks out", "Launch", "Week 3"
   /** Event campaigns: this post's job and how the campaign's other posts opened (B3). */
   campaign?: CampaignSlotPlan;
+  /** The post as it reads now, per platform, when a change to it is asked for. */
+  currentCopy?: Partial<Record<string, string>>;
+}
+
+const AI_ALLOWANCE_UNKNOWN =
+  "We could not check today's AI allowance, so nothing was written. Please try again in a few minutes.";
+
+/**
+ * Count one post against the brand's daily allowance. Returns why nothing may be
+ * written, or null. Fails closed: a limiter that cannot answer refuses.
+ */
+async function refusedByAllowance(accountId: string): Promise<string | null> {
+  try {
+    const decision = await consumeAuthRateLimit('ai_post_generation', { email: '', ip: '', accountId });
+    if (decision.status === 'allowed') return null;
+    const hours = Math.max(1, Math.ceil(decision.retryAfterSeconds / 3600));
+    return `This brand has used its AI writing allowance of ${AI_DAILY_GENERATIONS_PER_BRAND} posts in 24 hours. Try again in about ${hours} hour${hours === 1 ? '' : 's'}.`;
+  } catch (error) {
+    logger.error('AI allowance check failed', toLoggableError(error), { accountId });
+    return AI_ALLOWANCE_UNKNOWN;
+  }
+}
+
+/** The brief as the schema accepts it: a server call takes any payload. */
+function checkBrief(brief: unknown): { ok: true; brief: ContentBrief } | { ok: false; error: string } {
+  const parsed = contentBriefSchema.safeParse(brief);
+  return parsed.success
+    ? { ok: true, brief: parsed.data }
+    : { ok: false, error: parsed.error.issues[0]?.message ?? 'Check the brief and try again.' };
+}
+
+function cappedCopy(current: GenerationContextInput['currentCopy']): GenerationContextInput['currentCopy'] {
+  if (!current) return undefined;
+  return Object.fromEntries(
+    Object.entries(current)
+      .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+      .map(([platform, text]) => [platform, text.slice(0, CURRENT_COPY_MAX_CHARS)]),
+  );
 }
 
 /** Shown when the wizard sends a campaign plan the server cannot use. */
@@ -104,7 +147,9 @@ export async function generateContent(
 ): Promise<{ data?: PostprocessResult; error?: string }> {
   try {
     const { supabase, accountId, features } = await requireEntitledContext('create');
-    brief = allowedBrief(brief, features);
+    const checked = checkBrief(allowedBrief(brief, features));
+    if (!checked.ok) return { error: checked.error };
+    brief = checked.brief;
 
     const plan = checkCampaignPlan(brief, context?.campaign);
     if (!plan.ok) {
@@ -119,6 +164,9 @@ export async function generateContent(
 
     // Load media metadata for context-aware generation
     const mediaMetadata = await loadMediaMetadata(supabase, accountId, context?.mediaIds);
+
+    const refused = await refusedByAllowance(accountId);
+    if (refused) return { error: refused };
 
     const { processed, temporal, temperature } = await writeCopy({
       brief,
@@ -173,7 +221,9 @@ export async function regenerateWithModifier(
 ): Promise<{ data?: PostprocessResult; error?: string }> {
   try {
     const { supabase, accountId, features } = await requireEntitledContext('create');
-    brief = allowedBrief(brief, features);
+    const checked = checkBrief(allowedBrief(brief, features));
+    if (!checked.ok) return { error: checked.error };
+    brief = checked.brief;
 
     const plan = checkCampaignPlan(brief, context?.campaign);
     if (!plan.ok) {
@@ -187,6 +237,9 @@ export async function regenerateWithModifier(
     // Load media metadata for context-aware generation
     const mediaMetadata = await loadMediaMetadata(supabase, accountId, context?.mediaIds);
 
+    const refused = await refusedByAllowance(accountId);
+    if (refused) return { error: refused };
+
     const { processed, temporal, temperature } = await writeCopy({
       brief,
       brand,
@@ -195,6 +248,7 @@ export async function regenerateWithModifier(
       slotLabel: context?.slotLabel,
       media: mediaMetadata,
       modifier,
+      currentCopy: cappedCopy(context?.currentCopy),
       campaign: plan.campaign,
     });
 

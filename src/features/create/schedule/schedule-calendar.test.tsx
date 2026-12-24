@@ -56,7 +56,10 @@ describe("ScheduleCalendar", () => {
       />,
     );
 
-    expect(screen.getByLabelText("Add custom slot for 18 May")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Add custom slot for 4 May")).not.toBeInTheDocument();
+    // The week's earlier days are shown, but nothing can be added to one that has gone.
+    expect(screen.getByText("18 May")).toBeInTheDocument();
+    expect(screen.queryByText("4 May")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Add custom slot for 18 May")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Add custom slot for 24 May")).toBeInTheDocument();
   });
 });

@@ -110,6 +110,10 @@ export interface SlotGeneratedCopy {
   bannerTextOverride?: string;
   /** Event campaigns: the job this slot's copy was written for, shown above it (B3). */
   job?: SlotJob;
+  /** The brief and wizard pictures the copy was written from, to spot when it is out of date. */
+  basis?: { brief: string; media: string };
+  /** The words before the last rewrite, so they can be put back. */
+  undo?: { copy: PlatformCopy; basis?: { brief: string; media: string } };
 }
 
 /** Context snapshot used to detect stale generation when slots or media change */

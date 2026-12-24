@@ -45,7 +45,13 @@ function graphemes(value: string): string[] {
  */
 export function normaliseBannerText(input: string | null | undefined): string | null {
   if (input == null) return null;
-  const cleaned = input.replace(/[\n\r\t\x00-\x1f\x7f]/g, "").trim().toUpperCase();
+  const cleaned = input
+    .replace(/[\n\r\t\x00-\x1f\x7f]/g, "")
+    // A phone types curly quotes; the strip is drawn with straight ones.
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .trim()
+    .toUpperCase();
   if (cleaned.length === 0) return null;
   return graphemes(cleaned).slice(0, MAX_BANNER_TEXT_LENGTH).join("");
 }

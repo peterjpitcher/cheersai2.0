@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { UseFormReturn, FieldValues } from 'react-hook-form';
 
 import { createDraft, createScheduledBatch, getDraft } from '@/app/actions/content';
+import { getCreateModalData } from '@/features/create/create-modal-actions';
 import { ToastProvider } from '@/components/providers/toast-provider';
 import { CreateWizard } from '@/features/create/create-wizard';
 import { contentBriefSubmissionSchema } from '@/features/create/schemas/content-schemas';
@@ -43,11 +44,12 @@ vi.mock('@/app/actions/content', () => ({
 vi.mock('@/app/actions/media', () => ({ attachMediaToContent: vi.fn(async () => ({})) }));
 vi.mock('@/features/create/create-modal-actions', () => ({
   getCreateModalData: vi.fn(async () => ({ mediaAssets: [] })),
+  getCreateModalSettings: vi.fn(async () => ({ defaultEventVenue: '' })),
 }));
 vi.mock('@/lib/content/draft-autosave', () => ({
   useAutoSaveDraft: () => ({ save: draftSave, adopt: vi.fn(), isSaving: false, ...autosave }),
 }));
-vi.mock('@/app/actions/ai-generate', () => ({
+vi.mock('@/features/create/generate-client', () => ({
   generateContent: vi.fn(async () => ({
     data: {
       copy: {
@@ -129,7 +131,7 @@ async function goToSchedule(): Promise<void> {
 }
 
 const staleBanner = (): HTMLElement | null =>
-  screen.queryByText('Your media or schedule has changed since generation');
+  screen.queryByText('Your brief or media has changed since these were written');
 
 describe('<CreateWizard /> instant post, Post Now', () => {
   it.each([
@@ -216,6 +218,30 @@ describe('<CreateWizard /> keeping the work', () => {
 
     expect(createDraft).toHaveBeenCalledTimes(1);
     expect(window.location.search).toBe('?draft=draft-1');
+  });
+
+  it('reads the library only once a step needs it', async () => {
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: 'Fill brief' }));
+    await Promise.resolve();
+    expect(getCreateModalData).not.toHaveBeenCalled();
+    next();
+    await screen.findByText(/Step 2 of 4/);
+    await waitFor(() => expect(getCreateModalData).toHaveBeenCalledTimes(1));
+  });
+
+  it('moves one step for two quick presses of Next on the media step', async () => {
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: 'Fill brief' }));
+    next();
+    await screen.findByText(/Step 2 of 4/);
+
+    next();
+    next();
+
+    await screen.findByText(/Step 3 of 4/);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByText(/Step 3 of 4/)).toBeInTheDocument();
   });
 
   it('resumes a saved draft at the step it reached', async () => {

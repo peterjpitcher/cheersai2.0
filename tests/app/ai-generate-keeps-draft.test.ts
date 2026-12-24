@@ -6,6 +6,7 @@ import type { ContentBrief } from '@/features/create/schemas/content-schemas';
 
 const updates = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 
+vi.mock('@/lib/auth/rate-limit', () => ({ consumeAuthRateLimit: async () => ({ status: 'allowed' }) }));
 vi.mock('@/lib/ai/generate', () => ({
   AI_OWNER_MESSAGES: { empty: 'empty', timeout: 'timeout' },
   generatePlatformCopy: async () => ({
@@ -27,7 +28,7 @@ import { generateContent } from '@/app/actions/ai-generate';
 
 describe('generateContent', () => {
   it('records the generation without writing over the saved draft', async () => {
-    const brief = { contentType: 'instant_post', title: 'Disco', platforms: ['facebook'], proofPoints: [] } as unknown as ContentBrief;
+    const brief = { contentType: 'instant_post', title: 'Disco', platforms: ['facebook'], publishMode: 'now' } as unknown as ContentBrief;
 
     expect((await generateContent('content-1', brief)).error).toBeUndefined();
 

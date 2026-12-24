@@ -186,11 +186,12 @@ export function CalendarCell({
               <AlertTriangle className="size-3.5" aria-label="Scheduling conflict" />
             </span>
           )}
-          {/* Dashed add button — only on non-muted cells */}
-          {!isMuted && (
+          {/* Dashed add button: only on non-muted cells, and not on days gone by */}
+          {!isMuted && (date.toISODate() ?? '') >= (DateTime.now().setZone(DEFAULT_TIMEZONE).toISODate() ?? '') && (
             <Link
-              href="/create"
-              className="flex items-center justify-center rounded-full transition hover:opacity-70"
+              href={`/create?date=${date.toISODate()}`}
+              // The circle stays small; on a phone the area that takes a tap is 44px.
+              className="relative flex items-center justify-center rounded-full transition hover:opacity-70 max-md:after:absolute max-md:after:-inset-[11px]"
               style={{
                 width: 22,
                 height: 22,

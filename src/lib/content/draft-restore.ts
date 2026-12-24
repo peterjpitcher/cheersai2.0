@@ -8,7 +8,8 @@ import type { ContentItem, DraftState, SlotGeneratedCopy } from '@/types/content
 /** A slot saved while it was being written would otherwise spin for ever. */
 function settle(slot: SlotGeneratedCopy): SlotGeneratedCopy {
   if (slot.status !== 'generating') return slot;
-  return { ...slot, status: slot.copy ? 'ready' : 'pending', approved: false, error: undefined };
+  // Words already there are unchanged, so an approval of them still stands.
+  return { ...slot, status: slot.copy ? 'ready' : 'pending', approved: Boolean(slot.copy && slot.approved), error: undefined };
 }
 
 function asBrief(value: unknown): Record<string, unknown> | null {

@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { DateTime } from "luxon";
-import { useState } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 
-import { generateContent, regenerateWithModifier } from "@/app/actions/ai-generate";
+import { generateContent, regenerateWithModifier } from "@/features/create/generate-client";
 import { ToastProvider } from "@/components/providers/toast-provider";
 import { GenerateStep } from "@/features/create/steps/generate-step";
 import type { ContentBrief } from "@/features/create/schemas/content-schemas";
@@ -19,12 +19,20 @@ vi.mock("@/app/(app)/connections/pinterest-wizard-actions", () => ({
     websiteUrl: "https://example.test",
   })),
 }));
-vi.mock("@/app/actions/ai-generate", () => ({
+vi.mock("@/features/create/generate-client", () => ({
   generateContent: vi.fn(),
   regenerateWithModifier: vi.fn(),
 }));
 
 /** Minimal AI response so handleGenerateAll completes without throwing */
+/** The cards after every change the step asked for, starting from what it was given. */
+function cardsAfter(changes: ReturnType<typeof vi.fn>, start: SlotGeneratedCopy[] = [], upTo?: number): SlotGeneratedCopy[] {
+  return changes.mock.calls.slice(0, upTo).reduce(
+    (cards: SlotGeneratedCopy[], [next]) => (typeof next === "function" ? next(cards) : next),
+    start,
+  );
+}
+
 function mockGenerateSuccess(): void {
   vi.mocked(generateContent).mockResolvedValue({
     data: {
@@ -153,7 +161,7 @@ describe("<GenerateStep />", () => {
 
     fireEvent.change(previews[0], { target: { value: "Edited final Facebook post" } });
 
-    const updatedCopies = onSlotCopiesChange.mock.calls.at(-1)?.[0] as SlotGeneratedCopy[];
+    const updatedCopies = cardsAfter(onSlotCopiesChange, slotCopies);
     expect(updatedCopies[0].copy?.facebook.publishBodyOverride).toBe("Edited final Facebook post");
   });
 
@@ -205,7 +213,7 @@ describe("<GenerateStep />", () => {
 
     await waitFor(() => expect(onSlotCopiesChange).toHaveBeenCalled());
 
-    const storyCopies = onSlotCopiesChange.mock.calls.at(-1)?.[0] as SlotGeneratedCopy[];
+    const storyCopies = cardsAfter(onSlotCopiesChange);
     expect(storyCopies).toHaveLength(2);
     expect(storyCopies.every((copy) => copy.status === "ready" && copy.approved === true)).toBe(true);
     expect(storyCopies.every((copy) => copy.copy?.facebook.body === "")).toBe(true);
@@ -265,7 +273,7 @@ describe("<GenerateStep />", () => {
 
     await waitFor(() => expect(onSlotCopiesChange).toHaveBeenCalled());
 
-    const storyCopies = onSlotCopiesChange.mock.calls.at(-1)?.[0] as SlotGeneratedCopy[];
+    const storyCopies = cardsAfter(onSlotCopiesChange);
     expect(storyCopies).toHaveLength(1);
     expect(storyCopies[0].status).toBe("ready");
     expect(storyCopies[0].approved).toBe(true);
@@ -311,7 +319,7 @@ describe("<GenerateStep />", () => {
     fireEvent.click(screen.getByRole("button", { name: /generate content/i }));
 
     // First call is the synchronous seed of all slots.
-    const seeded = onSlotCopiesChange.mock.calls[0]?.[0] as SlotGeneratedCopy[];
+    const seeded = cardsAfter(onSlotCopiesChange, [], 1);
     expect(seeded).toHaveLength(1);
     expect(seeded[0].mediaIds).toBeUndefined();
 
@@ -362,7 +370,7 @@ describe("<GenerateStep />", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /regenerate all/i }));
 
-    const seeded = onSlotCopiesChange.mock.calls[0]?.[0] as SlotGeneratedCopy[];
+    const seeded = cardsAfter(onSlotCopiesChange, existing, 1);
     expect(seeded[0].mediaIds).toEqual(["media-9"]);
 
     await waitFor(() => expect(generateContent).toHaveBeenCalled());
@@ -539,8 +547,7 @@ describe("<GenerateStep />", () => {
     fireEvent.change(screen.getByLabelText("Image overlay (optional)"), {
       target: { value: "quiz night" },
     });
-    const updated = onSlotCopiesChange.mock.calls.at(-1)?.[0] as SlotGeneratedCopy[];
-    expect(updated[0].bannerTextOverride).toBe("quiz night");
+    expect(cardsAfter(onSlotCopiesChange, [readySlot()])[0].bannerTextOverride).toBe("quiz night");
   });
 
   // -------------------------------------------------------------------------
@@ -583,7 +590,7 @@ describe("<GenerateStep />", () => {
     brief?: Record<string, unknown>;
     slotCopies?: SlotGeneratedCopy[];
     libraryItems?: MediaAssetSummary[];
-    onSlotCopiesChange?: (copies: SlotGeneratedCopy[]) => void;
+    onSlotCopiesChange?: Dispatch<SetStateAction<SlotGeneratedCopy[]>>;
   }
 
   function storyWizard(options: StoryWizardOptions = {}) {
@@ -638,7 +645,7 @@ describe("<GenerateStep />", () => {
       target: { value: "£5 PINTS" },
     });
 
-    const updated = onSlotCopiesChange.mock.calls.at(-1)?.[0] as SlotGeneratedCopy[];
+    const updated = cardsAfter(onSlotCopiesChange, [storySlotCopy()]);
     expect(updated[0].bannerTextOverride).toBe("£5 PINTS");
   });
 
@@ -750,7 +757,7 @@ describe("<GenerateStep />", () => {
 
     await waitFor(() => expect(onSlotCopiesChange).toHaveBeenCalled());
 
-    const rebuilt = onSlotCopiesChange.mock.calls.at(-1)?.[0] as SlotGeneratedCopy[];
+    const rebuilt = cardsAfter(onSlotCopiesChange, [storySlotCopy()]);
     expect(rebuilt[0].scheduledAt).toBe(slotIso(STORY_SLOT.date, STORY_SLOT.time));
     expect(rebuilt[0].bannerTextOverride).toBe("£5 PINTS");
   });
@@ -834,8 +841,11 @@ describe("<GenerateStep />", () => {
           selectedSlots={slots}
           generatedSlotCopies={copies}
           onSlotCopiesChange={(next) => {
-            setCopies(next);
-            onCopies?.(next);
+            setCopies((current) => {
+              const cards = typeof next === "function" ? next(current) : next;
+              onCopies?.(cards);
+              return cards;
+            });
           }}
           selectedMediaIds={selectedMediaIds}
           publishMode="schedule"
@@ -878,14 +888,14 @@ describe("<GenerateStep />", () => {
     return { maxInFlight: () => max };
   }
 
-  it("writes an event campaign's slots one at a time, in send order, each with its plan", async () => {
+  it("writes an event campaign's slots side by side, in send order, each with its plan", async () => {
     const writes = mockNumberedWrites();
     render(<CampaignHarness brief={CAMPAIGN_BRIEF} slots={CAMPAIGN_SLOTS} />);
 
     fireEvent.click(screen.getByRole("button", { name: /generate all \(5\)/i }));
     await waitFor(() => expect(screen.getAllByText(/^Job:/)).toHaveLength(5));
 
-    expect(writes.maxInFlight()).toBe(1);
+    expect(writes.maxInFlight()).toBe(5);
     const contexts = vi.mocked(generateContent).mock.calls.map((call) => call[2]);
     expect(contexts.map((context) => context?.scheduledAt)).toEqual(
       ["2026-10-30", "2026-11-06", "2026-11-08", "2026-11-11", "2026-11-13"].map((date) => slotIso(date, "07:00")),
@@ -905,15 +915,6 @@ describe("<GenerateStep />", () => {
       earlierQuestions: [],
       allowQuestion: false,
     });
-    // The third post is told how the first two opened and what they asked.
-    expect(contexts[2]?.campaign).toEqual({
-      job: "meet_the_host",
-      position: 3,
-      total: 5,
-      earlierOpenings: ["Facebook opening 1!", "Instagram opening 1.", "Facebook opening 2!", "Instagram opening 2."],
-      earlierQuestions: ["Which round 1?", "Which round 2?"],
-      allowQuestion: false,
-    });
     expect(contexts.map((context) => context?.campaign?.allowQuestion)).toEqual([false, true, false, true, false]);
 
     // Each card shows its job above its copy.
@@ -924,6 +925,22 @@ describe("<GenerateStep />", () => {
       "Job: Last call",
       "Job: Tonight",
     ]);
+  });
+
+  it("tells a post that starts later how the finished ones opened", async () => {
+    mockNumberedWrites();
+    const slots = Array.from({ length: 8 }, (_, index): ScheduleSlot => ({
+      key: `s${index}`,
+      date: `2026-10-${String(20 + index)}`,
+      time: "07:00",
+      source: "manual",
+    }));
+    render(<CampaignHarness brief={CAMPAIGN_BRIEF} slots={slots} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /generate all \(8\)/i }));
+    await waitFor(() => expect(screen.getAllByText(/^Job:/)).toHaveLength(8));
+
+    expect(vi.mocked(generateContent).mock.calls.at(-1)?.[2]?.campaign?.earlierOpenings).toContain("Facebook opening 1!");
   });
 
   function writtenSlot(key: string, date: string, body: string, job: SlotJob): SlotGeneratedCopy {
@@ -989,7 +1006,7 @@ describe("<GenerateStep />", () => {
     await waitFor(() => expect(screen.getByText(/^Job:/)).toHaveTextContent("Job: How it works"));
   });
 
-  it("keeps writing other posts three at a time, without a plan or a job", async () => {
+  it("writes other posts without a plan or a job", async () => {
     const writes = mockNumberedWrites();
     render(
       <CampaignHarness

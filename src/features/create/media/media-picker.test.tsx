@@ -109,4 +109,25 @@ describe("<MediaPicker />", () => {
 
     expect(onMediaChange).toHaveBeenCalledWith(["new-asset"]);
   });
+
+  it("shows chosen media that arrives after it opens", () => {
+    const props = { accountId: "acc-1", selectedMediaIds: ["new-asset"], onMediaChange: vi.fn(), onLibraryItemsChange: vi.fn() };
+    const { rerender } = render(<MediaPicker {...props} libraryItems={[]} />);
+
+    rerender(<MediaPicker {...props} libraryItems={[UPLOADED_ASSET]} />);
+
+    expect(screen.getByAltText("event-poster.jpg")).toBeInTheDocument();
+  });
+
+  it("keeps the first of two uploads that finish before the screen catches up", () => {
+    const onMediaChange = vi.fn();
+    render(
+      <MediaPicker accountId="acc-1" selectedMediaIds={["earlier"]} onMediaChange={onMediaChange} libraryItems={[]} />,
+    );
+
+    fireEvent.click(screen.getByText("simulate upload"));
+    fireEvent.click(screen.getByText("simulate upload"));
+
+    expect(onMediaChange).toHaveBeenLastCalledWith(["earlier", "new-asset", "new-asset"]);
+  });
 });

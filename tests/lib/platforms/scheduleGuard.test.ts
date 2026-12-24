@@ -36,6 +36,15 @@ function recordingDb({ linkedIn = false } = {}): { db: SupabaseClient; writes: A
       in: () => builder,
       returns: () => builder,
       delete: () => builder,
+      // The batch is released with an update once everything is written.
+      update: (next: Row) => {
+        writes.push({ table: `${table}:update`, rows: [next] });
+        const released = {
+          eq: () => released,
+          in: (_column: string, ids: string[]) => ({ select: async () => ({ data: ids.map((id) => ({ id })), error: null }) }),
+        };
+        return released;
+      },
       insert: write,
       upsert: write,
       single: async () => ({ data: data[0] ?? null, error: null }),
@@ -121,7 +130,8 @@ describe('scheduling LinkedIn for a switched-on brand', () => {
 
     expect(result.success).toBe(true);
     const [post] = writes.find((write) => write.table === 'content_items')?.rows ?? [];
-    expect(post).toMatchObject({ platform: 'linkedin', status: 'scheduled', scheduled_for: '2099-01-05T11:00:00.000Z' });
+    expect(post).toMatchObject({ platform: 'linkedin', scheduled_for: '2099-01-05T11:00:00.000Z' });
+    expect(writes.find((write) => write.table === 'content_items:update')?.rows).toEqual([{ status: 'scheduled' }]);
     const [variant] = writes.find((write) => write.table === 'content_variants')?.rows ?? [];
     expect(variant).toMatchObject({ body: 'We built a new website.\n\n#Web', banner_enabled: false });
     expect(enqueueAndDispatch).not.toHaveBeenCalled();
@@ -136,7 +146,7 @@ describe('scheduling LinkedIn for a switched-on brand', () => {
     await scheduleContentBatch(db, 'acc-1', input);
 
     const [post] = writes.find((write) => write.table === 'content_items')?.rows ?? [];
-    expect(post?.status).toBe('scheduled');
+    expect(writes.find((write) => write.table === 'content_items:update')?.rows).toEqual([{ status: 'scheduled' }]);
     expect(typeof post?.scheduled_for).toBe('string');
   });
 

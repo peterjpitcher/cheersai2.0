@@ -9,6 +9,7 @@
 import { zodResponseFormat } from 'openai/helpers/zod';
 
 import { getOpenAIClient } from './client';
+import { AI_MAX_OUTPUT_TOKENS } from '@/lib/ai/limits';
 import { copyTimeoutMs, isReasoningModel, resolveCopyModel } from './models';
 import { trackAiCall } from './usage';
 import { AiGenerationResponseSchema, type AiGenerationResponse } from './schemas';
@@ -56,6 +57,7 @@ export async function generatePlatformCopy(
       {
         model,
         // Reasoning models reject a custom temperature.
+        max_completion_tokens: AI_MAX_OUTPUT_TOKENS,
         ...(reasoning ? {} : { temperature: options.temperature }),
         messages: [
           { role: 'system', content: options.systemPrompt },

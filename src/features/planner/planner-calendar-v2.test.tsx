@@ -83,7 +83,9 @@ describe("<PlannerCalendar />", () => {
       />,
     );
 
-    expect(screen.getByLabelText("Create post for 4 May")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Create post for 28 April")).not.toBeInTheDocument();
+    // Earlier days of the week show, but a post cannot be started on a day that has gone.
+    expect(screen.getByLabelText("Create post for 24 May")).toHaveAttribute("href", "/create?date=2026-05-24");
+    expect(screen.queryByLabelText("Create post for 18 May")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Create post for 4 May")).not.toBeInTheDocument();
   });
 });
