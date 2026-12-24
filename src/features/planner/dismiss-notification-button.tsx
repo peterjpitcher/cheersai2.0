@@ -14,8 +14,8 @@ interface DismissNotificationButtonProps {
 
 export function DismissNotificationButton({ notificationId, onDismiss }: DismissNotificationButtonProps) {
   const [isPending, startTransition] = useTransition();
-  const toast = useToast();
   const router = useRouter();
+  const toast = useToast();
 
   const handleClick = () => {
     startTransition(async () => {
@@ -23,11 +23,11 @@ export function DismissNotificationButton({ notificationId, onDismiss }: Dismiss
         await dismissPlannerNotification({ notificationId });
         toast.success("Notification dismissed");
         onDismiss?.(notificationId);
-        router.refresh();
       } catch {
         // A thrown server action reaches the browser as technical text: never show it.
         const message = "Please try again.";
         toast.error("Could not dismiss notification", { description: message });
+        router.refresh();
       }
     });
   };

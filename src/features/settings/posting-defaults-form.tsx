@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -58,7 +57,6 @@ function getPostingDefaultsFormDefaultValues(data: PostingDefaults): PostingDefa
 }
 
 export function PostingDefaultsForm({ data }: PostingDefaultsFormProps) {
-  const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
   const defaultValues = useMemo(() => getPostingDefaultsFormDefaultValues(data), [data]);
@@ -82,7 +80,6 @@ export function PostingDefaultsForm({ data }: PostingDefaultsFormProps) {
           return;
         }
         reset(values);
-        router.refresh();
         toast.success("Posting defaults saved");
       } catch {
         // A thrown server action reaches the browser as technical text: never show it.

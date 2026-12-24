@@ -51,9 +51,9 @@ export function TeamSection({ members, invitations, canManage }: TeamSectionProp
       if (result.success) {
         toast.success(done);
         onSuccess?.();
-        router.refresh();
       } else {
         toast.error("That didn't work", { description: result.error ?? "Please try again." });
+        router.refresh();
       }
     });
   }

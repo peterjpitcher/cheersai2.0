@@ -105,7 +105,7 @@ describe("<GoogleVersionSection />", () => {
     expect(screen.getByText("Book")).toBeInTheDocument();
   });
 
-  it("saves the wording, shows what Google will get and refreshes", async () => {
+  it("saves the wording, shows what Google will get, redrawn by the action alone", async () => {
     mocks.editGoogleVersionWording.mockResolvedValue({
       success: true,
       version: makeVersion({ summary: "Quiz tonight!", summaryEdited: true }),
@@ -120,7 +120,7 @@ describe("<GoogleVersionSection />", () => {
     expect(mocks.toast.success.mock.calls[0][0]).toBe("Google wording saved");
     expect(mocks.toast.success.mock.calls[0][1].description).toContain("were removed");
     expect(screen.getByLabelText("Google wording")).toHaveValue("Quiz tonight!");
-    expect(mocks.refresh).toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
   });
 
   it("will not save more than 1,500 characters and says why", () => {
@@ -158,6 +158,7 @@ describe("<GoogleVersionSection />", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
     await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith("Could not try again", { description: "Please try again." }));
+    expect(mocks.refresh).toHaveBeenCalled();
   });
 
   it("offers Release on a held version, but only once the wording is saved", async () => {

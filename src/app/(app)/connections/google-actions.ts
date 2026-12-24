@@ -354,7 +354,7 @@ export async function chooseGoogleLocation(input: unknown): Promise<GoogleLocati
 
   logger.info("Google location chosen", context);
   revalidatePath("/connections");
-  revalidatePath("/");
+  revalidatePath("/planner");
   return { success: true };
 }
 

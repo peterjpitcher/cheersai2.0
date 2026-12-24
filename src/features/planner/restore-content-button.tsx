@@ -1,6 +1,7 @@
 "use client";
 
 import { useTransition } from "react";
+import { useRouter } from "next/navigation";
 
 import {
   permanentlyDeleteAllTrashedPlannerContent,
@@ -23,6 +24,7 @@ export function RestoreContentButton({
   className,
   restoredMessage = "The post is back in your planner.",
 }: RestoreContentButtonProps) {
+  const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
 
@@ -32,6 +34,7 @@ export function RestoreContentButton({
         const restored = await restorePlannerContent({ contentId });
         if (restored && "error" in restored && restored.error) {
           toast.error("Could not restore post", { description: restored.error });
+          router.refresh();
           return;
         }
         toast.success("Post restored", { description: restored?.notice ?? restoredMessage });
@@ -39,6 +42,7 @@ export function RestoreContentButton({
         // A thrown server action reaches the browser as technical text: never show it.
         const message = "Please try again.";
         toast.error("Could not restore post", { description: message });
+        router.refresh();
       }
     });
   };
@@ -64,6 +68,7 @@ interface PermanentlyDeleteContentButtonProps {
 }
 
 export function PermanentlyDeleteContentButton({ contentId, className }: PermanentlyDeleteContentButtonProps) {
+  const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
   const { confirm, confirmDialog } = useConfirm();
@@ -81,6 +86,7 @@ export function PermanentlyDeleteContentButton({ contentId, className }: Permane
         const result = await permanentlyDeletePlannerContent({ contentId });
         if (result && "error" in result && result.error) {
           toast.error("Could not delete", { description: result.error });
+          router.refresh();
           return;
         }
         toast.success("Post deleted", { description: "The post has been removed permanently." });
@@ -88,6 +94,7 @@ export function PermanentlyDeleteContentButton({ contentId, className }: Permane
         // A thrown server action reaches the browser as technical text: never show it.
         const message = "Please try again.";
         toast.error("Could not delete", { description: message });
+        router.refresh();
       }
     });
   };
@@ -115,6 +122,7 @@ interface PermanentlyDeleteAllTrashButtonProps {
 }
 
 export function PermanentlyDeleteAllTrashButton({ className }: PermanentlyDeleteAllTrashButtonProps) {
+  const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
   const { confirm, confirmDialog } = useConfirm();
@@ -135,6 +143,7 @@ export function PermanentlyDeleteAllTrashButton({ className }: PermanentlyDelete
           ? ` ${result.keptCount === 1 ? "1 posted item was" : `${result.keptCount} posted items were`} kept as a record.`
           : "";
         if (!result.deletedCount) {
+          router.refresh();
           toast.info(kept ? "Nothing was deleted" : "Trash is already empty", kept ? { description: kept.trim() } : undefined);
           return;
         }
@@ -148,6 +157,7 @@ export function PermanentlyDeleteAllTrashButton({ className }: PermanentlyDelete
         // A thrown server action reaches the browser as technical text: never show it.
         const message = "Please try again.";
         toast.error("Could not clear trash", { description: message });
+        router.refresh();
       }
     });
   };

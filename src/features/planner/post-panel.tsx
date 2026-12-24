@@ -53,7 +53,7 @@ export interface PostPanelProps {
   variant: "drawer" | "page";
   brandName?: string | null;
   timezone?: string;
-  /** Re-reads the post after anything that may have changed it. */
+  /** Re-reads a drawer's own copy of the post. The page needs nothing: a save redraws it. */
   onChanged?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
   /** More actions, shown under the drawer's own. */
@@ -65,7 +65,12 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
   const toast = useToast();
   const authZone = useAuth()?.timezone;
   const zone = timezone ?? authZone ?? DEFAULT_TIMEZONE;
-  const changed = onChanged ?? (() => router.refresh());
+  const changed = () => onChanged?.();
+  /** After a refusal nothing redraws by itself, so the screen is asked for again. */
+  const refused = () => {
+    onChanged?.();
+    router.refresh();
+  };
   const { confirm, confirmDialog } = useConfirm();
 
   const inDrawer = variant === "drawer";
@@ -116,6 +121,7 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
         if (problem) {
           setCopyError(problem);
           toast.error("Save failed", { description: problem });
+          refused();
         } else {
           toast.success("Copy updated", {
             description:
@@ -125,13 +131,14 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
                   ? `It goes out with this wording ${channel} on ${DateTime.fromISO(detail.scheduledFor, { zone: "utc" }).setZone(zone).toFormat("cccc d LLLL 'at' HH:mm")}.`
                   : "It will be sent with this wording.",
           });
+          changed();
         }
-        changed();
       } catch {
         // A thrown server action reaches the browser as technical text: never show it.
         const message = "We could not save the post copy. Please try again.";
         setCopyError(message);
         toast.error("Save failed", { description: message });
+        refused();
       }
     });
   };
@@ -267,6 +274,7 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
       channel={channel}
       platformName={platformName}
       onSaved={changed}
+      onRefused={refused}
     />
   );
 
@@ -299,7 +307,7 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
               disabled={picturesUnread}
               title={detail.campaign?.name ?? "Planned post"}
               onUpdated={() => changed()}
-              onRefused={changed}
+              onRefused={refused}
             />
           ) : null}
         </div>
@@ -397,7 +405,7 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
                       setDraft(null);
                       setTheirs(null);
                       setCopyError(null);
-                      changed();
+                      refused();
                     }}
                   >
                     Use the newer text
@@ -467,6 +475,7 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
       autoLabel={bannerLabel}
       onUpdate={setBannerOverride}
       onChanged={changed}
+      onRefused={refused}
     />
   ) : null;
 
@@ -478,7 +487,6 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
         onSettled={changed}
         onPendingChange={setIsApproving}
         platformName={platformName}
-        disableRefresh
         // A caption that could not be saved must not be approved in its old form.
         onBeforeApprove={async () => {
           if (!isDirty || !canEditCopy) return;

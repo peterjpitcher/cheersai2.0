@@ -21,7 +21,6 @@ import type { MediaAssetSummary } from "@/lib/library/data";
 interface MediaAssetEditorProps {
   asset: MediaAssetSummary;
   onAssetUpdated?: (asset: MediaAssetSummary) => void;
-  suppressRefresh?: boolean;
   variant?: "default" | "compact";
   onAssetDeleted?: (assetId: string) => void;
   footerSlot?: ReactNode;
@@ -30,7 +29,6 @@ interface MediaAssetEditorProps {
 export function MediaAssetEditor({
   asset,
   onAssetUpdated,
-  suppressRefresh = false,
   variant = "default",
   onAssetDeleted,
   footerSlot,
@@ -114,12 +112,10 @@ export function MediaAssetEditor({
           onAssetUpdated?.(updated);
         }
         setMessage("Saved");
-        if (!suppressRefresh) {
-          router.refresh();
-        }
       } catch {
         const description = "We could not save that image. Please try again.";
         setError(description);
+        router.refresh();
       } finally {
         setPendingAction(null);
       }
@@ -160,22 +156,22 @@ export function MediaAssetEditor({
         const result = await deleteMediaAsset({ assetId: asset.id });
         if (result.status === "in_use") {
           setError(`Not deleted: ${ASSET_IN_USE_MESSAGES[result.reason]}.`);
+          router.refresh();
           return;
         }
         if (result.status === "check_failed") {
           setError("We could not check whether this image is in use, so it was not deleted. Please try again.");
+          router.refresh();
           return;
         }
 
         // A hidden picture leaves the library too; say why it was not deleted.
         if (result.status === "hidden") toast.info("Hidden instead", { description: HIDDEN_NOT_DELETED_MESSAGE });
         onAssetDeleted?.(asset.id);
-        if (!suppressRefresh) {
-          router.refresh();
-        }
       } catch {
         const description = "We could not delete that image. Please try again.";
         setError(description);
+        router.refresh();
       } finally {
         setPendingAction(null);
       }

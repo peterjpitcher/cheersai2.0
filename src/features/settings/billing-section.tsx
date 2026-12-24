@@ -87,8 +87,8 @@ function trialLimitsNote(
  * convenience, not security.
  */
 export function BillingSection({ accountId, overview, plans, canManage, checkoutReturn, trialDays }: BillingSectionProps) {
-  const router = useRouter();
   const toast = useToast();
+  const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   // Set once the return from Checkout has waited long enough: show the brand's real state.
@@ -116,16 +116,16 @@ export function BillingSection({ accountId, overview, plans, canManage, checkout
         const message = result.error ?? "Could not check with Stripe. Please try again.";
         setError(message);
         toast.error("Billing", { description: message });
+        router.refresh();
         return;
       }
       // A refused repeat trial is confirmed, just not as a trial: the page
-      // explains it after the refresh, so no "not confirmed" toast.
+      // explains it once redrawn, so no "not confirmed" toast.
       if (!result.trialRefused && (result.state === "incomplete" || result.state === "lapsed")) {
         toast.info("Not confirmed yet", {
           description: "Stripe has not confirmed a subscription yet. If you finished checkout, wait a minute and check again.",
         });
       }
-      router.refresh();
     });
   }
 

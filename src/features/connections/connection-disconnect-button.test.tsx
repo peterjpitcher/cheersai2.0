@@ -12,6 +12,8 @@ vi.mock("@/app/(app)/connections/actions", () => ({
   disconnectProvider: disconnectProviderMock,
 }));
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
 vi.mock("@/components/providers/toast-provider", () => ({
   useToast: () => ({
     error: toastErrorMock,

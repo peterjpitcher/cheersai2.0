@@ -3,30 +3,8 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 
 import { env } from "@/env";
 
-type CookieStore = Awaited<ReturnType<typeof cookies>>;
-
-type MutableCookieStore = CookieStore & {
-  set: (name: string, value: string, options?: CookieOptions) => void;
-  delete: (name: string, options?: CookieOptions) => void;
-};
-
-function hasMutableCookies(store: CookieStore): store is MutableCookieStore {
-  return typeof (store as MutableCookieStore).set === "function" && typeof (store as MutableCookieStore).delete === "function";
-}
-
 export async function createServerSupabaseClient() {
   const cookieStore = await cookies();
-
-  const setCookie = (() => {
-    if (!hasMutableCookies(cookieStore)) return null;
-    try {
-      cookieStore.set("sb-test", "1");
-      cookieStore.delete("sb-test");
-      return cookieStore.set.bind(cookieStore);
-    } catch {
-      return null;
-    }
-  })();
 
   return createServerClient(
     env.client.NEXT_PUBLIC_SUPABASE_URL,
@@ -36,11 +14,20 @@ export async function createServerSupabaseClient() {
         getAll() {
           return cookieStore.getAll();
         },
+        /**
+         * Called only when the session itself changes (refreshed, signed in or
+         * out). Actions and route handlers can store that; a page being drawn
+         * cannot, and the store throws. Nothing is written otherwise: in an
+         * action any cookie write makes Next redraw the whole page.
+         */
         setAll(cookiesToSet: { name: string; value: string; options?: CookieOptions }[]) {
-          if (!setCookie) return;
-          cookiesToSet.forEach(({ name, value, options }) => {
-            setCookie(name, value, options);
-          });
+          try {
+            cookiesToSet.forEach(({ name, value, options }) => {
+              cookieStore.set(name, value, options);
+            });
+          } catch {
+            // Drawing a page: the next action or route stores the session.
+          }
         },
       },
     },

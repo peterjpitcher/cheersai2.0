@@ -41,6 +41,20 @@ const INPUT =
 const BTN =
   'rounded-md px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
+/** A call that throws redraws nothing, and may have done part of its work. */
+function useAdminAction() {
+  const router = useRouter();
+  const action = useAction();
+  const run = (task: () => Promise<void>) =>
+    action.run(() =>
+      task().catch((error: unknown) => {
+        router.refresh();
+        throw error;
+      }),
+    );
+  return { pending: action.pending, run };
+}
+
 function Feedback({ error, ok }: { error?: string; ok?: string }) {
   if (error) return <p className="mt-2 text-sm" style={{ color: 'var(--c-danger, #b91c1c)' }}>{error}</p>;
   if (ok) return <p className="mt-2 text-sm" style={{ color: 'var(--c-orange)' }}>{ok}</p>;
@@ -66,7 +80,7 @@ function RoleSelect({ value, onChange, label }: { value: BrandRole; onChange: (r
 
 function CreateBrandForm() {
   const router = useRouter();
-  const { pending: isPending, run: start } = useAction();
+  const { pending: isPending, run: start } = useAdminAction();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
@@ -90,8 +104,10 @@ function CreateBrandForm() {
             if (r.success) {
               setName(''); setEmail('');
               setMsg({ ok: 'Brand created.' });
-              router.refresh();
-            } else setMsg({ error: r.error });
+            } else {
+        setMsg({ error: r.error });
+        router.refresh();
+      }
           })
         }
       >
@@ -104,7 +120,7 @@ function CreateBrandForm() {
 
 function InviteForm({ brands }: { brands: AdminBrand[] }) {
   const router = useRouter();
-  const { pending: isPending, run: start } = useAction();
+  const { pending: isPending, run: start } = useAdminAction();
   const [email, setEmail] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [role, setRole] = useState<BrandRole>('member');
@@ -146,8 +162,10 @@ function InviteForm({ brands }: { brands: AdminBrand[] }) {
             if (r.success) {
               setEmail(''); setSelected(new Set()); setRole('member');
               setMsg({ ok: r.notice ? `Invite sent. ${r.notice}` : 'Invite sent.' });
-              router.refresh();
-            } else setMsg({ error: r.error });
+            } else {
+        setMsg({ error: r.error });
+        router.refresh();
+      }
           })
         }
       >
@@ -176,7 +194,7 @@ function formatUkDate(iso: string | null): string {
 
 function BillingCard({ brands }: { brands: AdminBrand[] }) {
   const router = useRouter();
-  const { pending: isPending, run: start } = useAction();
+  const { pending: isPending, run: start } = useAdminAction();
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
   const active = brands.filter((b) => !b.archivedAt);
 
@@ -190,8 +208,10 @@ function BillingCard({ brands }: { brands: AdminBrand[] }) {
         const releasedNote = r.released ? ` ${r.released} held post(s) released${r.stillHeld ? `, ${r.stillHeld} overdue still held for review` : ''}.` : '';
         const stripeNote = r.notice ? ` ${r.notice}` : '';
         setMsg({ ok: `Billing for ${brand.name ?? 'brand'} updated.${releasedNote}${stripeNote}` });
+      } else {
+        setMsg({ error: r.error });
         router.refresh();
-      } else setMsg({ error: r.error });
+      }
     });
   }
 
@@ -202,8 +222,10 @@ function BillingCard({ brands }: { brands: AdminBrand[] }) {
       if (r.success) {
         const releasedNote = r.released ? ` ${r.released} held post(s) released.` : '';
         setMsg({ ok: `${brand.name ?? 'Brand'}: ${r.message ?? 'Re-synced.'}${releasedNote}` });
+      } else {
+        setMsg({ error: r.error });
         router.refresh();
-      } else setMsg({ error: r.error });
+      }
     });
   }
 
@@ -274,7 +296,7 @@ function BillingCard({ brands }: { brands: AdminBrand[] }) {
 
 function OffboardingCard({ brands }: { brands: AdminBrand[] }) {
   const router = useRouter();
-  const { pending: isPending, run: start } = useAction();
+  const { pending: isPending, run: start } = useAdminAction();
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
   const [accountId, setAccountId] = useState('');
   const [typedName, setTypedName] = useState('');
@@ -289,7 +311,10 @@ function OffboardingCard({ brands }: { brands: AdminBrand[] }) {
       if (r.ok) {
         saveDownload(r.blob, r.fileName);
         setMsg({ ok: `Export for ${brand.name ?? 'brand'} downloaded.` });
-      } else setMsg({ error: r.error });
+      } else {
+        setMsg({ error: r.error });
+        router.refresh();
+      }
     });
   }
 
@@ -301,8 +326,10 @@ function OffboardingCard({ brands }: { brands: AdminBrand[] }) {
       if (r.success) {
         setTypedName('');
         setMsg({ ok: `${brand.name ?? 'Brand'} offboarded. Its data can be deleted after ${formatUkDate(r.purgeAfter ?? null)}.` });
+      } else {
+        setMsg({ error: r.error });
         router.refresh();
-      } else setMsg({ error: r.error });
+      }
     });
   }
 
@@ -326,8 +353,10 @@ function OffboardingCard({ brands }: { brands: AdminBrand[] }) {
               }
             : { ok: done },
         );
+      } else {
+        setMsg({ error: r.error });
         router.refresh();
-      } else setMsg({ error: r.error });
+      }
     });
   }
 
@@ -387,7 +416,7 @@ function OffboardingCard({ brands }: { brands: AdminBrand[] }) {
 
 function BrandFeaturesCard({ brands }: { brands: AdminBrand[] }) {
   const router = useRouter();
-  const { pending: isPending, run: start } = useAction();
+  const { pending: isPending, run: start } = useAdminAction();
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
   const active = brands.filter((b) => !b.archivedAt);
   const features = Object.keys(FEATURE_LABELS) as BrandFeature[];
@@ -399,8 +428,10 @@ function BrandFeaturesCard({ brands }: { brands: AdminBrand[] }) {
       const r = await setBrandFeature(brand.accountId, feature, enabled);
       if (r.success) {
         setMsg({ ok: `${FEATURE_LABELS[feature]} ${enabled ? 'on' : 'off'} for ${brand.name ?? 'brand'}.` });
+      } else {
+        setMsg({ error: r.error });
         router.refresh();
-      } else setMsg({ error: r.error });
+      }
     });
   }
 
@@ -447,7 +478,7 @@ function BrandFeaturesCard({ brands }: { brands: AdminBrand[] }) {
 
 function BookingKeysCard({ brands, ingestEndpoint }: { brands: AdminBrand[]; ingestEndpoint: string }) {
   const router = useRouter();
-  const { pending: isPending, run: start } = useAction();
+  const { pending: isPending, run: start } = useAdminAction();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<{ accountId: string; key: string } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -470,9 +501,9 @@ function BookingKeysCard({ brands, ingestEndpoint }: { brands: AdminBrand[]; ing
       if (r.success && r.key) {
         setRevealed({ accountId, key: r.key });
         setCopied(false);
-        router.refresh();
       } else {
         setMsg({ error: r.error ?? 'Could not generate key.' });
+        router.refresh();
       }
     });
   }
@@ -489,9 +520,9 @@ function BookingKeysCard({ brands, ingestEndpoint }: { brands: AdminBrand[]; ing
       if (r.success) {
         if (revealed?.accountId === accountId) setRevealed(null);
         setMsg({ ok: 'Booking ingestion disabled.' });
-        router.refresh();
       } else {
         setMsg({ error: r.error ?? 'Could not disable.' });
+        router.refresh();
       }
     });
   }
@@ -585,7 +616,7 @@ function BookingKeysCard({ brands, ingestEndpoint }: { brands: AdminBrand[]; ing
 
 function UserRow({ user, brands }: { user: AdminUser; brands: AdminBrand[] }) {
   const router = useRouter();
-  const { pending: isPending, run: start } = useAction();
+  const { pending: isPending, run: start } = useAdminAction();
   const [assignTo, setAssignTo] = useState('');
   const [linkMsg, setLinkMsg] = useState<{ error?: string; ok?: string }>({});
   const [role, setRole] = useState<BrandRole>('member');
@@ -600,8 +631,10 @@ function UserRow({ user, brands }: { user: AdminUser; brands: AdminBrand[] }) {
       const r = await fn();
       if (r.success) {
         if (r.notice) setLinkMsg({ ok: r.notice });
+      } else {
+        setLinkMsg({ error: r.error ?? 'That change could not be saved. Please try again.' });
         router.refresh();
-      } else setLinkMsg({ error: r.error ?? 'That change could not be saved. Please try again.' });
+      }
     });
   }
 

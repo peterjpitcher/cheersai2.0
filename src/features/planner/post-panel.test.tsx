@@ -122,6 +122,16 @@ describe("post drawer actions", () => {
     expect(mocks.refresh).toHaveBeenCalled();
   });
 
+  it("reads the post again when saving the caption throws", async () => {
+    mocks.updateBody.mockRejectedValue(new Error("lost"));
+    await drawer(content());
+    typeCaption("New words");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save caption" }));
+
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
+  });
+
   it.each(["publishing", "posted"] as const)("offers no way to edit or send a %s post again", async (status) => {
     await drawer(content({ status }));
 

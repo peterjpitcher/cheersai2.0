@@ -1,6 +1,6 @@
 'use client';
 
-import { Bell, LogOut } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -8,16 +8,15 @@ import { useFormStatus } from 'react-dom';
 
 import { BrandSwitcher } from '@/components/layout/brand-switcher';
 import { formatBadgeCount } from '@/components/layout/format-badge-count';
+import { NotificationBell } from '@/components/layout/notification-bell';
 import { useAuth } from '@/components/providers/auth-provider';
 import { ADMIN_NAV_ITEM, APP_NAV_ITEMS, isNavActive, visibleNavItems } from '@/config/app-nav';
 import { cn } from '@/lib/utils';
-import type { ConnectionHealthSummary } from '@/types/providers';
 
 export { formatBadgeCount };
 
 interface TopRailProps {
-  healthSummaries?: ConnectionHealthSummary[];
-  notificationCount?: number;
+  notificationBell?: React.ReactNode;
   signOutAction?: () => Promise<void>;
 }
 
@@ -50,7 +49,7 @@ function TopRailSignOutButton() {
  * Desktop: brand wordmark + nav items (scrolls when narrow) + notification bell + venue chip.
  * Mobile (< 640px): brand wordmark + right-side actions only (nav hidden, BottomNav handles it).
  */
-export function TopRail({ notificationCount = 0, signOutAction }: TopRailProps) {
+export function TopRail({ notificationBell = <NotificationBell />, signOutAction }: TopRailProps) {
   const pathname = usePathname();
   const auth = useAuth();
   const brandItems = visibleNavItems(APP_NAV_ITEMS, auth?.features);
@@ -110,40 +109,7 @@ export function TopRail({ notificationCount = 0, signOutAction }: TopRailProps) 
 
       {/* Right: Notifications + Venue chip */}
       <div className="flex items-center gap-3">
-        {/* Notification bell */}
-        <Link
-          href="/planner/notifications"
-          className={cn(
-            'relative flex h-8 w-8 items-center justify-center rounded-md',
-            'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none',
-          )}
-          style={{
-            border: '1px solid var(--c-line)',
-            color: 'var(--c-ink-2)',
-          }}
-          aria-label={
-            notificationCount > 0
-              ? `Notifications (${notificationCount} unread)`
-              : 'Notifications'
-          }
-        >
-          <Bell size={14} />
-          {notificationCount > 0 && (
-            <span
-              className="absolute -right-1 -top-1 flex items-center justify-center rounded-full text-white"
-              style={{
-                minWidth: '14px',
-                height: '14px',
-                fontSize: '9px',
-                lineHeight: 1,
-                padding: '0 3px',
-                background: 'var(--c-orange)',
-              }}
-            >
-              {formatBadgeCount(notificationCount)}
-            </span>
-          )}
-        </Link>
+        {notificationBell}
 
         {/* Active-brand switcher */}
         <BrandSwitcher />

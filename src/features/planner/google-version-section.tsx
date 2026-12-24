@@ -151,10 +151,10 @@ function GoogleVersionBody({ version, timezone, controls, onChanged, compact }: 
         }
         onSuccess(result);
         onChanged?.();
-        router.refresh();
       } catch {
         // A thrown server action reaches the browser as technical text: never show it.
         toast.error(failTitle, { description: TRY_AGAIN });
+        router.refresh();
       }
     });
   };

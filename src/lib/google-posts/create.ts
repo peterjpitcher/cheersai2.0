@@ -113,15 +113,20 @@ async function selectRowsIn<T>(ids: string[], query: (chunk: string[]) => RowsQu
   return rows;
 }
 
+/** Between full passes, the posts worth reading again: just written or changed, or going out soon. */
+export const RECENT_CHANGE_MS = 15 * 60 * 1000;
+export const DUE_SOON_MS = 30 * 60 * 1000;
+
 /**
  * Works out which posts get a Google version. Creates nothing.
  * scope "new": the cron's automatic pass (posts created after connectedAt).
  * scope "existing": the deliberate pass over everything upcoming.
+ * recentOnly: just the posts that changed lately or are due soon.
  */
 export async function planGoogleVersions(
   deps: GooglePostsDeps,
   brand: GoogleBrand,
-  { scope, lookup }: { scope: Scope; lookup?: EventLookup },
+  { scope, lookup, recentOnly = false }: { scope: Scope; lookup?: EventLookup; recentOnly?: boolean },
 ): Promise<GoogleVersionPlan> {
   const { db } = deps;
   const now = deps.now();
@@ -154,6 +159,12 @@ export async function planGoogleVersions(
         // Google version exists. "posted" is the live worker's word, "published" the Next.js one.
         .in("status", ["scheduled", "queued", "publishing", "published", "posted"])
         .gt("created_at", brand.connectedAt as string);
+    }
+    if (recentOnly) {
+      // A post due soon is read every time, so a version is never late for its post.
+      const changedSince = new Date(now.getTime() - RECENT_CHANGE_MS).toISOString();
+      const dueBy = new Date(now.getTime() + DUE_SOON_MS).toISOString();
+      query = query.or(`updated_at.gte.${changedSince},scheduled_for.lte.${dueBy}`);
     }
     return query.order("scheduled_for", { ascending: true }).order("id", { ascending: true }).limit(CANDIDATE_PAGE);
   };
@@ -369,10 +380,10 @@ async function insertAll(db: SupabaseClient, entries: PlanEntry[]): Promise<Crea
 export async function createVersionsForNewContent(
   deps: GooglePostsDeps,
   brand: GoogleBrand,
-  { canCallManagement = () => true }: { canCallManagement?: () => boolean } = {},
+  { canCallManagement = () => true, recentOnly = false }: { canCallManagement?: () => boolean; recentOnly?: boolean } = {},
 ): Promise<CreateOutcome & { deferred: number }> {
   const lookup = brandLookup(deps, brand.accountId, canCallManagement);
-  const plan = await planGoogleVersions(deps, brand, { scope: "new", lookup });
+  const plan = await planGoogleVersions(deps, brand, { scope: "new", lookup, recentOnly });
   const outcome = await insertAll(deps.db, [...plan.create, ...plan.held]);
   return { ...outcome, deferred: plan.deferred.length };
 }

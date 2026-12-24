@@ -18,6 +18,8 @@ interface PostScheduleProps {
   /** "on Facebook", for the message that says what happens next. */
   channel: string;
   onSaved: () => void;
+  /** The new time was refused: the post may not be what is on screen. */
+  onRefused?: () => void;
   platformName?: string;
 }
 
@@ -25,7 +27,7 @@ const INPUT_CLASS =
   "min-h-11 min-w-0 rounded-md border border-[var(--c-line-2)] bg-[var(--c-card-raised)] px-2 text-base md:text-sm";
 
 /** When the post goes out, in the brand's zone, with its one editor. */
-export function PostSchedule({ contentId, scheduledFor, canEdit, timezone, channel, onSaved, platformName = "the platform" }: PostScheduleProps): React.JSX.Element {
+export function PostSchedule({ contentId, scheduledFor, canEdit, timezone, channel, onSaved, onRefused, platformName = "the platform" }: PostScheduleProps): React.JSX.Element {
   const toast = useToast();
   const { confirm, confirmDialog } = useConfirm();
   const [editing, setEditing] = useState(false);
@@ -64,7 +66,7 @@ export function PostSchedule({ contentId, scheduledFor, canEdit, timezone, chann
         if ("error" in result && typeof result.error === "string") {
           setError(result.error);
           toast.error("Could not update", { description: result.error });
-          onSaved();
+          (onRefused ?? onSaved)();
           return;
         }
         // The saved time may differ from the one typed: a taken minute moves it on.
@@ -98,6 +100,7 @@ export function PostSchedule({ contentId, scheduledFor, canEdit, timezone, chann
         // A thrown server action reaches the browser as technical text: never show it.
         setError("We could not update the time. Please try again.");
         toast.error("Could not update", { description: "Please try again." });
+        (onRefused ?? onSaved)();
       }
     });
   };

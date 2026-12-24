@@ -59,7 +59,8 @@ async function readVersionState(service: SupabaseClient): Promise<VersionState |
 
 /**
  * Called by publish-scheduler with the version that answered, to remember since
- * when it has differed from the one this app expects.
+ * when it has differed from the one this app expects. It runs every minute, so
+ * it writes only when the answer changes.
  */
 export async function recordPublishQueueVersion(
   service: SupabaseClient,
@@ -68,7 +69,9 @@ export async function recordPublishQueueVersion(
   now: Date = new Date(),
 ): Promise<void> {
   const nowIso = now.toISOString();
-  const mismatchSince = running === expected ? null : ((await readVersionState(service))?.mismatchSince ?? nowIso);
+  const held = await readVersionState(service);
+  if (held && held.running === running && held.expected === expected) return;
+  const mismatchSince = running === expected ? null : (held?.mismatchSince ?? nowIso);
   const { error } = await service
     .from('worker_heartbeats')
     .upsert(

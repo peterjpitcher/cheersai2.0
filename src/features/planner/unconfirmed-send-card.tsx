@@ -44,12 +44,13 @@ export function UnconfirmedSendCard({ contentId, platform, canSend }: Unconfirme
         const result = await answerUnconfirmedSend({ contentId, answer: choice });
         if (result.error) {
           toast.error('Not saved', { description: result.error });
+          router.refresh();
           return;
         }
         toast.success(DONE[choice]);
-        router.refresh();
       } catch {
         toast.error('Not saved', { description: 'Please try again.' });
+        router.refresh();
       }
     });
   };

@@ -474,7 +474,6 @@ export function MediaLibraryPickerGrid({
                       <MediaAssetEditor
                         asset={asset}
                         variant="compact"
-                        suppressRefresh
                         onAssetUpdated={handleAssetUpdated}
                         onAssetDeleted={handleAssetDeleted}
                         footerSlot={

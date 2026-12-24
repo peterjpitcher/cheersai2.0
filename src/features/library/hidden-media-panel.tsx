@@ -43,9 +43,10 @@ export function HiddenMediaPanel(): React.JSX.Element {
         );
         setItems((current) => (current ?? []).filter((item) => !shownIds.includes(item.id)));
         setError(shownIds.length ? null : 'That picture could not be found. Please refresh the page.');
-        router.refresh();
+        if (!shownIds.length) router.refresh();
       } catch {
         setError('That picture could not be shown again. Please try again.');
+        router.refresh();
       }
     });
   };

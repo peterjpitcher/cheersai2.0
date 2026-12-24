@@ -85,7 +85,7 @@ describe("a post that may already be out", () => {
 
   it("asks before approving it", async () => {
     mocks.approve.mockResolvedValueOnce(REFUSED).mockResolvedValue({ status: "scheduled", scheduledFor: null });
-    render(<ApproveDraftButton contentId="c-1" disableRefresh />);
+    render(<ApproveDraftButton contentId="c-1" />);
     fireEvent.click(screen.getByRole("button", { name: "Review & approve" }));
 
     await answer("Send it again");

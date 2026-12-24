@@ -630,6 +630,8 @@ export async function deletePlannerContent(payload: unknown) {
   }
 
   if (content.deleted_at) {
+    // Already so, from another tab or device: the screen asking is out of date.
+    revalidatePath("/planner");
     const tournamentId = await syncTournamentFixtureGeneratedState({
       supabase,
       accountId,
@@ -1109,6 +1111,8 @@ export async function restorePlannerContent(payload: unknown) {
   }
 
   if (!content.deleted_at) {
+    // Already so, from another tab or device: the screen asking is out of date.
+    revalidatePath("/planner");
     const tournamentId = await syncTournamentFixtureGeneratedState({
       supabase,
       accountId,

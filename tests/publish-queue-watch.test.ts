@@ -8,7 +8,9 @@ vi.mock('@/env', () => ({ env: envState }));
 vi.mock('@/lib/email/resend', () => ({ sendEmail }));
 vi.mock('@/lib/admin/audit', () => ({ logAdminEvent }));
 
-import { watchPublishQueueHeartbeat } from '@/lib/notifications/publish-queue-watch';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+import { recordPublishQueueVersion, watchPublishQueueHeartbeat } from '@/lib/notifications/publish-queue-watch';
 
 interface State {
   lastRunAt: string | null;
@@ -101,5 +103,38 @@ describe('publish queue heartbeat watch', () => {
     sendEmail.mockRejectedValueOnce(new Error('rate limited'));
     await expect(watchPublishQueueHeartbeat(stale, NOW)).rejects.toThrow('rate limited');
     expect(logAdminEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('recording the version that answered', () => {
+  function store(held: Record<string, unknown> | null) {
+    const upsert = vi.fn(async () => ({ error: null }));
+    const chain = {
+      select: () => chain,
+      eq: () => chain,
+      maybeSingle: async () => ({ data: held ? { metadata: held } : null, error: null }),
+      upsert,
+    };
+    return { client: { from: () => chain } as unknown as SupabaseClient, upsert };
+  }
+
+  it('writes nothing while the same version keeps answering', async () => {
+    const { client, upsert } = store({ running: 'v2', expected: 'v2', mismatchSince: null });
+
+    await recordPublishQueueVersion(client, 'v2', 'v2', NOW);
+
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['nothing is held yet', null],
+    ['another version answered before', { running: 'v1', expected: 'v2', mismatchSince: NOW.toISOString() }],
+    ['the app now expects another', { running: 'v2', expected: 'v1', mismatchSince: NOW.toISOString() }],
+  ])('writes when %s', async (_case, held) => {
+    const { client, upsert } = store(held);
+
+    await recordPublishQueueVersion(client, 'v2', 'v2', NOW);
+
+    expect(upsert).toHaveBeenCalledOnce();
   });
 });

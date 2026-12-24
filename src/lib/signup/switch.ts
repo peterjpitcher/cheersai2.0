@@ -163,3 +163,12 @@ export async function getSelfServeSignupSwitch(): Promise<SelfServeSignupSwitch>
   readsByRequest.set(request, read);
   return read;
 }
+
+/**
+ * The switch for a page that is built once and served from the cache for a
+ * while (the guides). It must not look at the request: doing so would make the
+ * page render for every visit. Sign-up itself always reads the live switch.
+ */
+export function getSignupSwitchForCachedPage(): Promise<SelfServeSignupSwitch> {
+  return readWithServiceClient();
+}

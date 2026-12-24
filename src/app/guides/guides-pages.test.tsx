@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/env', () => ({
   env: { server: mocks.serverEnv, client: { NEXT_PUBLIC_SITE_URL: 'https://cheers.orangejelly.co.uk' } },
 }));
-vi.mock('@/lib/signup/switch', () => ({ getSelfServeSignupSwitch: () => mocks.switchState() }));
+vi.mock('@/lib/signup/switch', () => ({ getSignupSwitchForCachedPage: () => mocks.switchState() }));
 vi.mock('@/content/guides', () => ({ listGuides: () => mocks.guides }));
 
 const indexPage = await import('@/app/guides/page');
@@ -95,6 +95,15 @@ describe('while sign-up is closed, or the switch cannot be read', () => {
     mocks.switchState.mockResolvedValue('closed');
     const { container } = render(await guidePage.default(paramsFor(planningGuide.slug)));
     expect(container.textContent).toContain('Talk to us');
+  });
+});
+
+describe('caching', () => {
+  it('serves both pages from the cache, rebuilt at most once a minute', () => {
+    for (const page of [indexPage, guidePage]) {
+      expect(page.revalidate).toBe(60);
+      expect('dynamic' in page).toBe(false);
+    }
   });
 });
 

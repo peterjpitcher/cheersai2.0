@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { useForm, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -45,7 +44,6 @@ function getConnectionFormDefaultValues(data: ManagementConnectionSummary): Mana
 }
 
 export function ManagementConnectionForm({ data }: ManagementConnectionFormProps) {
-  const router = useRouter();
   const [savePending, startSaveTransition] = useTransition();
   const [testPending, startTestTransition] = useTransition();
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -74,7 +72,6 @@ export function ManagementConnectionForm({ data }: ManagementConnectionFormProps
         }
         reset(getConnectionFormDefaultValues(result.summary));
         setSaveMessage("Management connection saved.");
-        router.refresh();
       } catch {
         // A thrown server action reaches the browser as technical text: never show it.
         setSaveMessage("We could not save the management app connection. Please try again.");
@@ -88,7 +85,6 @@ export function ManagementConnectionForm({ data }: ManagementConnectionFormProps
     startTestTransition(async () => {
       const result = await testManagementConnectionSettings();
       setTestMessage(result.message);
-      router.refresh();
     });
   };
 

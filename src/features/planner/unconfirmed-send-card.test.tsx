@@ -29,7 +29,7 @@ describe('the "Did this post go out?" card', () => {
     ['Yes, it is there', 'yes'],
     ['No, send it', 'send'],
     ['Leave it', 'leave'],
-  ])('"%s" sends that answer and refreshes the page', async (name, answer) => {
+  ])('"%s" sends that answer once', async (name, answer) => {
     render(<UnconfirmedSendCard contentId="content-1" platform="instagram" canSend />);
 
     press(name);
@@ -37,8 +37,8 @@ describe('the "Did this post go out?" card', () => {
       fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Send it now' }));
     }
 
-    await waitFor(() => expect(refresh).toHaveBeenCalled());
-    expect(answerUnconfirmedSend).toHaveBeenCalledWith({ contentId: 'content-1', answer });
+    await waitFor(() => expect(answerUnconfirmedSend).toHaveBeenCalledWith({ contentId: 'content-1', answer }));
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it('sends nothing when the duplicate warning is turned down', async () => {
@@ -63,7 +63,8 @@ describe('the "Did this post go out?" card', () => {
 
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(toast.success).not.toHaveBeenCalled();
-    expect(refresh).not.toHaveBeenCalled();
+    // Either way the card may be out of date.
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it('does not offer to send what was already accepted', () => {
