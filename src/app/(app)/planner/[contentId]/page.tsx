@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   AlertTriangle,
   Link2,
-  ChevronDown,
 } from "lucide-react";
 
 import { BelongsToCard } from "@/features/planner/belongs-to-card";
@@ -22,7 +21,9 @@ import { getGooglePostSection } from "@/lib/google-posts/post-section";
 import { listMediaAssets } from "@/lib/library/data";
 import { getOwnerSettings } from "@/lib/settings/data";
 import { canTransition } from "@/lib/publishing/state-machine";
-import { publishFailureText } from "@/lib/publishing/failure-messages";
+import { SendStatusNotice } from "@/features/planner/send-status-notice";
+import { TOO_LATE_MESSAGE } from "../../../../../supabase/functions/publish-queue/limits";
+import { needsReconnecting, publishFailureText } from "@/lib/publishing/failure-messages";
 import { DEFAULT_TIMEZONE } from "@/lib/constants";
 import { Status } from "@/components/ui/status";
 import type { ContentType } from "@/types/content";
@@ -125,7 +126,11 @@ export default async function PlannerContentPage({
   const initialTime = initialSlot.toFormat("HH:mm");
 
   const designStatus = toDesignStatus(detail.status);
-  const isFailed = detail.status === "failed" || Boolean(detail.lastError);
+  // A stored error is not a failure by itself: a post waiting to be retried carries one too.
+  const isFailed =
+    detail.status === "failed" || detail.sendState === "failed" || detail.sendState === "uncertain";
+  const isWaiting = !isFailed && (detail.status === "scheduled" || detail.status === "queued");
+  const offerReconnect = needsReconnecting({ error: detail.lastError, platform: detail.platform, placement: detail.placement });
   // The owner chose "Leave it": the platform may have this post, so the card must not say it refused it.
   const leftUnconfirmed = detail.lastError === UNCONFIRMED_LEFT_MESSAGE;
   // Plain words for the owner; Meta's own text stays in publish_jobs.last_error
@@ -135,7 +140,6 @@ export default async function PlannerContentPage({
     platform: detail.platform,
     placement: detail.placement,
   });
-  const providerResponse = detail.providerResponse ? JSON.stringify(detail.providerResponse, null, 2) : null;
   const lastAttemptedLabel = detail.lastAttemptedAt ? formatUkDateTime(detail.lastAttemptedAt) : null;
   // Only a scheduled post is going to go out by itself.
   const countdown =
@@ -201,6 +205,15 @@ export default async function PlannerContentPage({
 
       {await UnconfirmedSendSection({ contentId: detail.id, platform: detail.platform, status: detail.status })}
 
+      {isWaiting
+        ? await SendStatusNotice({
+            contentId: detail.id,
+            platform: detail.platform ?? "facebook",
+            placement: detail.placement ?? "feed",
+            lastError: detail.lastError ?? null,
+          })
+        : null}
+
       {/* ---- Recovery card (failed state) ---- */}
       {isFailed && (
         <section
@@ -234,26 +247,28 @@ export default async function PlannerContentPage({
                   <>Check {formatPlatformLabel(detail.platform)} before retrying.</>
                 ) : leftUnconfirmed ? (
                   <>We could not confirm this post went out.</>
-                ) : sendState === "held" ? (
-                  <>This post is on hold.</>
+                ) : detail.lastError === TOO_LATE_MESSAGE ? (
+                  <>This post was not sent.</>
                 ) : (
                   <>{formatPlatformLabel(detail.platform)}{" "}couldn&apos;t accept this post.</>
                 )}
               </h2>
               <p className="text-[15px]" style={{ color: "var(--c-ink-2)" }}>
                 {failureText ??
-                  "Something went wrong when we tried to publish. You can reconnect the platform or try publishing again."}
+                  "Something went wrong when we tried to publish. Try publishing again."}
               </p>
             </div>
 
             {/* Action buttons */}
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="primary" size="md" asChild>
-                <Link href="/connections">
-                  <Link2 className="h-4 w-4 shrink-0" />
-                  Reconnect {formatPlatformLabel(detail.platform)}
-                </Link>
-              </Button>
+              {offerReconnect && (
+                <Button variant="primary" size="md" asChild>
+                  <Link href="/connections">
+                    <Link2 className="h-4 w-4 shrink-0" />
+                    Reconnect {formatPlatformLabel(detail.platform)}
+                  </Link>
+                </Button>
+              )}
               {(sendState === "failed" || sendState === "uncertain") && (
                 <RetrySendButton contentId={detail.id} unconfirmed={sendState === "uncertain"} platform={detail.platform} />
               )}
@@ -282,19 +297,6 @@ export default async function PlannerContentPage({
                     {lastAttemptedLabel}
                   </span>
                 </div>
-              )}
-              {providerResponse && (
-                <>
-                  <div className="flex flex-col gap-0.5">
-                    <span className="eyebrow" style={{ color: "var(--c-ink-3)" }}>Error code</span>
-                    <span className="mono text-[12px]" style={{ color: "var(--c-ink-2)" }}>
-                      {detail.providerResponse && typeof detail.providerResponse === "object" && "code" in detail.providerResponse
-                        ? String(detail.providerResponse.code)
-                        : "—"}
-                    </span>
-                  </div>
-                  <ProviderResponseDisclosure response={providerResponse} />
-                </>
               )}
             </div>
           </div>
@@ -507,33 +509,5 @@ export default async function PlannerContentPage({
         </footer>
       )}
     </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/*  Provider response disclosure (client island)                       */
-/* ------------------------------------------------------------------ */
-
-function ProviderResponseDisclosure({ response }: { response: string }) {
-  return (
-    <details className="group">
-      <summary
-        className="inline-flex items-center gap-1 cursor-pointer text-[12px] font-medium"
-        style={{ color: "var(--c-ink-2)" }}
-      >
-        Show provider response
-        <ChevronDown className="h-3 w-3 transition-transform group-open:rotate-180" />
-      </summary>
-      <pre
-        className="mt-3 overflow-x-auto text-[11px] mono leading-relaxed p-4 rounded-lg"
-        style={{
-          backgroundColor: "var(--c-paper-2)",
-          border: "1px solid var(--c-line)",
-          color: "var(--c-ink-2)",
-        }}
-      >
-        {response}
-      </pre>
-    </details>
   );
 }

@@ -468,6 +468,8 @@ async function announceApproval(
     .insert({
       account_id: accountId,
       category: "content_approved",
+      // The owner did this themselves, so it is history and not something new to read.
+      read_at: new Date().toISOString(),
       message: scheduledIso
         ? `Draft approved and scheduled for ${formatUkDateTime(scheduledIso)}`
         : "Draft approved and queued to publish",
@@ -735,6 +737,8 @@ export async function deletePlannerContent(payload: unknown) {
     .insert({
       account_id: accountId,
       category: "content_deleted",
+      // The owner did this themselves, so it is history and not something new to read.
+      read_at: new Date().toISOString(),
       message: "Post moved to trash",
       metadata: {
         contentId,
@@ -849,6 +853,8 @@ export async function archivePlannerFailure(payload: unknown) {
     .insert({
       account_id: accountId,
       category: "content_failure_archived",
+      // The owner did this themselves, so it is history and not something new to read.
+      read_at: new Date().toISOString(),
       message: "Failed post archived",
       metadata: { contentId },
     });
@@ -1218,6 +1224,8 @@ export async function restorePlannerContent(payload: unknown) {
     .insert({
       account_id: accountId,
       category: "content_restored",
+      // The owner did this themselves, so it is history and not something new to read.
+      read_at: new Date().toISOString(),
       message: "Post restored from trash",
       metadata: {
         contentId,
@@ -1319,6 +1327,8 @@ export async function permanentlyDeletePlannerContent(payload: unknown) {
     .insert({
       account_id: accountId,
       category: "content_deleted_permanently",
+      // The owner did this themselves, so it is history and not something new to read.
+      read_at: new Date().toISOString(),
       message: "Post deleted permanently",
       metadata: {
         contentId,
@@ -1415,6 +1425,8 @@ export async function permanentlyDeleteAllTrashedPlannerContent(payload?: unknow
     .insert({
       account_id: accountId,
       category: "content_deleted_permanently",
+      // The owner did this themselves, so it is history and not something new to read.
+      read_at: new Date().toISOString(),
       message:
         contentIds.length === 1
           ? "1 trashed post deleted permanently"

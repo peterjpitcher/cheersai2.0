@@ -6,11 +6,15 @@
 
 import { NextResponse } from "next/server";
 
+import { createLogger } from "@/lib/logging";
+import { toLoggableError } from "@/lib/logging/to-error";
 import { alertRepeatedPublishFailures } from "@/lib/notifications/operator-alerts";
 import { clearResolvedNotices } from "@/lib/notifications/resolve";
 import { tellOwners } from "@/lib/notifications/tell-owners";
 import { tryCreateServiceSupabaseClient } from "@/lib/supabase/service";
 import { verifyCronAuth } from "@/lib/security/cron-auth";
+
+const logger = createLogger("notify-failures");
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -33,9 +37,8 @@ async function handle(request: Request): Promise<NextResponse> {
       return await run();
     } catch (err) {
       failed = true;
-      const message = err instanceof Error ? err.message : String(err);
-      console.error(`[notify-failures] ${name} failed:`, message);
-      return { error: message };
+      logger.error(`${name} failed`, toLoggableError(err));
+      return { error: err instanceof Error ? err.message : String(err) };
     }
   };
 

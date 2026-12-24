@@ -186,10 +186,14 @@ function GoogleVersionBody({ version, timezone, controls, onChanged, compact }: 
   };
 
   const handleSkip = async () => {
+    // One that went, or may have gone, is only taken off the list.
+    const alreadySent = version.state === "sent" || version.state === "uncertain";
     const confirmed = await confirm({
-      title: "Skip the Google version of this post?",
-      description: "It will not be sent to Google, and this cannot be undone. The Facebook post is not affected.",
-      confirmLabel: "Skip it",
+      title: alreadySent ? "Stop listing this Google post as needing attention?" : "Skip the Google version of this post?",
+      description: alreadySent
+        ? "Nothing is sent to Google, and this cannot be undone."
+        : "It will not be sent to Google, and this cannot be undone. The Facebook post is not affected.",
+      confirmLabel: alreadySent ? "Stop listing it" : "Skip it",
     });
     if (!confirmed) return;
     run("Could not skip it", () => skipGoogleVersion({ contentId: version.contentItemId }), () => {
