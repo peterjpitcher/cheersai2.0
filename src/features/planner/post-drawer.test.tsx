@@ -8,18 +8,23 @@ import { PostDrawer } from "@/features/planner/post-drawer";
 import type { PlannerContentDetail } from "@/lib/planner/data";
 
 const routerRefresh = vi.hoisted(() => vi.fn());
+const deletePlannerContentMock = vi.hoisted(() => vi.fn());
+const archivePlannerFailureMock = vi.hoisted(() => vi.fn());
+const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), dismiss: vi.fn() }));
+
+vi.mock("@/app/(app)/planner/actions", () => ({
+  archivePlannerFailure: archivePlannerFailureMock,
+  deletePlannerContent: deletePlannerContentMock,
+  restorePlannerContent: vi.fn(),
+  updatePlannerContentBody: vi.fn(),
+}));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: routerRefresh }),
 }));
 
 vi.mock("@/components/providers/toast-provider", () => ({
-  useToast: () => ({
-    success: vi.fn(),
-    error: vi.fn(),
-    info: vi.fn(),
-    dismiss: vi.fn(),
-  }),
+  useToast: () => toastMock,
 }));
 
 vi.mock("@/components/ui/sheet", () => ({
@@ -243,5 +248,48 @@ describe("<PostDrawer /> story booking prompt", () => {
 
     const overlay = await screen.findByTestId("banner-overlay");
     expect(overlay).toHaveAttribute("data-story-prompt", "");
+  });
+});
+
+describe("<PostDrawer /> deleting", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ["posted", "It stays on Instagram"],
+    ["scheduled", "It will not be published"],
+  ] as const)("asks before deleting a %s item, and does nothing when the answer is no", async (status, wording) => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    renderDrawer(makeContent({ status }));
+
+    fireEvent.click(await screen.findByRole("button", { name: /delete/i }));
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining(wording));
+    expect(deletePlannerContentMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("<PostDrawer /> archiving a failure", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it("shows why it was refused, and does not say it was archived", async () => {
+    archivePlannerFailureMock.mockResolvedValue({ error: "Answer the question first." });
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    renderDrawer(makeContent({ status: "failed" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: /archive failure/i }));
+
+    await waitFor(() =>
+      expect(toastMock.error).toHaveBeenCalledWith("Could not archive failure", { description: "Answer the question first." }),
+    );
+    expect(toastMock.success).not.toHaveBeenCalled();
   });
 });

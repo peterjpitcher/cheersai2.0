@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { DateTime } from "luxon";
 import { requireAuthContext } from "@/lib/auth/server";
 import { MEDIA_BUCKET } from "@/lib/constants";
+import { postIdsWithSentJobs } from "@/lib/content/sent-posts";
 import { isSchemaMissingError } from "@/lib/supabase/errors";
 import { tryCreateServiceSupabaseClient } from "@/lib/supabase/service";
 import {
@@ -551,6 +552,9 @@ async function loadPlannerActivity({
   }));
 }
 
+const TRASH_LIMIT = 20;
+const TRASH_PAGE = 100;
+
 async function loadTrashedPlannerContent({
   supabase,
   accountId,
@@ -558,23 +562,35 @@ async function loadTrashedPlannerContent({
   supabase: SupabaseClient;
   accountId: string;
 }): Promise<TrashedPlannerItem[]> {
-  const { data, error } = await supabase
-    .from("content_items")
-    .select("id, platform, placement, status, auto_generated, scheduled_for, deleted_at, campaigns(name), content_variants(body, media_ids)")
-    .eq("account_id", accountId)
-    .not("deleted_at", "is", null)
-    .order("deleted_at", { ascending: false })
-    .limit(20)
-    .returns<TrashedContentRow[]>();
+  // Posts that went out are kept but hidden. They are dropped before the limit,
+  // page by page, so they cannot crowd out posts that can be restored.
+  const trashedRows: TrashedContentRow[] = [];
+  for (let from = 0; trashedRows.length < TRASH_LIMIT; from += TRASH_PAGE) {
+    const { data, error } = await supabase
+      .from("content_items")
+      .select("id, platform, placement, status, auto_generated, scheduled_for, deleted_at, campaigns(name), content_variants(body, media_ids)")
+      .eq("account_id", accountId)
+      .not("deleted_at", "is", null)
+      .not("status", "in", "(posted,published,publishing)")
+      .order("deleted_at", { ascending: false })
+      // Many posts can share a deletion time: the id keeps the pages apart.
+      .order("id", { ascending: false })
+      .range(from, from + TRASH_PAGE - 1)
+      .returns<TrashedContentRow[]>();
 
-  if (error) {
-    if (isSchemaMissingError(error)) {
-      return [];
+    if (error) {
+      if (isSchemaMissingError(error)) {
+        return [];
+      }
+      throw error;
     }
-    throw error;
-  }
 
-  const trashedRows = data ?? [];
+    const page = data ?? [];
+    const sent = await postIdsWithSentJobs(supabase, page.map((row) => row.id), accountId);
+    trashedRows.push(...page.filter((row) => !sent.has(row.id)));
+    if (page.length < TRASH_PAGE) break;
+  }
+  trashedRows.splice(TRASH_LIMIT);
 
   const mediaRefs = new Map<string, ContentPreviewRef>();
   for (const row of trashedRows) {
@@ -987,7 +1003,10 @@ async function loadMediaPreviews({
   const urlRecord = await fetchSignedUrlsBatch(sortedRelativePaths);
   const urlMap = new Map(Object.entries(urlRecord));
 
-  return rows
+  // The database returns rows in its own order: show them in the order chosen.
+  const rowById = new Map(rows.map((row) => [row.id, row]));
+  return mediaIds
+    .flatMap((id) => rowById.get(id) ?? [])
     .map<PlannerContentDetail["media"][number] | null>((row) => {
       const candidates = previewCandidatesById.get(row.id) ?? [];
       for (const candidate of candidates) {

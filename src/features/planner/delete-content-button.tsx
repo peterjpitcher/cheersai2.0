@@ -15,6 +15,11 @@ export function DeleteContentButton({ contentId, className }: DeleteContentButto
   const [isPending, startTransition] = useTransition();
 
   const handleDelete = () => {
+    const confirmed = window.confirm(
+      "Delete this post? It moves to Trash, where you can restore it. If it has already been posted, it stays where it was posted.",
+    );
+    if (!confirmed) return;
+
     startTransition(async () => {
       try {
         const result = await deletePlannerContent({ contentId });
@@ -25,8 +30,8 @@ export function DeleteContentButton({ contentId, className }: DeleteContentButto
         const handleUndo = () =>
           startTransition(async () => {
             try {
-              await restorePlannerContent({ contentId });
-              toast.success("Post restored", { description: "The post is back in your planner." });
+              const restored = await restorePlannerContent({ contentId });
+              toast.success("Post restored", { description: restored?.notice ?? "The post is back in your planner." });
             } catch {
               // A thrown server action reaches the browser as technical text: never show it.
               const message = "Please try again.";

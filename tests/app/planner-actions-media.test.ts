@@ -95,7 +95,7 @@ describe("updatePlannerContentMedia", () => {
     const { supabase, calls } = createSupabaseMock({
       content_items: [
         { data: { id: contentId, account_id: "account-1", placement: "feed", status: "scheduled" }, error: null },
-        { error: null }, // updated_at bump
+        { data: [{ id: contentId }], error: null }, // the claim
       ],
       content_variants: [
         { data: { media_ids: [] }, error: null }, // currently attached (none)
@@ -154,7 +154,7 @@ describe("updatePlannerContentMedia", () => {
     const { supabase, calls } = createSupabaseMock({
       content_items: [
         { data: { id: contentId, account_id: "account-1", placement: "feed", status: "draft" }, error: null },
-        { error: null }, // updated_at bump
+        { data: [{ id: contentId }], error: null }, // the claim
       ],
       content_variants: [
         { data: { media_ids: [mediaIdA] }, error: null }, // already attached
@@ -219,9 +219,9 @@ describe("updatePlannerContentMedia", () => {
     requireAuthContextMock.mockResolvedValue({ accountId: "account-1", supabase });
 
     const { updatePlannerContentMedia } = await import("@/app/(app)/planner/actions");
-    await expect(updatePlannerContentMedia({ contentId, media: [{ assetId: mediaIdA }] })).rejects.toThrow(
-      "This post can no longer be edited.",
-    );
+    await expect(updatePlannerContentMedia({ contentId, media: [{ assetId: mediaIdA }] })).resolves.toEqual({
+      error: "This post has already been published, so it can no longer be changed.",
+    });
 
     expect(calls.some((call) => call.table === "content_variants")).toBe(false);
   });

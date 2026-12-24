@@ -29,10 +29,12 @@ vi.mock('@/lib/auth/server', () => ({
     supabase: {
       from: (table: string) => {
         state.tables.push(table);
+        let updating = false;
         const builder = {
           select: () => builder,
           eq: () => builder,
           neq: () => builder,
+          in: () => builder,
           is: () => builder,
           gte: () => builder,
           lte: () => builder,
@@ -41,6 +43,7 @@ vi.mock('@/lib/auth/server', () => ({
           returns: () => builder,
           delete: () => builder,
           update: (patch: Record<string, unknown>) => {
+              updating = true;
             state.writes.push({ table, patch });
             return builder;
           },
@@ -53,7 +56,8 @@ vi.mock('@/lib/auth/server', () => ({
             data: table === 'content_items' ? state.row : table === 'accounts' ? { timezone: 'Europe/London' } : null,
             error: null,
           }),
-          then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve),
+          then: (resolve: (value: unknown) => unknown) =>
+            Promise.resolve({ data: updating ? [{ id: 'row' }] : [], error: null }).then(resolve),
         };
         return builder;
       },

@@ -1,11 +1,36 @@
 import { NextResponse } from "next/server";
 import { DateTime } from "luxon";
 
+import { ID_CHUNK, postIdsWithSentJobs } from "@/lib/content/sent-posts";
 import { isSchemaMissingError } from "@/lib/supabase/errors";
 import { tryCreateServiceSupabaseClient } from "@/lib/supabase/service";
 import { verifyCronAuth } from "@/lib/security/cron-auth";
 
 const PURGE_WINDOW_DAYS = 7;
+/** Most posts removed in one run; anything left goes the next night. */
+const PURGE_BATCH_SIZE = 200;
+const PURGE_PAGE = 500;
+
+/** Deletes a few ids at a time, so each request stays short. */
+async function deleteInChunks(
+  service: NonNullable<ReturnType<typeof tryCreateServiceSupabaseClient>>,
+  ids: string[],
+  cutoff: string,
+): Promise<{ data: Array<{ id: string }>; error: { message: string; code?: string } | null }> {
+  const removed: Array<{ id: string }> = [];
+  for (let start = 0; start < ids.length; start += ID_CHUNK) {
+    const { data, error } = await service
+      .from("content_items")
+      .delete()
+      .in("id", ids.slice(start, start + ID_CHUNK))
+      .lt("deleted_at", cutoff)
+      .not("status", "in", "(posted,published,publishing)")
+      .select("id");
+    if (error) return { data: removed, error };
+    removed.push(...((data ?? []) as Array<{ id: string }>));
+  }
+  return { data: removed, error: null };
+}
 
 async function handle(request: Request) {
   const auth = verifyCronAuth(request);
@@ -35,11 +60,34 @@ async function purgeOldTrash(): Promise<{ status: number; body: Record<string, u
   }
 
   try {
-    const { data, error } = await service
-      .from("content_items")
-      .delete()
-      .lt("deleted_at", cutoff)
-      .select("id");
+    // A post that went out, or may have, is never purged: deleting it only
+    // hides it here. Kept posts stay in the list, so it is read page by page
+    // and they are dropped before the batch size applies.
+    const ids: string[] = [];
+    let expiredError: { message: string; code?: string } | null = null;
+    for (let from = 0; ids.length < PURGE_BATCH_SIZE; from += PURGE_PAGE) {
+      const { data: expired, error } = await service
+        .from("content_items")
+        .select("id")
+        .lt("deleted_at", cutoff)
+        .not("status", "in", "(posted,published,publishing)")
+        .order("deleted_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, from + PURGE_PAGE - 1);
+      if (error) {
+        expiredError = error;
+        break;
+      }
+      const page = ((expired ?? []) as Array<{ id: string }>).map((row) => row.id);
+      const sent = await postIdsWithSentJobs(service, page);
+      ids.push(...page.filter((id) => !sent.has(id)));
+      if (page.length < PURGE_PAGE) break;
+    }
+    ids.splice(PURGE_BATCH_SIZE);
+
+    const { data, error } = expiredError || !ids.length
+      ? { data: [], error: expiredError }
+      : await deleteInChunks(service, ids, cutoff);
 
     if (error) {
       if (isSchemaMissingError(error)) {

@@ -13,6 +13,7 @@ import {
   type CalendarPlan,
   type PlanSlot,
 } from '@/lib/content/calendar-fill';
+import { isUnconfirmedJob } from '@/lib/content/assert-editable';
 import { scheduleContentBatch } from '@/lib/content/schedule-batch';
 
 /**
@@ -27,7 +28,7 @@ import { scheduleContentBatch } from '@/lib/content/schedule-batch';
 const WAITING_JOB_STATUS = 'queued';
 /** Posts undo may bin: waiting to go out, or failed and never sent. */
 const BINNABLE_STATUSES = ['scheduled', 'failed'];
-const SENDING_JOB_STATUSES = new Set(['in_progress', 'succeeded', 'publishing', 'published']);
+const SENDING_JOB_STATUSES = new Set(['in_progress', 'uncertain', 'succeeded', 'publishing', 'published']);
 
 const copyEntrySchema = z.object({ body: z.string() }).passthrough();
 const slotSchema = z.object({
@@ -126,13 +127,15 @@ interface ItemRow {
 async function readJobs(db: SupabaseClient, accountId: string, ids: string[]): Promise<Map<string, string[]>> {
   const { data, error } = await db
     .from('publish_jobs')
-    .select('content_item_id, status')
+    .select('content_item_id, status, error_code')
     .eq('account_id', accountId)
     .in('content_item_id', ids);
   if (error) throw new Error(error.message);
   const jobs = new Map<string, string[]>();
-  for (const job of (data ?? []) as Array<{ content_item_id: string; status: string }>) {
-    jobs.set(job.content_item_id, [...(jobs.get(job.content_item_id) ?? []), job.status]);
+  for (const job of (data ?? []) as Array<{ content_item_id: string; status: string; error_code?: string | null }>) {
+    // A send nobody has confirmed counts as under way.
+    const status = isUnconfirmedJob(job) ? 'uncertain' : job.status;
+    jobs.set(job.content_item_id, [...(jobs.get(job.content_item_id) ?? []), status]);
   }
   return jobs;
 }

@@ -185,7 +185,12 @@ export function PlannerContentComposer({ detail, ownerTimezone, mediaLibrary }: 
     setError(null);
     startSaveCopyTransition(async () => {
       try {
-        await updatePlannerContentBody({ contentId: detail.id, body: trimmed });
+        const result = await updatePlannerContentBody({ contentId: detail.id, body: trimmed });
+        if ("error" in result && result.error) {
+          setError(result.error);
+          toast.error("Save failed", { description: result.error });
+          return;
+        }
         setBaseline(trimmed);
         setBody(trimmed);
         toast.success("Post copy updated", {
@@ -390,8 +395,10 @@ export function PlannerContentComposer({ detail, ownerTimezone, mediaLibrary }: 
                     // Auto-save dirty copy before approval
                     if (isDirty && canEditCopy) {
                       const trimmed = body.trim();
-                      if (!trimmed.length) throw new Error("Post copy cannot be empty.");
-                      await updatePlannerContentBody({ contentId: detail.id, body: trimmed });
+                      if (!trimmed.length) return { error: "Post copy cannot be empty." };
+                      const result = await updatePlannerContentBody({ contentId: detail.id, body: trimmed });
+                      // A copy that could not be saved must not be approved in its old form.
+                      if ("error" in result && result.error) return { error: result.error };
                       setBaseline(trimmed);
                       setBody(trimmed);
                     }
@@ -444,6 +451,7 @@ export function PlannerContentComposer({ detail, ownerTimezone, mediaLibrary }: 
                     }))}
                     mediaLibrary={mediaLibrary}
                     placement={detail.placement}
+                    platform={detail.platform}
                     returnToPlannerAfterSave={false}
                     disableRouterRefresh
                     onUpdated={handleMediaUpdated}

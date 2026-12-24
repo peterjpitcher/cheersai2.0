@@ -21,6 +21,7 @@ interface PlannerMediaSwapButtonProps {
   contentId: string;
   initialMedia: PlannerEditorMedia;
   placement: PlannerContentDetail["placement"];
+  platform?: string | null;
   disabled?: boolean;
   buttonLabel?: string;
   ariaLabel?: string;
@@ -36,6 +37,7 @@ export function PlannerMediaSwapButton({
   contentId,
   initialMedia,
   placement,
+  platform,
   disabled = false,
   buttonLabel = "Edit",
   ariaLabel,
@@ -181,6 +183,7 @@ export function PlannerMediaSwapButton({
                       initialMedia={initialMedia}
                       mediaLibrary={library ?? []}
                       placement={placement}
+                      platform={platform}
                       returnToPlannerAfterSave={false}
                       disableRouterRefresh
                       onUpdated={handleUpdated}

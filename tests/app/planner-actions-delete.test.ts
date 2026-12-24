@@ -17,57 +17,41 @@ vi.mock('next/cache', () => ({
 
 type QueryResult = { data?: unknown; error?: unknown };
 
-function createSupabaseMock(results: QueryResult[]) {
+/**
+ * Each table answers its reads from its own queue (the last answer repeats), and
+ * every write reports one changed row, so a test states only what was read.
+ */
+function createSupabaseMock(reads: Record<string, QueryResult[]>) {
   const calls: Array<{ table: string; method: string; args: unknown[] }> = [];
-  let resultIndex = 0;
+  const cursors: Record<string, number> = {};
 
-  function nextResult(): QueryResult {
-    const result = results[resultIndex] ?? { data: null, error: null };
-    resultIndex += 1;
-    return result;
+  function nextRead(table: string): QueryResult {
+    const queue = reads[table] ?? [];
+    const index = cursors[table] ?? 0;
+    cursors[table] = index + 1;
+    return queue[Math.min(index, queue.length - 1)] ?? { data: null, error: null };
   }
 
   function createBuilder(table: string): Record<string, unknown> {
     const builder: Record<string, unknown> = {};
+    let writing = false;
 
-    for (const method of [
-      'select',
-      'update',
-      'delete',
-      'insert',
-      'eq',
-      'in',
-      'filter',
-      'contains',
-      'is',
-      'not',
-      'limit',
-      'returns',
-    ]) {
+    for (const method of ['select', 'update', 'delete', 'insert', 'eq', 'in', 'filter', 'contains', 'is', 'not', 'limit', 'returns']) {
       builder[method] = vi.fn((...args: unknown[]) => {
         calls.push({ table, method, args });
+        if (method === 'update' || method === 'delete' || method === 'insert') writing = true;
         return builder;
       });
     }
 
-    builder.maybeSingle = vi.fn(() => {
-      calls.push({ table, method: 'maybeSingle', args: [] });
-      return Promise.resolve(nextResult());
-    });
-
-    builder.then = vi.fn((resolve, reject) => Promise.resolve(nextResult()).then(resolve, reject));
+    const settle = () => (writing ? { data: [{ id: 'row' }], error: null } : nextRead(table));
+    builder.maybeSingle = vi.fn(() => Promise.resolve(settle()));
+    builder.then = vi.fn((resolve, reject) => Promise.resolve(settle()).then(resolve, reject));
 
     return builder;
   }
 
-  const supabase = {
-    from: vi.fn((table: string) => {
-      calls.push({ table, method: 'from', args: [table] });
-      return createBuilder(table);
-    }),
-  };
-
-  return { supabase, calls };
+  return { supabase: { from: vi.fn((table: string) => createBuilder(table)) }, calls };
 }
 
 describe('planner delete/restore tournament sync', () => {
@@ -87,26 +71,26 @@ describe('planner delete/restore tournament sync', () => {
   });
 
   it('marks a tournament fixture ungenerated when its last active planner post is trashed', async () => {
-    const { supabase, calls } = createSupabaseMock([
-      {
-        data: {
-          id: contentId,
-          account_id: 'account-1',
-          status: 'scheduled',
-          scheduled_for: '2026-06-11T19:00:00.000Z',
-          placement: 'feed',
-          platform: 'facebook',
-          deleted_at: null,
-          prompt_context: promptContext,
+    const { supabase, calls } = createSupabaseMock({
+      content_items: [
+        {
+          data: {
+            id: contentId,
+            account_id: 'account-1',
+            status: 'scheduled',
+            scheduled_for: '2026-06-11T19:00:00.000Z',
+            placement: 'feed',
+            platform: 'facebook',
+            deleted_at: null,
+            prompt_context: promptContext,
+          },
+          error: null,
         },
-        error: null,
-      },
-      { error: null },
-      { error: null },
-      { data: [], error: null },
-      { error: null },
-      { error: null },
-    ]);
+        { data: [], error: null }, // the posts still covering the fixture
+      ],
+      publish_jobs: [{ data: [], error: null }],
+    });
+
 
     requireAuthContextMock.mockResolvedValue({
       accountId: 'account-1',
@@ -133,25 +117,25 @@ describe('planner delete/restore tournament sync', () => {
   });
 
   it('marks a tournament fixture generated again when a trashed tournament post is restored', async () => {
-    const { supabase, calls } = createSupabaseMock([
-      {
-        data: {
-          id: contentId,
-          account_id: 'account-1',
-          status: 'draft',
-          scheduled_for: '2026-06-11T19:00:00.000Z',
-          placement: 'feed',
-          platform: 'facebook',
-          deleted_at: '2026-05-23T17:00:00.000Z',
-          prompt_context: promptContext,
+    const { supabase, calls } = createSupabaseMock({
+      content_items: [
+        {
+          data: {
+            id: contentId,
+            account_id: 'account-1',
+            status: 'draft',
+            scheduled_for: '2026-06-11T19:00:00.000Z',
+            placement: 'feed',
+            platform: 'facebook',
+            deleted_at: '2026-05-23T17:00:00.000Z',
+            prompt_context: promptContext,
+          },
+          error: null,
         },
-        error: null,
-      },
-      { error: null },
-      { data: [{ id: contentId }], error: null },
-      { error: null },
-      { error: null },
-    ]);
+        { data: [{ id: contentId }], error: null },
+      ],
+    });
+
 
     requireAuthContextMock.mockResolvedValue({
       accountId: 'account-1',
@@ -173,22 +157,12 @@ describe('planner delete/restore tournament sync', () => {
   });
 
   it('archives a failed post by resolving jobs, trashing content, and dismissing alerts', async () => {
-    const { supabase, calls } = createSupabaseMock([
-      {
-        data: {
-          id: contentId,
-          account_id: 'account-1',
-          status: 'failed',
-          deleted_at: null,
-          prompt_context: null,
-        },
-        error: null,
-      },
-      { error: null },
-      { error: null },
-      { error: null },
-      { error: null },
-    ]);
+    const { supabase, calls } = createSupabaseMock({
+      content_items: [
+        { data: { id: contentId, account_id: 'account-1', status: 'failed', deleted_at: null, prompt_context: null }, error: null },
+      ],
+    });
+
 
     requireAuthContextMock.mockResolvedValue({
       accountId: 'account-1',
@@ -234,7 +208,7 @@ describe('planner delete/restore tournament sync', () => {
   });
 });
 
-describe('deletePlannerContent from the post page (onlyIfUnpublished)', () => {
+describe('deletePlannerContent', () => {
   const contentId = '44444444-4444-4444-8444-444444444444';
   const liveRow = (status: string) => ({
     id: contentId,
@@ -249,56 +223,61 @@ describe('deletePlannerContent from the post page (onlyIfUnpublished)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.resetModules();
   });
 
-  it.each(['publishing', 'posted'])('refuses a %s post and writes nothing', async (status) => {
-    const { supabase, calls } = createSupabaseMock([{ data: liveRow(status), error: null }]);
+  async function remove(status: string, jobs: QueryResult[], onlyIfUnpublished?: boolean) {
+    const { supabase, calls } = createSupabaseMock({ content_items: [{ data: liveRow(status), error: null }], publish_jobs: jobs });
     requireAuthContextMock.mockResolvedValue({ supabase, accountId: 'account-1' });
     const { deletePlannerContent } = await import('@/app/(app)/planner/actions');
+    const result = await deletePlannerContent({ contentId, ...(onlyIfUnpublished ? { onlyIfUnpublished } : {}) });
+    const writes = calls.filter((call) => ['update', 'delete', 'insert'].includes(call.method));
+    return { result, calls, writes };
+  }
 
-    const result = await deletePlannerContent({ contentId, onlyIfUnpublished: true });
+  const jobsOf = (...statuses: string[]): QueryResult => ({ data: statuses.map((status, i) => ({ id: `job-${i}`, status })), error: null });
 
-    expect(result).toEqual({ error: 'This post is being published or has already gone out, so it can no longer be cancelled.' });
-    expect(calls.some((call) => ['update', 'delete', 'insert'].includes(call.method))).toBe(false);
+  const SENDING = 'This post is being sent right now. Wait a minute, then check the planner.';
+
+  it.each([
+    ['publishing post', 'publishing', 'queued', SENDING],
+    ['post whose job the sender has taken', 'scheduled', 'in_progress', SENDING],
+    ['post whose job may already have gone out', 'scheduled', 'uncertain', 'We could not confirm whether this post went out. Open it and answer the question first.'],
+  ])('refuses a %s for every caller and writes nothing', async (_label, status, job, message) => {
+    for (const onlyIfUnpublished of [undefined, true]) {
+      const { result, writes } = await remove(status, [jobsOf(job)], onlyIfUnpublished);
+      expect(result).toEqual({ error: message });
+      expect(writes).toEqual([]);
+    }
   });
 
-  it('refuses a scheduled post whose job the worker has already taken', async () => {
-    const { supabase, calls } = createSupabaseMock([
-      { data: liveRow('scheduled'), error: null },
-      { data: [{ id: 'job-1' }], error: null },
-    ]);
-    requireAuthContextMock.mockResolvedValue({ supabase, accountId: 'account-1' });
-    const { deletePlannerContent } = await import('@/app/(app)/planner/actions');
+  it('will not cancel a post that has gone out', async () => {
+    const { result, writes } = await remove('posted', [jobsOf('succeeded')], true);
 
-    const result = await deletePlannerContent({ contentId, onlyIfUnpublished: true });
-
-    expect(result).toEqual({ error: 'This post is being sent right now, so it can no longer be cancelled.' });
-    expect(calls).toContainEqual({ table: 'publish_jobs', method: 'in', args: ['status', ['in_progress', 'succeeded']] });
-    expect(calls.some((call) => ['update', 'delete', 'insert'].includes(call.method))).toBe(false);
+    expect(result).toEqual({ error: 'This post has already been published, so it can no longer be changed.' });
+    expect(writes).toEqual([]);
   });
 
-  it('cancels a scheduled post with no job under way', async () => {
-    const { supabase, calls } = createSupabaseMock([
-      { data: liveRow('scheduled'), error: null },
-      { data: [], error: null },
-    ]);
-    requireAuthContextMock.mockResolvedValue({ supabase, accountId: 'account-1' });
-    const { deletePlannerContent } = await import('@/app/(app)/planner/actions');
+  it('hides a posted item, says so, and keeps the record of the send', async () => {
+    const { result, calls } = await remove('posted', [jobsOf('succeeded')]);
 
-    const result = await deletePlannerContent({ contentId, onlyIfUnpublished: true });
-
-    expect(result).toMatchObject({ ok: true, contentId });
-    expect(calls).toContainEqual({ table: 'content_items', method: 'update', args: [expect.objectContaining({ deleted_at: expect.any(String) })] });
+    expect(result).toMatchObject({ ok: true, posted: true });
+    // Only jobs that sent nothing may be removed.
+    expect(calls).toContainEqual({ table: 'publish_jobs', method: 'in', args: ['status', ['queued', 'scheduled', 'pending', 'failed', 'held']] });
   });
 
-  it('keeps the old behaviour for other callers: no status check', async () => {
-    const { supabase, calls } = createSupabaseMock([{ data: liveRow('posted'), error: null }]);
-    requireAuthContextMock.mockResolvedValue({ supabase, accountId: 'account-1' });
-    const { deletePlannerContent } = await import('@/app/(app)/planner/actions');
+  it('deletes a waiting post, writing only while it is still in a deletable status', async () => {
+    const { result, calls } = await remove('scheduled', [jobsOf('queued'), jobsOf()]);
 
-    const result = await deletePlannerContent({ contentId });
+    expect(result).toMatchObject({ ok: true, posted: false });
+    expect(calls).toContainEqual({ table: 'content_items', method: 'is', args: ['deleted_at', null] });
+    expect(calls.find((call) => call.table === 'content_items' && call.method === 'in')?.args[1]).not.toContain('publishing');
+  });
 
-    expect(result).toMatchObject({ ok: true, contentId });
-    expect(calls.some((call) => call.table === 'publish_jobs' && call.method === 'in')).toBe(false);
+  it('puts the post back when the sender takes its job during the delete', async () => {
+    const { result, calls } = await remove('scheduled', [jobsOf('queued'), jobsOf('in_progress')]);
+
+    expect(result).toEqual({ error: 'This post is being sent right now. Wait a minute, then check the planner.' });
+    expect(calls).toContainEqual({ table: 'content_items', method: 'update', args: [expect.objectContaining({ deleted_at: null })] });
   });
 });

@@ -37,6 +37,14 @@ import { isInFlightStatus, isPublishedContentStatus, isPublishedJobStatus } from
 import type { TournamentFixture } from '@/types/tournament';
 import type { Tournament } from '@/types/tournament';
 import { isMetaPlatform } from '@/lib/platforms/registry';
+import {
+  EDITABLE_CONTENT_STATUSES,
+  EDIT_REFUSALS,
+  isUnconfirmedJob,
+  type PublishJobState,
+} from '@/lib/content/assert-editable';
+import { jobToRearm, rearmPublishJob } from '@/lib/content/publish-job-rearm';
+import { getPublishReadinessIssues } from '@/lib/publishing/preflight';
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -621,6 +629,25 @@ export async function publishNowFixture(
       return { success: false, error: 'No unpublished content found for this fixture' };
     }
 
+    // The same readiness rules as every other way of sending. Checked for all
+    // of them first, so nothing goes out half a set and nothing is left unsaid.
+    for (const item of unpublishedItems) {
+      const itemPlatform = (item.platform as string) ?? 'facebook';
+      if (!isMetaPlatform(itemPlatform)) continue;
+      const placement = (item.placement as 'feed' | 'story' | null) ?? 'feed';
+      const issues = await getPublishReadinessIssues({
+        supabase,
+        accountId,
+        contentId: item.id as string,
+        platform: itemPlatform,
+        placement,
+      });
+      if (issues.length) {
+        const where = `${itemPlatform === 'instagram' ? 'Instagram' : 'Facebook'} ${placement === 'story' ? 'story' : 'post'}`;
+        return { success: false, error: `Nothing was sent. ${where}: ${issues.map((issue) => issue.message).join(' ')}` };
+      }
+    }
+
     const legacyQueue = await isLegacyPublishQueue(supabase);
     let enqueuedCount = 0;
 
@@ -649,11 +676,15 @@ export async function publishNowFixture(
 
       const { data: existingJobs, error: existingJobsError } = await supabase
         .from('publish_jobs')
-        .select('id, status')
+        .select('id, status, error_code, last_error, created_at')
         .eq('content_item_id', itemId)
         .order('created_at', { ascending: false });
 
       if (existingJobsError) return { success: false, error: existingJobsError.message };
+      // Sending again before the owner has answered could post it twice.
+      if ((existingJobs ?? []).some(isUnconfirmedJob)) {
+        return { success: false, error: EDIT_REFUSALS.unconfirmed };
+      }
 
       const alreadyPublished = (existingJobs ?? []).some((job: Record<string, unknown>) =>
         isPublishedJobStatus(job.status),
@@ -669,7 +700,7 @@ export async function publishNowFixture(
         continue;
       }
 
-      const { error: contentUpdateError } = await supabase
+      const { data: queuedRows, error: contentUpdateError } = await supabase
         .from('content_items')
         .update({
           status: 'queued',
@@ -677,39 +708,40 @@ export async function publishNowFixture(
           scheduled_at: nowIso,
           updated_at: nowIso,
         })
-        .eq('id', itemId);
+        .eq('id', itemId)
+        .eq('account_id', accountId)
+        .in('status', [...EDITABLE_CONTENT_STATUSES])
+        .is('deleted_at', null)
+        .select('id');
 
       if (contentUpdateError) return { success: false, error: contentUpdateError.message };
+      // It moved on since it was read (being sent, sent or deleted): leave it.
+      if (!queuedRows?.length) continue;
 
-      const reusableJob = (existingJobs ?? []).find((job: Record<string, unknown>) =>
-        !isPublishedJobStatus(job.status) && !isInFlightStatus(job.status),
-      );
+      const reusableJob = jobToRearm((existingJobs ?? []) as PublishJobState[]);
 
-      if (reusableJob?.id) {
-        const { error: jobUpdateError } = await supabase
-          .from('publish_jobs')
-          .update({
-            account_id: accountId,
-            variant_id: variantRow.id,
-            placement,
-            status: 'queued',
-            scheduled_at: nowIso,
-            next_attempt_at: nowIso,
-            idempotency_key: idempotencyKey,
-            last_error: null,
-            error_message: null,
-            error_code: null,
-            attempt: 0,
-            retry_count: 0,
-            updated_at: nowIso,
-          })
-          .eq('id', reusableJob.id as string);
-
-        if (jobUpdateError) return { success: false, error: jobUpdateError.message };
+      if (reusableJob) {
+        const rearmed = await rearmPublishJob(supabase, reusableJob, {
+          account_id: accountId,
+          variant_id: variantRow.id,
+          placement,
+          status: 'queued',
+          scheduled_at: nowIso,
+          next_attempt_at: nowIso,
+          idempotency_key: idempotencyKey,
+          last_error: null,
+          error_message: null,
+          error_code: null,
+          attempt: 0,
+          retry_count: 0,
+          updated_at: nowIso,
+        });
+        // No row: the sender took the job after it was read.
+        if (!rearmed) return { success: false, error: EDIT_REFUSALS.sending };
 
         if (!legacyQueue) {
           await dispatchToQStash({
-            jobId: reusableJob.id as string,
+            jobId: reusableJob.id,
             deduplicationId: idempotencyKey,
           });
         }

@@ -52,7 +52,12 @@ export function PlannerContentBodyForm({ contentId, initialBody, status, placeme
 
     startTransition(async () => {
       try {
-        await updatePlannerContentBody({ contentId, body: trimmed });
+        const result = await updatePlannerContentBody({ contentId, body: trimmed });
+        if ("error" in result && result.error) {
+          setError(result.error);
+          toast.error("Save failed", { description: result.error });
+          return;
+        }
         setBaseline(trimmed);
         setBody(trimmed);
         setFeedback("Post copy saved");

@@ -28,7 +28,11 @@ vi.mock('@/lib/auth/server', () => ({
             state.writes.push(`insert ${table}`);
             return builder;
           },
+          in: () => builder,
+          is: () => builder,
+          returns: () => builder,
           maybeSingle: async () => ({ data: state.row, error: null }),
+          then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve),
         };
         return builder;
       },

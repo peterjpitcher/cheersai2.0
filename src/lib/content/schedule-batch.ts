@@ -20,6 +20,8 @@ import { isBlockedPlatform, isCreatablePlatform, type CreatablePlatform } from '
 import { isSendPlatform } from '@/lib/platform-send/model';
 import { PIN_MESSAGES } from '@/lib/publishing/pin';
 import { sendMediaProblem } from '@/lib/publishing/send-media';
+import { hasTimePassed, metaFeedPostIssues, POST_MESSAGES } from '@/lib/publishing/post-rules';
+import { isMetaPlatform } from '@/lib/platforms/registry';
 
 /**
  * Scheduling a batch of posts: the one path that writes planner content for
@@ -192,6 +194,15 @@ async function rollbackCreatedScheduledBatch({
   }
 }
 
+/** "That time has passed", naming the posts it applies to. */
+function timePassedMessage(times: string[]): string {
+  const named = times
+    .map((iso) => DateTime.fromISO(iso, { setZone: true }).setZone(DEFAULT_TIMEZONE))
+    .filter((at) => at.isValid)
+    .map((at) => at.toFormat('ccc d LLL, HH:mm'));
+  return named.length ? `${POST_MESSAGES.timePassed} (${named.join('; ')})` : POST_MESSAGES.timePassed;
+}
+
 /**
  * Everything checked before a batch writes anything: the brief, the event-order
  * rule, the slot cap and overlay text. Returns the reason to refuse, or null.
@@ -267,6 +278,12 @@ export async function scheduleContentBatch(
   const invalid = validateScheduleBatch({ contentType, brief, slotCopies });
   if (invalid) return { error: invalid };
 
+  // A time that has gone would be sent at once. Posting now is its own mode.
+  if (mode === 'schedule') {
+    const passed = slotCopies.filter((slot) => hasTimePassed(slot.scheduledAt));
+    if (passed.length) return { error: timePassedMessage(passed.map((slot) => slot.scheduledAt)) };
+  }
+
   const placements = resolveBatchPlacements(contentType, brief);
 
   const eligiblePlatforms = await schedulablePlatforms(supabase, accountId, platforms);
@@ -336,6 +353,35 @@ export async function scheduleContentBatch(
       const types = (slot.mediaIds ?? selectedMediaIds).map((id) => mediaTypes.get(id));
       const problem = sendMediaProblem(platform, types);
       if (problem) return { error: problem };
+    }
+  }
+
+  const ctaLinks = readPlatformCtaLinks(brief);
+  const ctaLabel = typeof brief.ctaLabel === 'string' ? brief.ctaLabel : undefined;
+  // The words each post will carry, built once so the check and the write agree.
+  const feedBody = (platform: CreatablePlatform, slot: ScheduleSlotCopy, copy: PlatformCopy[CreatablePlatform]): string => {
+    // A Facebook post's own link, when the management app made one for its slot.
+    const postLink = platform === 'facebook' ? input.facebookPostLinks?.get(slot.slotKey) : undefined;
+    // A caption the owner edited is published as written, so the post's link goes into it too.
+    const slotCopy = postLink && copy && typeof copy.publishBodyOverride === 'string'
+      ? { ...copy, publishBodyOverride: withPostLink(copy.publishBodyOverride, ctaLinks.facebook, postLink) }
+      : copy;
+    return slotCopy ? composePublishBody(platform, slotCopy, { ctaLinks: slotLinks(platform, slot), contentType, ctaLabel }) : '';
+  };
+  const slotLinks = (platform: CreatablePlatform, slot: ScheduleSlotCopy) => {
+    const postLink = platform === 'facebook' ? input.facebookPostLinks?.get(slot.slotKey) : undefined;
+    return postLink ? { ...ctaLinks, facebook: postLink } : ctaLinks;
+  };
+
+  // Facebook's and Instagram's own rules for feed posts, so nothing is
+  // scheduled that the sender would refuse or send only part of.
+  if (makes('feed')) {
+    for (const platform of eligiblePlatforms.filter(isMetaPlatform)) {
+      for (const slot of slotCopies) {
+        const types = (slot.mediaIds ?? selectedMediaIds).map((id) => mediaTypes.get(id));
+        const [issue] = metaFeedPostIssues(platform, types, feedBody(platform, slot, slot.copy[platform]));
+        if (issue) return { error: issue.message };
+      }
     }
   }
 
@@ -575,25 +621,17 @@ export async function scheduleContentBatch(
     slotMedia: string[],
     placement: 'feed' | 'story',
   ): string[] => (placement === 'story' ? slotMedia.slice(0, 1) : slotMedia);
-  const ctaLinks = readPlatformCtaLinks(brief);
-  const ctaLabel = typeof brief.ctaLabel === 'string' ? brief.ctaLabel : undefined;
-
   const variantPayloads = insertedItems.map((item, index) => {
     const { slotIdx, platform, placement } = slotPlatformIndex[index];
     const slot = slotCopies[slotIdx];
     const copy = platform === 'pinterest' ? pins[slotIdx] : slot.copy[platform];
-    // A Facebook post's own link, when the management app made one for its slot.
+    const slotCtaLinks = slotLinks(platform, slot);
     const postLink = platform === 'facebook' ? input.facebookPostLinks?.get(slot.slotKey) : undefined;
-    const slotCtaLinks = postLink ? { ...ctaLinks, facebook: postLink } : ctaLinks;
-    // A caption the owner edited is published as written, so the post's link goes into it too.
+    // The stored copy carries the post's own link too, as the body does.
     const slotCopy = postLink && copy && typeof copy.publishBodyOverride === 'string'
       ? { ...copy, publishBodyOverride: withPostLink(copy.publishBodyOverride, ctaLinks.facebook, postLink) }
       : copy;
-    const body = placement === 'story'
-      ? ''
-      : slotCopy
-      ? composePublishBody(platform, slotCopy, { ctaLinks: slotCtaLinks, contentType, ctaLabel })
-      : '';
+    const body = placement === 'story' ? '' : feedBody(platform, slot, copy);
     const previewData = placement === 'story'
       ? null
       : slotCopy

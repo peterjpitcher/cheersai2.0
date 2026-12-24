@@ -4,10 +4,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { evaluateConnectionMetadata } from "@/lib/connections/metadata";
 import { hasTokenValue } from "@/lib/connections/readiness";
 import { lintContent } from "@/lib/ai/content-rules";
+import type { LintIssue } from "@/lib/ai/content-rules";
+import { extractDirectLinks } from "@/lib/utils/social-links";
 import type { InstantPostAdvancedOptions } from "@/lib/create/schema";
 import type { CreatablePlatform, MetaPlatform } from '@/lib/platforms/registry';
 import { PINTEREST_ID_PATTERN, PIN_MESSAGES, pinFieldProblem } from "@/lib/publishing/pin";
 import { LINKEDIN_MAX_IMAGES, SEND_MEDIA_MESSAGES } from "@/lib/publishing/send-media";
+import { metaCaptionLimitIssues, metaFeedMediaIssues } from "@/lib/publishing/post-rules";
 
 type Provider = MetaPlatform;
 type Placement = "feed" | "story";
@@ -23,6 +26,11 @@ interface PublishReadinessParams {
   contentId: string;
   platform: CreatablePlatform;
   placement: Placement;
+  /**
+   * The owner has already scheduled this post, so an unverified claim in it (a
+   * food time, sold out, 18+) was their choice. Left out, such a claim refuses it.
+   */
+  alreadyApproved?: boolean;
 }
 
 const PROVIDER_LABELS: Record<Provider, string> = {
@@ -41,13 +49,14 @@ export async function getPublishReadinessIssues({
   contentId,
   platform,
   placement,
+  alreadyApproved = false,
 }: PublishReadinessParams): Promise<PublishReadinessIssue[]> {
   if (platform === "linkedin") {
-    return getLinkedInReadinessIssues({ supabase, accountId, contentId, platform, placement });
+    return getLinkedInReadinessIssues({ supabase, accountId, contentId, platform, placement, alreadyApproved });
   }
 
   if (platform === "pinterest") {
-    return getPinterestReadinessIssues({ supabase, accountId, contentId, platform, placement });
+    return getPinterestReadinessIssues({ supabase, accountId, contentId, platform, placement, alreadyApproved });
   }
 
   const issues: PublishReadinessIssue[] = [];
@@ -99,6 +108,7 @@ export async function getPublishReadinessIssues({
   const variantData = await loadVariantData({ supabase, contentId });
   const mediaIds = variantData.mediaIds;
   const body = variantData.body;
+  const previewData = variantData.previewData;
   const { promptContext, scheduledFor } = await loadContentContext({ supabase, contentId });
   const screeningIssue = await getTournamentContentIssue(supabase, accountId, promptContext);
   if (screeningIssue) issues.push({ code: 'screening_review_required', message: screeningIssue });
@@ -112,7 +122,7 @@ export async function getPublishReadinessIssues({
     advanced: (promptContext?.advanced as Partial<InstantPostAdvancedOptions>) ?? undefined,
     scheduledFor,
   });
-  if (!lint.pass) {
+  if (lint.issues.some((issue) => blocksPublishing(issue, body, promptContext, previewData, alreadyApproved))) {
     issues.push({
       code: "lint_failed",
       message: "Post copy failed quality checks. Regenerate the content before scheduling.",
@@ -126,14 +136,21 @@ export async function getPublishReadinessIssues({
     });
   }
 
+  if (placement === "feed") {
+    issues.push(...metaCaptionLimitIssues(platform, body));
+  }
+
   if (!mediaIds.length) {
-    issues.push({
-      code: "media_missing",
-      message:
-        placement === "story"
-          ? "Stories require one processed image. Add a story image before scheduling."
-          : "Attach at least one media asset before scheduling.",
-    });
+    // Facebook takes a post of words alone; Instagram and stories need a picture.
+    if (placement === "story" || platform === "instagram") {
+      issues.push({
+        code: "media_missing",
+        message:
+          placement === "story"
+            ? "Stories require one processed image. Add a story image before scheduling."
+            : "Attach at least one media asset before scheduling.",
+      });
+    }
     return issues;
   }
 
@@ -151,6 +168,10 @@ export async function getPublishReadinessIssues({
       message: "One or more media assets are missing. Reattach media before scheduling.",
     });
     return issues;
+  }
+
+  if (placement === "feed") {
+    issues.push(...metaFeedMediaIssues(mediaAssets.map((asset) => asset.media_type)));
   }
 
   if (placement === "story") {
@@ -172,6 +193,48 @@ export async function getPublishReadinessIssues({
   }
 
   return issues;
+}
+
+/**
+ * The links the composer was allowed to put in this post: the ones in the brief,
+ * the post's own link stored with its wording, and any the owner typed there.
+ */
+function allowedLinks(
+  promptContext: Record<string, unknown> | null,
+  previewData: Record<string, unknown> | null,
+): Set<string> {
+  const record = (value: unknown): Record<string, unknown> =>
+    value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const context = record(promptContext);
+  const preview = record(previewData);
+  const sources = [
+    context.ctaUrl,
+    context.linkInBioUrl,
+    preview.ctaUrl,
+    record(preview.structuredCopy).publishBodyOverride,
+    ...[context.brief, preview.brief].flatMap((brief) => Object.values(record(record(brief).ctaLinks))),
+  ];
+  return new Set(sources.flatMap((value) => (typeof value === "string" ? extractDirectLinks(value) : [])));
+}
+
+/**
+ * Whether a copy check stops a post going out. The rest are advice to whoever is
+ * writing, and the composer's own wording trips several of them. Only what is
+ * never publishable stops it, along with a link nobody gave the post and wording
+ * over the platform's length.
+ */
+function blocksPublishing(
+  issue: LintIssue,
+  body: string,
+  promptContext: Record<string, unknown> | null,
+  previewData: Record<string, unknown> | null,
+  alreadyApproved: boolean,
+): boolean {
+  if (issue.severity === "error" || issue.code === "char_limit") return true;
+  if (issue.code.startsWith("claim_")) return !alreadyApproved;
+  if (issue.code !== "url_disallowed") return false;
+  const allowed = allowedLinks(promptContext, previewData);
+  return extractDirectLinks(body).some((link) => !allowed.has(link));
 }
 
 interface SendConnectionRow {
@@ -233,6 +296,7 @@ async function getLinkedInReadinessIssues({
   accountId,
   contentId,
   placement,
+  alreadyApproved = false,
 }: PublishReadinessParams): Promise<PublishReadinessIssue[]> {
   if (placement === "story") {
     return [{ code: "story_unsupported", message: "LinkedIn has no stories." }];
@@ -242,7 +306,7 @@ async function getLinkedInReadinessIssues({
   const { issue } = await checkSendConnection({ supabase, accountId, platform: "linkedin" });
   if (issue) issues.push(issue);
 
-  const { body, mediaIds } = await loadVariantData({ supabase, contentId });
+  const { body, mediaIds, previewData } = await loadVariantData({ supabase, contentId });
   const { promptContext, scheduledFor } = await loadContentContext({ supabase, contentId });
   if (!body.trim().length) {
     issues.push({ code: "body_missing", message: "Add post copy before scheduling." });
@@ -256,8 +320,9 @@ async function getLinkedInReadinessIssues({
     advanced: (promptContext?.advanced as Partial<InstantPostAdvancedOptions>) ?? undefined,
     scheduledFor,
   });
-  if (!lint.pass) {
-    const tooLong = lint.issues.some((issue) => issue.code === "char_limit");
+  const blocking = lint.issues.filter((issue) => blocksPublishing(issue, body, promptContext, previewData, alreadyApproved));
+  if (blocking.length) {
+    const tooLong = blocking.some((issue) => issue.code === "char_limit");
     issues.push({
       code: "lint_failed",
       message: tooLong
@@ -288,6 +353,7 @@ async function getPinterestReadinessIssues({
   accountId,
   contentId,
   placement,
+  alreadyApproved = false,
 }: PublishReadinessParams): Promise<PublishReadinessIssue[]> {
   if (placement === "story") {
     return [{ code: "story_unsupported", message: "Pinterest has no stories." }];
@@ -316,7 +382,7 @@ async function getPinterestReadinessIssues({
     issues.push({ code: "board_missing", message: PIN_MESSAGES.boardMissing });
   }
 
-  const { body, mediaIds } = await loadVariantData({ supabase, contentId });
+  const { body, mediaIds, previewData } = await loadVariantData({ supabase, contentId });
   const { promptContext, scheduledFor } = await loadContentContext({ supabase, contentId });
   if (!body.trim().length) {
     issues.push({ code: "body_missing", message: "Add post copy before scheduling." });
@@ -330,8 +396,9 @@ async function getPinterestReadinessIssues({
     advanced: (promptContext?.advanced as Partial<InstantPostAdvancedOptions>) ?? undefined,
     scheduledFor,
   });
-  if (!lint.pass) {
-    const tooLong = lint.issues.some((issue) => issue.code === "char_limit");
+  const blocking = lint.issues.filter((issue) => blocksPublishing(issue, body, promptContext, previewData, alreadyApproved));
+  if (blocking.length) {
+    const tooLong = blocking.some((issue) => issue.code === "char_limit");
     issues.push({
       code: "lint_failed",
       message: tooLong
@@ -441,14 +508,14 @@ async function loadVariantData({
 }: {
   supabase: SupabaseClient;
   contentId: string;
-}): Promise<{ mediaIds: string[]; body: string }> {
+}): Promise<{ mediaIds: string[]; body: string; previewData: Record<string, unknown> | null }> {
   const { data, error } = await supabase
     .from("content_variants")
-    .select("media_ids, body")
+    .select("media_ids, body, preview_data")
     .eq("content_item_id", contentId)
     .order("updated_at", { ascending: false })
     .limit(1)
-    .maybeSingle<{ media_ids: string[] | null; body: string | null }>();
+    .maybeSingle<{ media_ids: string[] | null; body: string | null; preview_data: Record<string, unknown> | null }>();
 
   if (error) {
     throw error;
@@ -457,6 +524,7 @@ async function loadVariantData({
   return {
     mediaIds: data?.media_ids ?? [],
     body: data?.body ?? "",
+    previewData: data?.preview_data ?? null,
   };
 }
 

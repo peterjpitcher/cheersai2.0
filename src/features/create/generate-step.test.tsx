@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { DateTime } from "luxon";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 
 import { generateContent, regenerateWithModifier } from "@/app/actions/ai-generate";
 import { ToastProvider } from "@/components/providers/toast-provider";
@@ -67,6 +67,16 @@ function storyReadyAsset(id: string, overrides: Partial<MediaAssetSummary> = {})
     ...overrides,
   });
 }
+
+// A card refuses a time that has passed, so the clock is set before the slots used here.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-05-20T09:00:00Z"));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 afterEach(() => {
   cleanup();
@@ -1071,8 +1081,6 @@ describe("<GenerateStep /> with a platform that has no copy", () => {
     ["a LinkedIn caption that was emptied", "linkedin", { body: "FB body" }, { ...written, publishBodyOverride: "" }, "LinkedIn"],
     ["LinkedIn that has its copy", "linkedin", { body: "FB body" }, written, null],
     ["Facebook ticked after a LinkedIn only generation", "linkedin", { body: "" }, written, "Facebook"],
-    ["an emptied Facebook caption, the owner's choice", "linkedin", { body: "", publishBodyOverride: "" }, written, null],
-    ["a blank Facebook body with no LinkedIn copy, as before", "instagram", { body: "" }, undefined, null],
   ])("handles %s", (_label, second, facebook, linkedin, missing) => {
     render(
       <ToastProvider>
@@ -1094,7 +1102,7 @@ describe("<GenerateStep /> with a platform that has no copy", () => {
             },
           ]}
           onSlotCopiesChange={vi.fn()}
-          selectedMediaIds={[]}
+          selectedMediaIds={["media-1"]}
           publishMode="schedule"
           isContextStale={false}
           onGeneratedWithContext={vi.fn()}
@@ -1111,7 +1119,106 @@ describe("<GenerateStep /> with a platform that has no copy", () => {
 
     const button = screen.getByRole("button", { name: /Schedule approved/ });
     expect((button as HTMLButtonElement).disabled).toBe(missing !== null);
-    expect(screen.queryByRole("alert")?.textContent ?? "").toContain(missing ? `No ${missing} copy yet` : "");
+    const alerts = screen.queryAllByRole("alert").map((alert) => alert.textContent).join(" ");
+    if (missing) expect(alerts).toContain(`No ${missing} copy yet`);
+    else expect(alerts).toBe("");
+  });
+});
+
+describe("<GenerateStep /> rules on the card", () => {
+  function renderCard({
+    platforms = ["facebook", "instagram"],
+    facebook = "Quiz on Monday.",
+    mediaIds = ["media-1"],
+    date = "2099-06-01",
+    library = [mediaAsset("media-1"), mediaAsset("media-2")],
+    approved = true,
+  } = {}): void {
+    render(
+      <ToastProvider>
+        <GenerateStep
+          contentId="draft-1"
+          contentBrief={{ contentType: "instant_post", platforms } as unknown as ContentBrief}
+          selectedSlots={[{ key: "slot-1", date, time: "17:00", source: "manual" }]}
+          generatedSlotCopies={[
+            {
+              slotKey: "slot-1",
+              scheduledAt: `${date}T16:00:00.000Z`,
+              status: "ready",
+              approved,
+              copy: { facebook: { body: facebook }, instagram: { body: "Quiz on Monday." } },
+            },
+          ]}
+          onSlotCopiesChange={vi.fn()}
+          selectedMediaIds={mediaIds}
+          publishMode="schedule"
+          isContextStale={false}
+          onGeneratedWithContext={vi.fn()}
+          onSaveDraft={vi.fn()}
+          onScheduleAll={vi.fn()}
+          onQueueAll={vi.fn()}
+          isSubmitting={false}
+          accountId="acc-1"
+          libraryItems={library}
+          bannerDefaults={null}
+        />
+      </ToastProvider>,
+    );
+  }
+
+  it.each([
+    ["an Instagram post with no picture", { mediaIds: [] }, "Attach at least one media asset before scheduling."],
+    ["two pictures", { mediaIds: ["media-1", "media-2"] }, "Facebook and Instagram posts carry one image."],
+    ["a video", { library: [mediaAsset("media-1", { mediaType: "video" })] }, "can only carry images, not video."],
+    ["an empty caption", { facebook: "" }, "Add post copy before scheduling."],
+    ["a time that has passed", { date: "2026-05-01" }, "That time has passed. Choose a new time."],
+  ])("says what is wrong with %s and will not schedule it", (_label, options, message) => {
+    renderCard(options);
+
+    expect(screen.getAllByRole("alert").map((alert) => alert.textContent).join(" ")).toContain(message);
+    expect(screen.getByRole("button", { name: /Schedule approved/ })).toBeDisabled();
+  });
+
+  it("says LinkedIn is not available on a story reopened with it ticked", () => {
+    render(
+      <ToastProvider>
+        <GenerateStep
+          contentId="draft-1"
+          contentBrief={{ contentType: "story", platforms: ["facebook", "linkedin"] } as unknown as ContentBrief}
+          selectedSlots={[{ key: "slot-1", date: "2099-06-01", time: "17:00", source: "manual" }]}
+          generatedSlotCopies={[
+            {
+              slotKey: "slot-1",
+              scheduledAt: "2099-06-01T16:00:00.000Z",
+              status: "ready",
+              approved: true,
+              copy: { facebook: { body: "" }, instagram: { body: "" } },
+            },
+          ]}
+          onSlotCopiesChange={vi.fn()}
+          selectedMediaIds={["media-1"]}
+          publishMode="schedule"
+          isContextStale={false}
+          onGeneratedWithContext={vi.fn()}
+          onSaveDraft={vi.fn()}
+          onScheduleAll={vi.fn()}
+          onQueueAll={vi.fn()}
+          isSubmitting={false}
+          accountId="acc-1"
+          libraryItems={[]}
+          bannerDefaults={null}
+        />
+      </ToastProvider>,
+    );
+
+    expect(screen.getByText(/is not available for stories/)).toHaveTextContent("LinkedIn is not available for stories.");
+  });
+
+  it("schedules a post with one picture, words and a time to come", () => {
+    renderCard();
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: /Schedule approved/ })).toBeEnabled();
   });
 });
 

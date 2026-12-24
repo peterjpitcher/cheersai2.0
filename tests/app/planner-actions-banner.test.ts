@@ -31,7 +31,7 @@ function createSupabaseMock(plan: Record<string, QueryResult[]>) {
   function createBuilder(table: string): Record<string, unknown> {
     const builder: Record<string, unknown> = {};
 
-    for (const method of ["select", "update", "eq", "in", "returns"]) {
+    for (const method of ["select", "update", "eq", "in", "is", "returns"]) {
       builder[method] = vi.fn((...args: unknown[]) => {
         calls.push({ table, method, args });
         return builder;
@@ -67,7 +67,10 @@ describe("updatePlannerBannerConfig", () => {
 
   function stub(status = "scheduled") {
     const mock = createSupabaseMock({
-      content_items: [{ data: { id: contentItemId, account_id: "account-1", status }, error: null }],
+      content_items: [
+        { data: { id: contentItemId, account_id: "account-1", status }, error: null },
+        { data: [{ id: contentItemId }], error: null }, // the claim
+      ],
       content_variants: [{ error: null }],
     });
     requireAuthContextMock.mockResolvedValue({ accountId: "account-1", supabase: mock.supabase });
@@ -153,7 +156,10 @@ describe("updatePlannerBannerConfig", () => {
   it("tells the owner in plain words, and logs the database detail, when the save fails", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     const mock = createSupabaseMock({
-      content_items: [{ data: { id: contentItemId, account_id: "account-1", status: "scheduled" }, error: null }],
+      content_items: [
+        { data: { id: contentItemId, account_id: "account-1", status: "scheduled" }, error: null },
+        { data: [{ id: contentItemId }], error: null }, // the claim
+      ],
       content_variants: [{ error: { message: "permission denied for table content_variants", code: "42501" } }],
     });
     requireAuthContextMock.mockResolvedValue({ accountId: "account-1", supabase: mock.supabase });
@@ -174,7 +180,7 @@ describe("updatePlannerBannerConfig", () => {
     const { updatePlannerBannerConfig } = await import("@/app/(app)/planner/actions");
     const result = await updatePlannerBannerConfig({ ...base, enabled: true, textOverride: null });
 
-    expect(result.error).toBe("This post can no longer be edited.");
+    expect(result.error).toBe("This post has already been published, so it can no longer be changed.");
     expect(updatePayload(calls)).toBeUndefined();
   });
 });

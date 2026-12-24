@@ -474,3 +474,19 @@ describe('GET /api/cron/platform-send', () => {
     expect((await get(headers)).status).toBe(500);
   });
 });
+
+describe('a post deleted as it is claimed', () => {
+  it('is not sent, and the claim is given back', async () => {
+    const { world, post, run } = setup();
+    world.db.beforeUpdate = (table) => {
+      // Deleted in the moment the job is claimed.
+      if (table !== 'platform_send_jobs') return;
+      world.db.tables.content_items.find((row) => row.id === post)!.deleted_at = START;
+    };
+
+    await run();
+
+    expect(world.send).not.toHaveBeenCalled();
+    expect(world.job(post)).toMatchObject({ state: 'pending', attempts: 0 });
+  });
+});

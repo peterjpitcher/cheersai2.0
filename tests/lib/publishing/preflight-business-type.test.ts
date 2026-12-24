@@ -26,13 +26,14 @@ function fakeSupabase(businessType: string | null): SupabaseClient {
   } as unknown as SupabaseClient;
 }
 
-const codesFor = async (businessType: string | null): Promise<string[]> => {
+const codesFor = async (businessType: string | null, alreadyApproved?: boolean): Promise<string[]> => {
   const issues = await getPublishReadinessIssues({
     supabase: fakeSupabase(businessType),
     accountId: "account-1",
     contentId: "content-1",
     platform: "facebook",
     placement: "feed",
+    alreadyApproved,
   });
   return issues.map((issue) => issue.code);
 };
@@ -40,6 +41,10 @@ const codesFor = async (businessType: string | null): Promise<string[]> => {
 describe("preflight food-time check by business type", () => {
   it.each([null, "pub"])("still refuses unverified food times for a hospitality brand (%j)", async (type) => {
     expect(await codesFor(type)).toContain("lint_failed");
+  });
+
+  it("does not stop a post the owner already scheduled over a food time", async () => {
+    expect(await codesFor("pub", true)).not.toContain("lint_failed");
   });
 
   it("does not apply it to a general business", async () => {

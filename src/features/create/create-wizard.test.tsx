@@ -70,7 +70,16 @@ vi.mock('@/features/create/steps/brief-step', () => ({
     </button>
   ),
 }));
-vi.mock('@/features/create/steps/media-step', () => ({ MediaStep: () => null }));
+// Attaches one picture, which an Instagram post needs.
+vi.mock('@/features/create/steps/media-step', async () => {
+  const { useEffect } = await import('react');
+  return {
+    MediaStep: ({ onMediaChange }: { onMediaChange: (ids: string[]) => void }) => {
+      useEffect(() => onMediaChange(['media-1']), [onMediaChange]);
+      return null;
+    },
+  };
+});
 vi.mock('@/features/create/steps/schedule-step', () => ({
   ScheduleStep: ({
     onPublishModeChange,

@@ -62,7 +62,9 @@ function createSupabaseMock(plan: Record<string, QueryResult[]>) {
         }
         writes.push(write);
       }
-      return nextFor(table);
+      const result = nextFor(table);
+      // An update that asks for its rows gets one back unless the test queued otherwise.
+      return write?.op === "update" && table === "content_items" && !result.error && result.data == null ? { ...result, data: [{ id: "row" }] } : result;
     };
     for (const method of ["select", "neq", "gte", "lte", "order", "limit", "returns"]) {
       builder[method] = vi.fn(() => builder);
@@ -143,7 +145,7 @@ describe("updatePlannerContentSchedule", () => {
 
     // No job is created, and none is touched.
     expect(enqueueMock).not.toHaveBeenCalled();
-    expect(mock.tablesTouched).not.toContain("publish_jobs");
+    expect(mock.writes.some((write) => write.table === "publish_jobs")).toBe(false);
   });
 
   it("leaves a stopped job alone when a draft moves", async () => {
@@ -163,7 +165,7 @@ describe("updatePlannerContentSchedule", () => {
     const { updatePlannerContentSchedule } = await loadActions();
     await updatePlannerContentSchedule({ contentId: CONTENT_ID, date: "2026-09-29", time: "12:30" });
 
-    expect(mock.tablesTouched).not.toContain("publish_jobs");
+    expect(mock.writes.some((write) => write.table === "publish_jobs")).toBe(false);
     expect(enqueueMock).not.toHaveBeenCalled();
   });
 
@@ -187,7 +189,8 @@ describe("updatePlannerContentSchedule", () => {
     expect(contentUpdate?.payload).toMatchObject({ status: "scheduled" });
     const jobUpdate = mock.writes.find((write) => write.table === "publish_jobs");
     expect(jobUpdate?.payload).toMatchObject({ status: "queued", next_attempt_at: "2026-09-29T11:30:00.000Z", attempt: 0, hold_reason: null, error_message: null, error_code: null });
-    expect(jobUpdate?.filters).toContainEqual(["eq", "content_item_id", CONTENT_ID]);
+    expect(jobUpdate?.filters).toContainEqual(["eq", "id", "job-1"]);
+    expect(jobUpdate?.filters).toContainEqual(["eq", "status", "queued"]);
     expect(enqueueMock).not.toHaveBeenCalled();
   });
 
@@ -277,7 +280,8 @@ describe("approveDraftContent", () => {
       hold_reason: null,
       resolved_at: null,
     });
-    expect(rearm?.filters).toContainEqual(["in", "id", ["job-1"]]);
+    expect(rearm?.filters).toContainEqual(["eq", "id", "job-1"]);
+    expect(rearm?.filters).toContainEqual(["eq", "status", status]);
     expect(enqueueMock).not.toHaveBeenCalled();
 
     // The post is scheduled before its job goes back in the queue, so the

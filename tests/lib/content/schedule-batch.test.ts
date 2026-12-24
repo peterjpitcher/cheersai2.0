@@ -98,6 +98,9 @@ const library = {
 };
 
 beforeEach(() => {
+  // The batch refuses times that have passed, so the clock is set before the slots used here.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-01T09:00:00Z'));
   enqueueAndDispatch.mockReset();
   enqueueAndDispatch.mockResolvedValue(undefined);
 });
