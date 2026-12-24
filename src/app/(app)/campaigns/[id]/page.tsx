@@ -705,7 +705,7 @@ function PerformanceRow({
       />
       <MetricTableCell
         label="Cost/booking"
-        value={formatPounds(performance.costPerConversion)}
+        value={performance.conversions > 0 ? formatPounds(performance.costPerConversion) : 'No bookings yet'}
         tone={getTone('costPerConversion', performance.costPerConversion, toneSource)}
       />
       <MetricTableCell
@@ -720,7 +720,7 @@ function PerformanceRow({
       />
       <MetricTableCell
         label="CPC"
-        value={formatPounds(performance.cpc)}
+        value={performance.clicks > 0 ? formatPounds(performance.cpc) : 'No clicks yet'}
         tone={getTone('cpc', performance.cpc, toneSource)}
       />
       <MetricTableCell label="Spend" value={formatPounds(performance.spend)} />
@@ -734,7 +734,7 @@ function PerformanceRow({
 function MetricTableCell({ label, value, tone = 'neutral' }: { label: string; value: string; tone?: PerformanceTone }) {
   return (
     <td data-label={label} className={`px-3 py-3 text-right tabular-nums ${STACKED_CELL}`} style={{ borderBottom: '1px solid var(--c-line)' }}>
-      <span className={`inline-flex min-w-16 justify-end rounded-md px-2 py-1 metric-${tone}`}>
+      <span className={`inline-flex min-w-16 justify-end rounded-md px-2 py-1 max-md:min-w-0 max-md:justify-start max-md:[&.metric-neutral]:px-0 metric-${tone}`}>
         {value}
       </span>
     </td>

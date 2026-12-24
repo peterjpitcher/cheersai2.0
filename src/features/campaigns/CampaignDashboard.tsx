@@ -534,11 +534,11 @@ function FocusBlock({
 
       <dl className="mt-3 grid gap-2 sm:grid-cols-3">
         {metrics.map(([metricLabel, value]) => (
-          <div key={metricLabel}>
+          <div key={metricLabel} className="min-w-0">
             <dt className="text-[11px]" style={{ color: 'var(--c-ink-3)' }}>
               {metricLabel}
             </dt>
-            <dd className="truncate text-sm font-semibold tabular-nums" style={{ color: 'var(--c-ink)' }}>
+            <dd className="break-words text-sm font-semibold tabular-nums" style={{ color: 'var(--c-ink)' }}>
               {value}
             </dd>
           </div>
@@ -1470,7 +1470,7 @@ function comparableCostPerBooking(performance: CampaignPerformanceMetrics) {
 }
 
 function metricPill(tone: PerformanceTone) {
-  const base = 'inline-flex min-w-14 justify-end rounded-md px-2 py-1 text-xs tabular-nums';
+  const base = 'inline-flex min-w-14 justify-end rounded-md px-2 py-1 text-xs tabular-nums max-md:min-w-0 max-md:justify-start max-md:[&.metric-neutral]:px-0';
   if (tone === 'best') return `${base} font-semibold metric-best`;
   if (tone === 'good') return `${base} metric-good`;
   if (tone === 'weak') return `${base} metric-weak`;
