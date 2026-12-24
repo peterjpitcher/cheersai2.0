@@ -95,6 +95,12 @@ export function FixtureRow({
   // Determine if this is the next upcoming fixture
   const isNext = contentStatus === 'ready' && fixture.showing && fixture.teamsConfirmed;
 
+  /** Say why, and redraw: part of the work may have been done before it stopped. */
+  function failed(message: string): void {
+    setError(message);
+    router.refresh();
+  }
+
   async function handleSaveAndGenerate() {
     setLoading(true);
     setError(null);
@@ -110,11 +116,11 @@ export function FixtureRow({
         contentRevision: editRevision,
       });
       if (!result.success) {
-        setError(result.error ?? 'Generation failed');
+        failed(result.error ?? 'Generation failed');
       }
       setEditing(false);
     } catch (err) {
-      setError(callFailed(err));
+      failed(callFailed(err));
     } finally {
       setLoading(false);
     }
@@ -141,13 +147,13 @@ export function FixtureRow({
       });
 
       if (!result.success) {
-        setError(result.error ?? 'Generation failed');
+        failed(result.error ?? 'Generation failed');
         return;
       }
 
       router.refresh();
     } catch (err) {
-      setError(callFailed(err));
+      failed(callFailed(err));
     } finally {
       setLoading(false);
     }
@@ -170,12 +176,12 @@ export function FixtureRow({
       // Said no to the question: keep what was typed.
       if (!result) return;
       if (!result.success) {
-        setError(result.error ?? 'Save failed');
+        failed(result.error ?? 'Save failed');
       }
       tell(result.notice);
       setEditing(false);
     } catch (err) {
-      setError(callFailed(err));
+      failed(callFailed(err));
     } finally {
       setLoading(false);
     }
@@ -188,11 +194,11 @@ export function FixtureRow({
       const result = await run((options) => toggleFixtureShowing(tournament.id, fixture.id, !fixture.showing, options));
       if (!result) return;
       if (!result.success) {
-        setError(result.error ?? 'Update failed');
+        failed(result.error ?? 'Update failed');
       }
       tell(result.notice);
     } catch (err) {
-      setError(callFailed(err));
+      failed(callFailed(err));
     } finally {
       setLoading(false);
     }
@@ -204,13 +210,13 @@ export function FixtureRow({
     try {
       const result = await publishNowFixture(tournament.id, fixture.id);
       if (!result.success) {
-        setError(result.error ?? 'Publish failed');
+        failed(result.error ?? 'Publish failed');
         return;
       }
       tell(result.notice);
       router.refresh();
     } catch (err) {
-      setError(callFailed(err));
+      failed(callFailed(err));
     } finally {
       setLoading(false);
     }
@@ -257,10 +263,10 @@ export function FixtureRow({
     try {
       const result = await deleteFixture(tournament.id, fixture.id);
       if (!result.success) {
-        setError(result.error ?? 'Delete failed');
+        failed(result.error ?? 'Delete failed');
       }
     } catch (err) {
-      setError(callFailed(err));
+      failed(callFailed(err));
     } finally {
       setLoading(false);
     }

@@ -16,7 +16,8 @@ vi.mock('@/app/actions/tournament', () => ({
   ...actions, deleteFixture: vi.fn(),
   getFixturePreview: vi.fn(), getFixtureScreeningPreview: vi.fn(),
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }), unstable_rethrow: () => {} }));
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh }), unstable_rethrow: () => {} }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
 const actions = vi.hoisted(() => ({ updateFixture: vi.fn(), publishNowFixture: vi.fn(), saveAndGenerateFixture: vi.fn() }));
 vi.mock('@/components/providers/toast-provider', () => ({ useToast: () => toast }));
@@ -79,6 +80,20 @@ describe('publishing now', () => {
 
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('14:30'));
     expect(toast.success).toHaveBeenCalledWith('Facebook post will go at 14:30, the next free time.');
+  });
+});
+
+describe('a change that stops part of the way', () => {
+  it.each([
+    ['is refused', () => actions.publishNowFixture.mockResolvedValue({ success: false, error: '1 sent. Instagram post: no picture.' })],
+    ['throws', () => actions.publishNowFixture.mockRejectedValue(new Error('network down'))],
+  ])('redraws the list when it %s, so what was done shows', async (_name, arrange) => {
+    arrange();
+    renderRow('football', {}, 'past_due');
+    fireEvent.click(screen.getByRole('button', { name: 'Publish Now' }));
+
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('alert').textContent).toMatch(/1 sent|could not confirm/i);
   });
 });
 
