@@ -102,3 +102,50 @@ describe("publishToInstagram", () => {
     expect(fetchMock.mock.calls[2][0]).toBe("https://graph.facebook.com/v24.0/ig-123/media_publish");
   });
 });
+
+describe("publishToInstagram and the point of no return", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("awaits beforePublish after the container exists and before publishing it", async () => {
+    const order: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      order.push(url.endsWith("/media_publish") ? "publish" : "container");
+      return response(200, { id: "id-1" });
+    }));
+    const { publishToInstagram } = await loadProvider();
+
+    await publishToInstagram(request({
+      beforePublish: async (reference) => {
+        order.push(`record ${reference.creationId}`);
+      },
+    }));
+
+    expect(order).toEqual(["container", "record id-1", "publish"]);
+  });
+
+  it("does not publish when beforePublish fails", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(response(200, { id: "id-1" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { publishToInstagram } = await loadProvider();
+
+    await expect(publishToInstagram(request({ beforePublish: () => Promise.reject(new Error("not recorded")) })))
+      .rejects.toThrow("not recorded");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["the answer is lost", () => Promise.reject(new TypeError("fetch failed"))],
+    ["Meta answers 500", () => Promise.resolve(response(500, { error: { message: "No", code: 2 } }))],
+  ])("does not call publish a second time when %s", async (_name, publish) => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response(200, { id: "id-1" }))
+      .mockImplementation(publish);
+    vi.stubGlobal("fetch", fetchMock);
+    const { publishToInstagram } = await loadProvider();
+
+    await expect(publishToInstagram(request())).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});

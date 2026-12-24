@@ -10,6 +10,7 @@ import {
 
 import { BelongsToCard } from "@/features/planner/belongs-to-card";
 import { GoogleVersionSection } from "@/features/planner/google-version-section";
+import { UnconfirmedSendSection } from "@/features/planner/unconfirmed-send-section";
 import { PlannerContentScheduleForm } from "@/features/planner/content-schedule-form";
 import { PlannerContentComposer } from "@/features/planner/planner-content-composer";
 import { PlannerMediaSwapButton } from "@/features/planner/planner-media-swap-button";
@@ -30,6 +31,8 @@ import { PlatformDot } from "@/components/ui/platform-dot";
 import { Button } from "@/components/ui/button";
 import { MediaFrameImage, MediaFrameVideo } from "@/components/media/media-frame";
 import { formatUkDateTime } from "@/lib/utils/date";
+
+import { UNCONFIRMED_LEFT_MESSAGE } from "../../../../../supabase/functions/_shared/publish-unconfirmed";
 
 /* ------------------------------------------------------------------ */
 /*  Status mapping: PlannerItem status → DesignStatus for Status chip  */
@@ -123,6 +126,8 @@ export default async function PlannerContentPage({
 
   const designStatus = toDesignStatus(detail.status);
   const isFailed = detail.status === "failed" || Boolean(detail.lastError);
+  // The owner chose "Leave it": the platform may have this post, so the card must not say it refused it.
+  const leftUnconfirmed = detail.lastError === UNCONFIRMED_LEFT_MESSAGE;
   // Plain words for the owner; Meta's own text stays in publish_jobs.last_error
   // for support (tasks/SPEC-plain-publish-failures.md).
   const failureText = publishFailureText({
@@ -194,6 +199,8 @@ export default async function PlannerContentPage({
         </p>
       </header>
 
+      {await UnconfirmedSendSection({ contentId: detail.id, platform: detail.platform, status: detail.status })}
+
       {/* ---- Recovery card (failed state) ---- */}
       {isFailed && (
         <section
@@ -225,6 +232,8 @@ export default async function PlannerContentPage({
               <h2 className="text-[15px] font-semibold" style={{ color: "var(--c-ink)" }}>
                 {sendState === "uncertain" ? (
                   <>Check {formatPlatformLabel(detail.platform)} before retrying.</>
+                ) : leftUnconfirmed ? (
+                  <>We could not confirm this post went out.</>
                 ) : sendState === "held" ? (
                   <>This post is on hold.</>
                 ) : (
@@ -251,7 +260,10 @@ export default async function PlannerContentPage({
               {canPublishNow && !sendState && (
                 <PublishNowButton
                   contentId={detail.id}
-                  label="Try again now"
+                  label={leftUnconfirmed ? "Send it again" : "Try again now"}
+                  confirmMessage={leftUnconfirmed
+                    ? `Check ${formatPlatformLabel(detail.platform)} first. If the post is already there, sending it again will post it twice. Send it now?`
+                    : undefined}
                   variant="secondary"
                   icon="retry"
                 />

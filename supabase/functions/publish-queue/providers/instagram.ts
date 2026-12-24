@@ -14,6 +14,7 @@ export async function publishToInstagram({
   auth,
   connectionMetadata,
   placement,
+  beforePublish,
 }: ProviderPublishRequest): Promise<ProviderPublishResult> {
   if (!auth.accessToken) {
     throw new Error("Missing Instagram access token");
@@ -93,6 +94,7 @@ export async function publishToInstagram({
     await delay(IMAGE_CONTAINER_PUBLISH_DELAY_MS);
   }
 
+  await beforePublish?.({ creationId });
   const publishJson = await publishContainerWithRetry(publishUrl, publishParams);
 
   const externalId = publishJson?.id;

@@ -13,6 +13,7 @@ import { withPostLink } from '@/lib/content/post-links';
 import { buildPreviewData, composePublishBody, needsCopy } from '@/lib/publishing/compose-body';
 import { checkSendConnection } from '@/lib/publishing/preflight';
 import { readPlatformCtaLinks } from '@/lib/publishing/copy-rules';
+import { discardUnsentJobs } from '@/lib/publishing/discard-unsent';
 import { enqueueAndDispatch } from '@/lib/publishing/queue';
 import type { ContentType, Platform, PlatformCopy } from '@/types/content';
 import { preparePins, type PinCopy } from '@/lib/content/schedule-pins';
@@ -36,6 +37,7 @@ const logger = createLogger('schedule-batch');
 export const SCHEDULE_MESSAGES = {
   scheduleFailed: 'We could not schedule your posts, so nothing was scheduled. Please try again.',
   mediaCheckFailed: 'We could not check your selected images. Please try again.',
+  partlySending: 'We could not schedule everything. Some posts had already started sending, so they were kept. Check the planner before trying again.',
 } as const;
 
 export interface ScheduleSlotCopy {
@@ -147,6 +149,7 @@ function takesPlacement(platform: CreatablePlatform, placement: 'feed' | 'story'
 interface RollbackOptions {
   supabase: ReturnType<typeof Object>;
   contentItemIds: string[];
+  accountId: string;
   campaignId: string | null;
   deleteCampaign: boolean;
 }
@@ -160,29 +163,26 @@ interface RollbackOptions {
 async function rollbackCreatedScheduledBatch({
   supabase,
   contentItemIds,
+  accountId,
   campaignId,
   deleteCampaign,
-}: RollbackOptions): Promise<void> {
-  const db = supabase as {
-    from: (table: string) => {
-      delete: () => {
-        in: (col: string, vals: string[]) => Promise<{ error: unknown }>;
-        eq: (col: string, val: string) => Promise<{ error: unknown }>;
-      };
-    };
-  };
+}: RollbackOptions): Promise<number> {
+  const db = supabase as SupabaseClient;
+  let kept: string[] = [];
 
   try {
-    // 1. Delete publish_jobs for these content items
-    await db.from('publish_jobs').delete().in('content_item_id', contentItemIds);
+    // 1. Delete the jobs nothing has taken. A post being sent, or sent, stays.
+    const unsent = await discardUnsentJobs(db, accountId, contentItemIds);
+    kept = unsent.kept;
+    const ids = unsent.discard;
     // 2. Delete content_media_attachments
-    await db.from('content_media_attachments').delete().in('content_item_id', contentItemIds);
+    await db.from('content_media_attachments').delete().in('content_item_id', ids);
     // 3. Delete content_variants
-    await db.from('content_variants').delete().in('content_item_id', contentItemIds);
+    await db.from('content_variants').delete().in('content_item_id', ids);
     // 4. Delete content_items
-    await db.from('content_items').delete().in('id', contentItemIds);
-    // 5. Delete campaign if one was created
-    if (deleteCampaign && campaignId) {
+    await db.from('content_items').delete().in('id', ids);
+    // 5. Delete the campaign, unless a kept post still belongs to it
+    if (deleteCampaign && campaignId && !kept.length) {
       await db.from('campaigns').delete().eq('id', campaignId);
     }
   } catch (rollbackErr) {
@@ -192,6 +192,7 @@ async function rollbackCreatedScheduledBatch({
       { contentItemIds, campaignId, error: rollbackErr },
     );
   }
+  return kept.length;
 }
 
 /** "That time has passed", naming the posts it applies to. */
@@ -684,6 +685,7 @@ export async function scheduleContentBatch(
     await rollbackCreatedScheduledBatch({
       supabase,
       contentItemIds: insertedItems.map((i) => i.id),
+      accountId,
       campaignId,
       deleteCampaign: createdCampaign,
     });
@@ -746,14 +748,15 @@ export async function scheduleContentBatch(
         publishError instanceof Error ? publishError.message : publishError,
       );
 
-      await rollbackCreatedScheduledBatch({
+      const kept = await rollbackCreatedScheduledBatch({
         supabase,
         contentItemIds: insertedItems.map((i) => i.id),
+        accountId,
         campaignId,
         deleteCampaign: createdCampaign,
       });
 
-      return { error: SCHEDULE_MESSAGES.scheduleFailed };
+      return { error: kept ? SCHEDULE_MESSAGES.partlySending : SCHEDULE_MESSAGES.scheduleFailed };
     }
   }
 

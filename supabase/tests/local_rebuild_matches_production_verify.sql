@@ -15,7 +15,7 @@ begin
   end if;
   if (select pg_get_constraintdef(oid) from pg_constraint
        where conrelid = 'public.publish_jobs'::regclass and conname = 'publish_jobs_status_check')
-     is distinct from 'CHECK ((status = ANY (ARRAY[''queued''::text, ''in_progress''::text, ''succeeded''::text, ''failed''::text, ''held''::text])))' then
+     is distinct from 'CHECK ((status = ANY (ARRAY[''queued''::text, ''in_progress''::text, ''succeeded''::text, ''failed''::text, ''held''::text, ''uncertain''::text])))' then
     raise exception 'publish_jobs_status_check differs from production';
   end if;
   if (select format_type(atttypid, atttypmod) from pg_attribute

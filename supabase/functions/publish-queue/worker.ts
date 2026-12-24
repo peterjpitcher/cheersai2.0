@@ -3,6 +3,10 @@
 import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { DateTime } from "https://esm.sh/luxon@3.7.2";
 
+import {
+    UNCONFIRMED_ERROR_CODE,
+    UNCONFIRMED_MESSAGE,
+} from "../_shared/publish-unconfirmed.ts";
 import { legacyTournamentContentIssue } from "./tournament-freshness.ts";
 import { decryptVaultToken } from "./vault-decrypt.ts";
 import { publishToFacebook } from "./providers/facebook.ts";
@@ -63,7 +67,16 @@ export interface PublishJobRow {
     variant_id: string;
 }
 
-type ContentStatus = "draft" | "scheduled" | "publishing" | "posted" | "failed";
+type StuckJobRow = {
+    id: string;
+    content_item_id: string;
+    attempt: number | null;
+    placement: "feed" | "story";
+    provider_response: unknown;
+    updated_at: string;
+}
+
+type ContentStatus = "draft" | "scheduled" | "queued" | "publishing" | "posted" | "failed";
 
 type VariantRow = {
     id: string;
@@ -134,6 +147,8 @@ type MediaRow = {
 }
 
 type NewPublishJobRow = {
+    account_id: string;
+    idempotency_key: string;
     content_item_id: string;
     variant_id: string;
     status: "queued";
@@ -159,6 +174,35 @@ export function isMissingColumnError(error: unknown): boolean {
     const code = (error as { code?: string }).code;
     return code === "42703" || code === "PGRST204";
 }
+
+/** A database or storage read that failed: the post is fine and is tried again. */
+export class ReadError extends Error {
+    constructor(what: string) {
+        super(`Could not read ${what}`);
+        this.name = "ReadError";
+    }
+}
+
+/**
+ * Whether Meta certainly did not create the post: it answered, and refused.
+ * A time-out, a dropped connection, a 5xx, its "unknown error" codes and an
+ * answer with no post id all leave that open.
+ */
+function isProvablyRefused(graph: MetaGraphErrorDetails | null): boolean {
+    const status = graph?.status ?? null;
+    // -1, 1 and 2 are Meta's "unknown error" and "service unavailable" codes.
+    return status !== null && status >= 400 && status < 500 && status !== 408 && ![-1, 1, 2].includes(graph?.code ?? 0);
+}
+
+/** How far a claimed job got, kept on the job so a run that dies can be read back. */
+function sendStage(providerResponse: unknown): string | null {
+    const send = (providerResponse as { send?: { stage?: unknown } } | null)?.send;
+    return typeof send?.stage === "string" ? send.stage : null;
+}
+
+/** A job claimed longer ago than this has no run left working on it. */
+const STUCK_AFTER_MINUTES = 15;
+const RESULT_WRITE_ATTEMPTS = 3;
 
 const SUPPORTED_PUBLISH_PLATFORMS = new Set<ProviderPlatform>(["facebook", "instagram"]);
 
@@ -339,7 +383,8 @@ async function resolveAndRenderBanner(params: {
         .maybeSingle<PostingDefaultsRow>();
 
     if (defaultsErr) {
-        throw new Error(`BANNER_RENDER_FAILED: posting_defaults query failed: ${defaultsErr.message}`);
+        console.error("[publish-queue] failed to load banner settings", defaultsErr);
+        throw new ReadError("the banner settings");
     }
 
     const accountDefaults: AccountBannerDefaults = defaultsRow
@@ -549,26 +594,240 @@ export class PublishQueueWorker {
         });
     }
 
-    async recoverStuckJobs(timeoutMinutes = 15): Promise<string | void> {
-        const timeoutMs = timeoutMinutes * 60 * 1000;
-        const cutoff = new Date(Date.now() - timeoutMs).toISOString();
+    /**
+     * Deals with jobs a run left behind. One that had not yet reached the
+     * publishing call is queued again, up to the attempt limit. Any other may
+     * already be on the page, so it is never re-sent: the owner is asked.
+     */
+    async recoverStuckJobs(timeoutMinutes = STUCK_AFTER_MINUTES): Promise<string | void> {
+        const cutoff = new Date(Date.now() - timeoutMinutes * 60 * 1000).toISOString();
 
-        const { error, data: recoveredJobs } = await this.supabase
+        const { data, error } = await this.supabase
             .from("publish_jobs")
-            .update({
-                status: "queued",
-                last_error: "Job recovered from stuck in_progress state",
-                updated_at: new Date().toISOString(),
-            })
+            .select("id, content_item_id, attempt, placement, provider_response, updated_at")
             .eq("status", "in_progress")
             .lt("updated_at", cutoff)
-            .select("id");
+            .limit(50);
 
         if (error) {
             console.error("[publish-queue] failed to recover stuck jobs", error);
             return "Could not recover stuck jobs";
-        } else if (recoveredJobs && recoveredJobs.length > 0) {
-            console.info(`[publish-queue] recovered ${recoveredJobs.length} stuck jobs`);
+        }
+
+        let failed = false;
+        for (const job of (data ?? []) as StuckJobRow[]) {
+            try {
+                await this.recoverStuckJob(job);
+            } catch (jobError) {
+                console.error(`[publish-queue] failed to recover job ${job.id}`, jobError);
+                failed = true;
+            }
+        }
+        if (!(await this.settleUnfinished(cutoff)) || failed) {
+            return "Could not recover stuck jobs";
+        }
+    }
+
+    private async recoverStuckJob(job: StuckJobRow) {
+        const nowIso = new Date().toISOString();
+
+        // Only the claim marker proves nothing was sent. No marker proves nothing.
+        if (sendStage(job.provider_response) !== "claimed") {
+            const content = await this.loadContent(job.content_item_id);
+            if (!content) {
+                await this.markJobMissingContent(job.id, nowIso);
+                return;
+            }
+            await this.markUnconfirmed(job.id, content, { detail: "The run stopped before recording a result" }, job.updated_at);
+            return;
+        }
+
+        const spent = (job.attempt ?? 0) >= this.config.retries.maxAttempts;
+        const message = spent
+            ? `Sending stopped part way ${job.attempt} times, so this post was not sent.`
+            : "Job recovered from stuck in_progress state";
+        const { data, error } = await this.supabase
+            .from("publish_jobs")
+            .update({
+                status: spent ? "failed" : "queued",
+                last_error: message,
+                next_attempt_at: spent ? null : nowIso,
+                updated_at: nowIso,
+            })
+            .eq("id", job.id)
+            .eq("status", "in_progress")
+            // Only the claim that was read: a later run may have taken it since.
+            .eq("updated_at", job.updated_at)
+            .select("id, content_items(account_id, platform)");
+        if (error) throw error;
+        if (!data?.length) return;
+
+        console.info(`[publish-queue] recovered stuck job ${job.id}`, { gaveUp: spent });
+        await this.moveContent(job.content_item_id, ["publishing"], spent ? "failed" : "scheduled", nowIso);
+        const item = [(data[0] as { content_items?: unknown }).content_items].flat()[0] as
+            | { account_id?: string; platform?: string }
+            | undefined;
+        if (spent && item?.account_id) {
+            await this.insertNotification(
+                item.account_id,
+                job.placement === "story" ? "story_publish_failed" : "publish_failed",
+                `Posting to ${item.platform} failed`,
+                { jobId: job.id, contentId: job.content_item_id, error: message },
+            );
+        }
+    }
+
+    /**
+     * Finishes what an earlier run could not write down: a post Meta accepted
+     * whose result was not saved, and a post left as "publishing" although its
+     * job has ended.
+     */
+    private async settleUnfinished(cutoff: string): Promise<boolean> {
+        const nowIso = new Date().toISOString();
+
+        const { data: open, error: openError } = await this.supabase
+            .from("publish_jobs")
+            .select("id, content_item_id, account_id, provider_response, updated_at")
+            .eq("error_code", UNCONFIRMED_ERROR_CODE)
+            .in("status", ["uncertain", "failed"])
+            .limit(50);
+        if (openError) {
+            console.error("[publish-queue] failed to load unconfirmed jobs", openError);
+            return false;
+        }
+        for (const job of (open ?? []) as Array<StuckJobRow & { account_id: string | null }>) {
+            const send = (job.provider_response as { send?: { externalId?: string; publishedAt?: string } } | null)?.send;
+            if (!send?.externalId) {
+                // An answer that stopped part way can leave the post waiting to
+                // send. It goes back to "publishing", where the question is asked.
+                if (Date.parse(job.updated_at) < Date.parse(cutoff)) {
+                    await this.moveContent(job.content_item_id, ["scheduled", "queued"], "publishing", nowIso);
+                }
+                continue;
+            }
+            const saved = await this.markJobSucceeded(job.id, {
+                externalId: send.externalId,
+                publishedAt: send.publishedAt ?? nowIso,
+            }, nowIso);
+            if (!saved) continue;
+            await this.markContentStatus(job.content_item_id, "posted", nowIso);
+            if (job.account_id) await this.dismissUnconfirmedNotice(job.account_id, job.content_item_id, nowIso);
+        }
+
+        const { data: stale, error: staleError } = await this.supabase
+            .from("content_items")
+            .select("id")
+            .eq("status", "publishing")
+            .lt("updated_at", cutoff)
+            .limit(50);
+        if (staleError) {
+            console.error("[publish-queue] failed to load unfinished posts", staleError);
+            return false;
+        }
+        const ids = ((stale ?? []) as Array<{ id: string }>).map((row) => row.id);
+        if (!ids.length) return true;
+
+        const { data: jobs, error: jobsError } = await this.supabase
+            .from("publish_jobs")
+            .select("content_item_id, status, error_code")
+            .in("content_item_id", ids);
+        if (jobsError) {
+            console.error("[publish-queue] failed to load jobs for unfinished posts", jobsError);
+            return false;
+        }
+        const rows = (jobs ?? []) as Array<{ content_item_id: string; status: string; error_code: string | null }>;
+        for (const id of ids) {
+            const own = rows.filter((row) => row.content_item_id === id);
+            const waiting = own.some((row) =>
+                ["queued", "in_progress", "held", "uncertain"].includes(row.status) || row.error_code === UNCONFIRMED_ERROR_CODE
+            );
+            if (waiting || !own.length) continue;
+            const posted = own.some((row) => row.status === "succeeded");
+            await this.moveContent(id, ["publishing"], posted ? "posted" : "failed", nowIso);
+        }
+        return true;
+    }
+
+    /** The question has been answered for the owner, so it stops asking. */
+    private async dismissUnconfirmedNotice(accountId: string, contentId: string, nowIso: string) {
+        const { error } = await this.supabase
+            .from("notifications")
+            .update({ read_at: nowIso, dismissed_at: nowIso })
+            .eq("account_id", accountId)
+            .eq("category", "publish_unconfirmed")
+            .filter("metadata->>contentId", "eq", contentId);
+        if (error) {
+            console.warn(`[publish-queue] could not dismiss the notice for content ${contentId}`, error);
+        }
+    }
+
+    /**
+     * Records that Meta may or may not have the post, so that it is not sent
+     * again until the owner has said. Where the database does not allow the
+     * `uncertain` status, the job is stored as failed with the same code.
+     * A write that fails altogether leaves the job claimed, and the next
+     * recovery comes back to it.
+     */
+    private async markUnconfirmed(
+        jobId: string,
+        content: ContentRow,
+        reference: Record<string, unknown>,
+        claimedAt?: string,
+    ) {
+        const nowIso = new Date().toISOString();
+        const write = (status: "uncertain" | "failed") => {
+            const update = this.supabase
+                .from("publish_jobs")
+                .update({
+                    status,
+                    account_id: content.account_id,
+                    error_code: UNCONFIRMED_ERROR_CODE,
+                    error_message: UNCONFIRMED_MESSAGE,
+                    last_error: null,
+                    next_attempt_at: null,
+                    provider_response: { send: { ...reference, stage: "unconfirmed" } },
+                    updated_at: nowIso,
+                })
+                .eq("id", jobId)
+                .eq("status", "in_progress");
+            return (claimedAt ? update.eq("updated_at", claimedAt) : update).select("id");
+        };
+
+        let { data, error } = await write("uncertain");
+        // 23514: the status check constraint refused the value.
+        if (error && (error as { code?: string }).code === "23514") {
+            ({ data, error } = await write("failed"));
+        }
+        if (error) {
+            console.error(`[publish-queue] failed to mark job ${jobId} unconfirmed`, error);
+            return;
+        }
+        if (!data?.length) return;
+
+        console.error(`[publish-queue] could not confirm the send for job ${jobId}`, reference);
+        // "publishing" keeps the post from being edited, deleted or sent again.
+        await this.markContentStatus(content.id, "publishing", nowIso);
+        await this.insertNotification(
+            content.account_id,
+            "publish_unconfirmed",
+            `Did this post go out? We could not confirm a ${content.platform} ${content.placement}`,
+            { jobId, contentId: content.id, platform: content.platform, placement: content.placement },
+        );
+        await this.sendEmailNotification(
+            `Publish unconfirmed on ${content.platform} (${content.placement})`,
+            `<p>We could not confirm whether content (${content.id}) reached <strong>${content.platform} ${content.placement}</strong>. It will not be sent again until the owner answers on the post.</p>`,
+        );
+    }
+
+    /** Moves a post on only while it is still in one of the expected states. */
+    private async moveContent(contentId: string, from: ContentStatus[], to: ContentStatus, nowIso: string) {
+        const { error } = await this.supabase
+            .from("content_items")
+            .update({ status: to, updated_at: nowIso })
+            .eq("id", contentId)
+            .in("status", from);
+        if (error) {
+            console.error(`[publish-queue] failed to update content ${contentId} status to ${to}`, error);
         }
     }
 
@@ -728,6 +987,8 @@ export class PublishQueueWorker {
                 }
 
                 const row: NewPublishJobRow = {
+                    account_id: content.account_id,
+                    idempotency_key: `${content.id}:${content.platform}:${content.scheduled_for ?? nowIso}`,
                     content_item_id: content.id,
                     variant_id: variantId,
                     status: "queued",
@@ -742,9 +1003,21 @@ export class PublishQueueWorker {
             return;
         }
 
-        const { error: insertError } = await this.supabase
+        let { error: insertError } = await this.supabase
             .from("publish_jobs")
             .insert(jobRows);
+
+        // 23505: another run has just made one of these jobs, which refuses the
+        // whole batch. Add them one at a time and pass over the ones that exist.
+        if (insertError && (insertError as { code?: string }).code === "23505") {
+            insertError = null;
+            for (const row of jobRows) {
+                const { error: rowError } = await this.supabase.from("publish_jobs").insert(row);
+                if (rowError && (rowError as { code?: string }).code !== "23505") {
+                    insertError = rowError;
+                }
+            }
+        }
 
         if (insertError) {
             console.error("[publish-queue] failed to insert missing publish jobs", insertError);
@@ -760,11 +1033,90 @@ export class PublishQueueWorker {
         const nowIso = now.toISOString();
         const currentAttempt = (job.attempt ?? 0) + 1;
 
-        const locked = await this.lockJob(job.id, currentAttempt, nowIso);
-        if (!locked) {
+        const claimed = await this.lockJob(job.id, currentAttempt, nowIso);
+        if (!claimed) {
             return;
         }
 
+        try {
+            // The claimed row, not the earlier read: the post may have been changed since.
+            await this.sendClaimedJob({ ...job, ...claimed }, currentAttempt, now);
+        } catch (error) {
+            if (!(error instanceof ReadError)) throw error;
+            await this.retryAfterReadError(job, currentAttempt, now, error.message);
+        }
+    }
+
+    /**
+     * A read failed before anything was sent: queue the job again with backoff,
+     * up to the attempt limit. The post's own state may be unknown here, so it
+     * is only moved on from states a send put it in.
+     */
+    private async retryAfterReadError(job: PublishJobRow, attempt: number, now: Date, message: string) {
+        const nowIso = now.toISOString();
+        const spent = attempt >= this.config.retries.maxAttempts;
+        const { error } = await this.supabase
+            .from("publish_jobs")
+            .update({
+                status: spent ? "failed" : "queued",
+                last_error: message,
+                next_attempt_at: spent
+                    ? null
+                    // A story has only minutes, so it cannot wait out the usual backoff.
+                    : new Date(now.getTime() + (job.placement === "story"
+                        ? this.shortRetryDelayMs()
+                        : this.getBackoffMinutes(attempt) * 60 * 1000)).toISOString(),
+                updated_at: nowIso,
+            })
+            .eq("id", job.id)
+            .eq("status", "in_progress");
+        if (error) {
+            // Left claimed with nothing sent: recovery queues it again.
+            console.error(`[publish-queue] failed to requeue job ${job.id}`, error);
+            return;
+        }
+        await this.moveContent(
+            job.content_item_id,
+            spent ? ["publishing", "scheduled", "queued"] : ["publishing"],
+            spent ? "failed" : "scheduled",
+            nowIso,
+        );
+    }
+
+    private shortRetryDelayMs(): number {
+        return Math.max(5, this.config.retries.variantRetryDelaySeconds) * 1000;
+    }
+
+    /**
+     * The record that the post was about to be sent could not be written, so
+     * Meta was not called. Tried again in seconds, so a story keeps its window.
+     * False when the job could not be queued again.
+     */
+    private async retryUnrecordedSend(job: PublishJobRow, attempt: number, now: Date, message: string): Promise<boolean> {
+        const nowIso = now.toISOString();
+        const { data, error } = await this.supabase
+            .from("publish_jobs")
+            .update({
+                status: "queued",
+                last_error: message,
+                next_attempt_at: new Date(now.getTime() + this.shortRetryDelayMs()).toISOString(),
+                updated_at: nowIso,
+            })
+            .eq("id", job.id)
+            .eq("status", "in_progress")
+            .eq("attempt", attempt)
+            .select("id");
+        if (error || !data?.length) {
+            // Left claimed with nothing sent: recovery queues it again.
+            console.error(`[publish-queue] failed to requeue unsent job ${job.id}`, error);
+            return false;
+        }
+        await this.moveContent(job.content_item_id, ["publishing"], "scheduled", nowIso);
+        return true;
+    }
+
+    private async sendClaimedJob(job: PublishJobRow, currentAttempt: number, now: Date) {
+        const nowIso = now.toISOString();
         const content = await this.loadContent(job.content_item_id);
         if (!content) {
             await this.markJobMissingContent(job.id, nowIso);
@@ -906,6 +1258,7 @@ export class PublishQueueWorker {
         try {
             banneredPath = await this.renderBannerPreflight(content, variant);
         } catch (bannerError) {
+            if (bannerError instanceof ReadError) throw bannerError;
             const message = bannerError instanceof Error
                 ? bannerError.message
                 : `BANNER_RENDER_FAILED: ${this.extractErrorMessage(bannerError)}`;
@@ -927,6 +1280,7 @@ export class PublishQueueWorker {
         try {
             media = await this.loadMedia(content.account_id, variant.media_ids ?? [], content.placement, banneredPath);
         } catch (mediaError) {
+            if (mediaError instanceof ReadError) throw mediaError;
             const message = this.extractErrorMessage(mediaError);
             console.error(`[publish-queue] failed to load media for ${content.id}`, mediaError);
             await this.handleFailure({
@@ -971,10 +1325,22 @@ export class PublishQueueWorker {
             return;
         }
 
+        // Set once the call that can create a post is about to be made.
+        let publishing: Record<string, unknown> | null = null;
+        let notRecorded = false;
+        request.beforePublish = async (reference) => {
+            try {
+                await this.markPublishing(job.id, reference);
+            } catch (error) {
+                notRecorded = true;
+                throw error;
+            }
+            publishing = reference;
+        };
+
+        let providerResponse: ProviderPublishResult | null = null;
         try {
-            const providerResponse = await this.publishByPlatform(content.platform, request);
-            await this.markJobSucceeded(job.id, providerResponse, nowIso);
-            await this.markContentStatus(content.id, "posted", nowIso);
+            providerResponse = await this.publishByPlatform(content.platform, request);
         } catch (error) {
             const message = this.extractErrorMessage(error);
             const graphError = getMetaGraphErrorDetails(error);
@@ -996,6 +1362,19 @@ export class PublishQueueWorker {
                 graphError: compactMetaGraphError(graphError),
                 connectionAction,
             });
+
+            if (notRecorded && currentAttempt < this.config.retries.maxAttempts) {
+                await this.retryUnrecordedSend(job, currentAttempt, now, message);
+                return;
+            }
+
+            if (publishing && !isProvablyRefused(graphError)) {
+                await this.markUnconfirmed(job.id, content, {
+                    ...(publishing as Record<string, unknown>),
+                    detail: redactUrlSecrets(message),
+                });
+                return;
+            }
 
             if (derivativeMissing) {
                 if (currentAttempt <= this.config.retries.maxVariantRetries) {
@@ -1057,6 +1436,35 @@ export class PublishQueueWorker {
             if (connectionAction.needsAction) {
                 await this.forceConnectionNeedsAction(connection, content.account_id, connectionAction.reason ?? message, nowIso);
             }
+        }
+        if (!providerResponse) return;
+
+        // The post is out. Whatever happens now, it must not be sent again.
+        for (let write = 1; write <= RESULT_WRITE_ATTEMPTS; write += 1) {
+            if (await this.markJobSucceeded(job.id, providerResponse, nowIso)) {
+                await this.markContentStatus(content.id, "posted", nowIso);
+                return;
+            }
+        }
+        await this.markUnconfirmed(job.id, content, {
+            externalId: providerResponse.externalId,
+            publishedAt: providerResponse.publishedAt,
+            detail: "Posted, but the result could not be saved",
+        });
+    }
+
+    private async markPublishing(jobId: string, reference: Record<string, unknown>) {
+        const { data, error } = await this.supabase
+            .from("publish_jobs")
+            .update({
+                provider_response: { send: { ...reference, stage: "publishing" } },
+                updated_at: new Date().toISOString(),
+            })
+            .eq("id", jobId)
+            .eq("status", "in_progress")
+            .select("id");
+        if (error || !data?.length) {
+            throw new Error("Could not record that the post was about to be sent");
         }
     }
 
@@ -1284,20 +1692,22 @@ export class PublishQueueWorker {
         return this.config.retries.backoffMinutes[index];
     }
 
+    /** One conditional update: a run that does not get the row back does nothing. */
     private async lockJob(jobId: string, attempt: number, nowIso: string) {
         const { data, error } = await this.supabase
             .from("publish_jobs")
-            .update({ status: "in_progress", attempt, updated_at: nowIso })
+            .update({ status: "in_progress", attempt, updated_at: nowIso, provider_response: { send: { stage: "claimed" } } })
             .eq("id", jobId)
             .eq("status", "queued")
-            .select("id")
+            .lte("next_attempt_at", nowIso)
+            .select("id, content_item_id, variant_id, placement")
             .maybeSingle(); // Use maybeSingle to handle race conditions where job is already locked
 
         if (error) {
             console.error(`[publish-queue] failed to lock job ${jobId}`, error);
-            return false;
+            return null;
         }
-        return Boolean(data);
+        return (data ?? null) as Partial<PublishJobRow> | null;
     }
 
     private async loadContent(contentItemId: string): Promise<ContentRow | null> {
@@ -1309,7 +1719,7 @@ export class PublishQueueWorker {
 
         if (error) {
             console.error(`[publish-queue] failed to load content item ${contentItemId}`, error);
-            return null;
+            throw new ReadError("the post");
         }
         return data ?? null;
     }
@@ -1323,7 +1733,7 @@ export class PublishQueueWorker {
 
         if (error) {
             console.error(`[publish-queue] failed to load variant ${variantId}`, error);
-            return null;
+            throw new ReadError("the post's wording");
         }
         return data ?? null;
     }
@@ -1338,7 +1748,7 @@ export class PublishQueueWorker {
 
         if (error) {
             console.error(`[publish-queue] failed to load connection`, error);
-            return null;
+            throw new ReadError("the connection");
         }
         if (!data) return null;
 
@@ -1419,7 +1829,7 @@ export class PublishQueueWorker {
 
         if (error) {
             console.error("[publish-queue] failed to resolve source media", error);
-            return null;
+            throw new ReadError("the image");
         }
 
         if (!data) return null;
@@ -1447,7 +1857,7 @@ export class PublishQueueWorker {
 
         if (error) {
             console.error("[publish-queue] failed to fetch media assets", error);
-            throw error;
+            throw new ReadError("the image");
         }
 
         const mediaRows = data ?? [];
@@ -1498,7 +1908,7 @@ export class PublishQueueWorker {
 
         if (signedError) {
             console.error("[publish-queue] failed to create signed URLs", signedError);
-            throw signedError;
+            throw new ReadError("the image");
         }
 
         const urlMap = new Map<string, string>();
@@ -1725,13 +2135,19 @@ export class PublishQueueWorker {
         );
     }
 
-    private async markJobSucceeded(jobId: string, providerResponse: ProviderPublishResult, nowIso: string) {
+    private async markJobSucceeded(
+        jobId: string,
+        providerResponse: Partial<ProviderPublishResult>,
+        nowIso: string,
+    ): Promise<boolean> {
         const { error } = await this.supabase
             .from("publish_jobs")
             .update({
                 status: "succeeded",
                 provider_response: providerResponse,
                 last_error: null,
+                error_code: null,
+                error_message: null,
                 next_attempt_at: null,
                 updated_at: nowIso,
             })
@@ -1740,6 +2156,7 @@ export class PublishQueueWorker {
         if (error) {
             console.error(`[publish-queue] failed to mark job ${jobId} succeeded`, error);
         }
+        return !error;
     }
 
     private async resolveUnsupportedScheduledContent(rows: ScheduledContentRow[], nowIso: string) {

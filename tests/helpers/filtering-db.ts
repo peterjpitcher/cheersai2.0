@@ -1,0 +1,90 @@
+/**
+ * A small in-memory stand-in for the Supabase client that applies the filters a
+ * query asks for, so a test can see which rows a conditional update really
+ * moved. `fail` makes one operation return an error; `oldStatusRule` refuses the
+ * `uncertain` job status, as the database does before its migration.
+ */
+
+export type Row = Record<string, unknown>;
+type Operation = 'select' | 'update' | 'insert' | 'upsert' | 'delete';
+
+interface Failure {
+  table: string;
+  operation: Operation;
+  times: number;
+  code?: string;
+  when?: (payload: Row) => boolean;
+}
+
+export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = false } = {}) {
+  const failures: Failure[] = [];
+
+  const read = (row: Row, column: string): unknown =>
+    column.includes('.') ? (row[column.split('.')[0]!] as Row | undefined)?.[column.split('.')[1]!] : row[column];
+
+  function from(table: string) {
+    const rows = (tables[table] ??= []);
+    const filters: Array<(row: Row) => boolean> = [];
+    let operation: Operation = 'select';
+    let payload: Row | Row[] = {};
+    let max = Number.POSITIVE_INFINITY;
+
+    const run = (): { data: Row[] | null; error: { message: string; code?: string } | null } => {
+      const failure = failures.find(
+        (f) => f.table === table && f.operation === operation && f.times > 0 && (!f.when || f.when(payload as Row)),
+      );
+      if (failure) {
+        failure.times -= 1;
+        return { data: null, error: { message: 'connection reset', code: failure.code } };
+      }
+      if (oldStatusRule && table === 'publish_jobs' && (payload as Row).status === 'uncertain' && operation === 'update') {
+        return { data: null, error: { message: 'publish_jobs_status_check', code: '23514' } };
+      }
+      if (operation === 'insert' || operation === 'upsert') {
+        const added = (Array.isArray(payload) ? payload : [payload]).map((row) => ({ ...row }));
+        rows.push(...added);
+        return { data: added, error: null };
+      }
+      const matched = rows.filter((row) => filters.every((filter) => filter(row))).slice(0, max);
+      if (operation === 'update') matched.forEach((row) => Object.assign(row, payload));
+      if (operation === 'delete') matched.forEach((row) => rows.splice(rows.indexOf(row), 1));
+      return { data: matched.map((row) => ({ ...row })), error: null };
+    };
+
+    const builder: Record<string, unknown> = {
+      then: (resolve: (value: unknown) => unknown) => Promise.resolve(run()).then(resolve),
+      maybeSingle: async () => {
+        const result = run();
+        return { data: result.data?.[0] ?? null, error: result.error };
+      },
+    };
+    const where = (filter: (row: Row) => boolean) => (filters.push(filter), builder);
+    for (const method of ['select', 'order', 'returns', 'or']) builder[method] = () => builder;
+    builder.single = builder.maybeSingle;
+    builder.limit = (count: number) => ((max = count), builder);
+    builder.update = (value: Row) => ((operation = 'update'), (payload = value), builder);
+    builder.insert = (value: Row | Row[]) => ((operation = 'insert'), (payload = value), builder);
+    builder.upsert = (value: Row) => ((operation = 'upsert'), (payload = value), builder);
+    builder.eq = (column: string, value: unknown) => where((row) => read(row, column) === value);
+    builder.delete = () => ((operation = 'delete'), builder);
+    builder.filter = (path: string, _operator: string, value: string) => {
+      const [column, key] = path.split('->>') as [string, string];
+      return where((row) => (row[column] as Row | undefined)?.[key] === value);
+    };
+    builder.is = (column: string, value: unknown) => where((row) => (read(row, column) ?? null) === value);
+    builder.in = (column: string, values: unknown[]) => where((row) => values.includes(read(row, column)));
+    builder.lt = (column: string, value: string) => where((row) => Date.parse(String(row[column])) < Date.parse(value));
+    builder.lte = (column: string, value: string) => where((row) => Date.parse(String(row[column])) <= Date.parse(value));
+    builder.gt = (column: string, value: string) => where((row) => Date.parse(String(row[column])) > Date.parse(value));
+    builder.gte = builder.gt;
+    return builder;
+  }
+
+  return {
+    client: { from, rpc: async () => ({ data: null, error: null }) },
+    tables,
+    fail(failure: Omit<Failure, 'times'> & { times?: number }) {
+      failures.push({ times: 1, ...failure });
+    },
+  };
+}

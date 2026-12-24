@@ -210,3 +210,16 @@ describe("<CancelPostButton />", () => {
     });
   });
 });
+
+describe("a send that may already be out", () => {
+  it("asks first, and sends nothing when turned down", () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<PublishNowButton contentId={CONTENT_ID} label="Send it again" confirmMessage="It may post twice." />);
+
+    screen.getByRole("button", { name: "Send it again" }).click();
+
+    expect(confirm).toHaveBeenCalledWith("It may post twice.");
+    expect(mocks.publishPlannerContentNow).not.toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+});

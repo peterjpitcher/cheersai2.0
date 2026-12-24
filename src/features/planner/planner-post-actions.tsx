@@ -32,6 +32,8 @@ interface PublishNowButtonProps {
   label?: string;
   variant?: ButtonProps["variant"];
   icon?: keyof typeof PUBLISH_ICONS;
+  /** Asked before sending, for a post that may already be out. */
+  confirmMessage?: string;
 }
 
 export function PublishNowButton({
@@ -39,12 +41,14 @@ export function PublishNowButton({
   label = "Publish now",
   variant = "amber",
   icon = "play",
+  confirmMessage,
 }: PublishNowButtonProps): React.JSX.Element {
   const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
 
   const handleClick = () => {
+    if (confirmMessage && !window.confirm(confirmMessage)) return;
     startTransition(async () => {
       try {
         const result = await publishPlannerContentNow({ contentId });

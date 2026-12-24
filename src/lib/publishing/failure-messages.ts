@@ -12,11 +12,13 @@
  * page, the post drawer, the failed-post list, the activity feed and the
  * failure emails.
  *
- * Pure and dependency free, so server components, client components and
- * email routes can share it.
+ * Pure, with only a shared wording file behind it, so server components,
+ * client components and email routes can share it.
  */
 
 import type { MetaPlatform } from '@/lib/platforms/registry';
+
+import { UNCONFIRMED_LEFT_MESSAGE, UNCONFIRMED_MESSAGE } from '../../../supabase/functions/_shared/publish-unconfirmed';
 
 export type PublishFailureKind =
   /** A billing hold: its stored wording was written for owners and is kept. */
@@ -288,7 +290,9 @@ export function describePublishFailure(input: PublishFailureInput): PublishFailu
 
   if (HOLD_PREFIX.test(text)) return { kind: "held", message: text };
   if (OFFBOARDED.test(text)) return { kind: "held", message: "On hold: this brand has been closed." };
-  if (OWNER_WORDING.test(text)) return { kind: "owner_message", message: text };
+  if (OWNER_WORDING.test(text) || text === UNCONFIRMED_MESSAGE || text === UNCONFIRMED_LEFT_MESSAGE) {
+    return { kind: "owner_message", message: text };
+  }
 
   const platform = normalisePlatform(input.platform);
   const words = platformWords(platform, text);

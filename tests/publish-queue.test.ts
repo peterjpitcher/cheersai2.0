@@ -106,6 +106,7 @@ describe("PublishQueueWorker", () => {
             });
             mockSupabase.from.mockReturnValueOnce({
                 update: vi.fn().mockReturnThis(),
+                lte: vi.fn().mockReturnThis(),
                 eq: vi.fn().mockReturnThis(),
                 select: vi.fn().mockReturnThis(),
                 maybeSingle: vi.fn().mockResolvedValue({ data: { id: "job-gbp" }, error: null }),
@@ -182,6 +183,7 @@ describe("PublishQueueWorker", () => {
             // 2. Mock lockJob
             mockSupabase.from.mockReturnValueOnce({ // update status=in_progress
                 update: vi.fn().mockReturnThis(),
+                lte: vi.fn().mockReturnThis(),
                 eq: vi.fn().mockReturnThis(),
                 select: vi.fn().mockReturnThis(),
                 maybeSingle: vi.fn().mockResolvedValue({ data: { id: "job-1" }, error: null }),
@@ -278,7 +280,7 @@ describe("PublishQueueWorker", () => {
             mockSupabase.from.mockReturnValueOnce({ select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), lte: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), limit: vi.fn().mockResolvedValue({ data: [job], error: null }) });
 
             // 2. Lock
-            mockSupabase.from.mockReturnValueOnce({ update: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockResolvedValue({ data: { id: "job-2" }, error: null }) });
+            mockSupabase.from.mockReturnValueOnce({ update: vi.fn().mockReturnThis(), lte: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockResolvedValue({ data: { id: "job-2" }, error: null }) });
 
             // 3. Content
             mockSupabase.from.mockReturnValueOnce({ select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockResolvedValue({ data: { id: "content-2", account_id: "acc-1", status: "scheduled", platform: "facebook", placement: "feed" }, error: null }) });
@@ -348,6 +350,7 @@ describe("PublishQueueWorker", () => {
             // 2. Lock
             mockSupabase.from.mockReturnValueOnce({
                 update: vi.fn().mockReturnThis(),
+                lte: vi.fn().mockReturnThis(),
                 eq: vi.fn().mockReturnThis(),
                 select: vi.fn().mockReturnThis(),
                 maybeSingle: vi.fn().mockResolvedValue({ data: { id: "job-story-1" }, error: null }),
@@ -488,6 +491,7 @@ describe("PublishQueueWorker", () => {
             // 2. Lock
             mockSupabase.from.mockReturnValueOnce({
                 update: vi.fn().mockReturnThis(),
+                lte: vi.fn().mockReturnThis(),
                 eq: vi.fn().mockReturnThis(),
                 select: vi.fn().mockReturnThis(),
                 maybeSingle: vi.fn().mockResolvedValue({ data: { id: job.id }, error: null }),
@@ -637,6 +641,7 @@ describe("PublishQueueWorker", () => {
             });
             mockSupabase.from.mockReturnValueOnce({
                 update: vi.fn().mockReturnThis(),
+                lte: vi.fn().mockReturnThis(),
                 eq: vi.fn().mockReturnThis(),
                 select: vi.fn().mockReturnThis(),
                 maybeSingle: vi.fn().mockResolvedValue({ data: { id: job.id }, error: null }),
@@ -772,6 +777,7 @@ describe("PublishQueueWorker", () => {
             });
             mockSupabase.from.mockReturnValueOnce({
                 update: vi.fn().mockReturnThis(),
+                lte: vi.fn().mockReturnThis(),
                 eq: vi.fn().mockReturnThis(),
                 select: vi.fn().mockReturnThis(),
                 maybeSingle: vi.fn().mockResolvedValue({ data: { id: job.id }, error: null }),
@@ -902,6 +908,7 @@ describe("PublishQueueWorker", () => {
             });
             mockSupabase.from.mockReturnValueOnce({
                 update: vi.fn().mockReturnThis(),
+                lte: vi.fn().mockReturnThis(),
                 eq: vi.fn().mockReturnThis(),
                 select: vi.fn().mockReturnThis(),
                 maybeSingle: vi.fn().mockResolvedValue({ data: { id: job.id }, error: null }),
@@ -1105,6 +1112,7 @@ describe("PublishQueueWorker", () => {
             // 2. Lock
             mockSupabase.from.mockReturnValueOnce({
                 update: vi.fn().mockReturnThis(),
+                lte: vi.fn().mockReturnThis(),
                 eq: vi.fn().mockReturnThis(),
                 select: vi.fn().mockReturnThis(),
                 maybeSingle: vi.fn().mockResolvedValue({ data: { id: "job-banner" }, error: null }),
@@ -1332,10 +1340,9 @@ describe("PublishQueueWorker", () => {
             expect(upload).not.toHaveBeenCalled();
         });
 
-        // F2: a transient error fetching posting_defaults must not silently
-        // publish without the requested banner — the job must fail with
-        // BANNER_RENDER_FAILED and the platform must never be invoked.
-        it("fails the job with BANNER_RENDER_FAILED when posting_defaults query errors", async () => {
+        // A transient error fetching posting_defaults must neither publish without
+        // the requested banner nor fail the post: the job is queued again.
+        it("queues the job again when posting_defaults cannot be read", async () => {
             buildBaselineMocks({
                 postingDefaultsError: { message: "connection refused" },
                 includeSourceMediaLookup: false,
@@ -1350,28 +1357,20 @@ describe("PublishQueueWorker", () => {
             const fetchSpy = vi.spyOn(globalThis, "fetch");
             const publishSpy = vi.spyOn(worker, "publishByPlatform");
 
-            // handleFailure path: publish_jobs update, markContentStatus, notification
+            const jobUpdate = vi.fn().mockReturnThis();
+            mockSupabase.from.mockReturnValueOnce({ update: jobUpdate, eq: vi.fn().mockReturnThis() });
             mockSupabase.from.mockReturnValueOnce({
                 update: vi.fn().mockReturnThis(),
-                eq: vi.fn().mockResolvedValue({ error: null }),
+                eq: vi.fn().mockReturnThis(),
+                in: vi.fn().mockResolvedValue({ error: null }),
             });
-            mockSupabase.from.mockReturnValueOnce({
-                update: vi.fn().mockReturnThis(),
-                eq: vi.fn().mockResolvedValue({ error: null }),
-            });
-            const notificationInsert = vi.fn().mockResolvedValue({ error: null });
-            mockSupabase.from.mockReturnValueOnce({ insert: notificationInsert });
 
             const result = await worker.processDueJobs();
             expect(result.processed).toBe(1);
             expect(publishSpy).not.toHaveBeenCalled();
             expect(fetchSpy).not.toHaveBeenCalled();
-            expect(notificationInsert).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    metadata: expect.objectContaining({
-                        error: expect.stringContaining("BANNER_RENDER_FAILED: posting_defaults query failed"),
-                    }),
-                }),
+            expect(jobUpdate).toHaveBeenCalledWith(
+                expect.objectContaining({ status: "queued", last_error: "Could not read the banner settings" }),
             );
         });
 
@@ -1480,6 +1479,7 @@ describe("PublishQueueWorker", () => {
                 // 2. Lock
                 mockSupabase.from.mockReturnValueOnce({
                     update: vi.fn().mockReturnThis(),
+                    lte: vi.fn().mockReturnThis(),
                     eq: vi.fn().mockReturnThis(),
                     select: vi.fn().mockReturnThis(),
                     maybeSingle: vi.fn().mockResolvedValue({ data: { id: "job-banner" }, error: null }),
@@ -1639,6 +1639,7 @@ describe("PublishQueueWorker", () => {
             // 2. Lock
             mockSupabase.from.mockReturnValueOnce({
                 update: vi.fn().mockReturnThis(),
+                lte: vi.fn().mockReturnThis(),
                 eq: vi.fn().mockReturnThis(),
                 select: vi.fn().mockReturnThis(),
                 maybeSingle: vi.fn().mockResolvedValue({ data: { id: "job-story-banner" }, error: null }),

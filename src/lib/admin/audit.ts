@@ -25,6 +25,7 @@ export type AdminAction =
   | 'purge_brand'
   | 'operator_publish_failure_alert'
   | 'operator_publish_queue_stale_alert'
+  | 'operator_publish_queue_version_alert'
   | 'operator_signup_alert'
   | 'self_serve_venue_created'
   | 'trial_refused_repeat_card'

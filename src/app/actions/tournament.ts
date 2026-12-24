@@ -776,7 +776,6 @@ export async function publishNowFixture(
     if (legacyQueue && enqueuedCount > 0) {
       const { error: invokeError } = await supabase.functions.invoke('publish-queue', {
         body: {
-          leadWindowMinutes: 5,
           source: 'tournament-publish-now',
         },
       });

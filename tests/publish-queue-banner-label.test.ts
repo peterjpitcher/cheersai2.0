@@ -96,6 +96,7 @@ describe("PublishQueueWorker — F3 label compute throw", () => {
         // 2. Lock
         mockSupabase.from.mockReturnValueOnce({
             update: vi.fn().mockReturnThis(),
+            lte: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
             select: vi.fn().mockReturnThis(),
             maybeSingle: vi.fn().mockResolvedValue({ data: { id: job.id }, error: null }),

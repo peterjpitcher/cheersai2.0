@@ -1,5 +1,6 @@
 import { requireAuthContext } from "@/lib/auth/server";
 import { isSchemaMissingError } from "@/lib/supabase/errors";
+import { isUnconfirmedJob, UNCONFIRMED_MESSAGE } from "../../../supabase/functions/_shared/publish-unconfirmed";
 
 export interface PlannerNotificationHistoryItem {
   id: string;
@@ -35,6 +36,8 @@ export interface ActiveFailedPost {
 }
 
 type ActiveFailedJobRow = {
+  status: string;
+  error_code: string | null;
   id: string;
   last_error: string | null;
   error_message?: string | null;
@@ -45,17 +48,20 @@ type ActiveFailedJobRow = {
         platform: string | null;
         placement: string | null;
         scheduled_for: string | null;
+        status?: string | null;
       }
     | Array<{
         id: string;
         platform: string | null;
         placement: string | null;
         scheduled_for: string | null;
+        status?: string | null;
       }>
     | null;
 };
 
 const PROBLEM_NOTIFICATION_CATEGORIES = [
+  "publish_unconfirmed",
   "publish_failed",
   "story_publish_failed",
   "connection_expiring",
@@ -130,7 +136,8 @@ export async function getFailedPublishCount(): Promise<number> {
       .from("publish_jobs")
       .select("id, content_items!inner(id)", { count: "exact", head: true })
       .eq("account_id", accountId)
-      .eq("status", "failed")
+      // A send that could not be confirmed needs the owner too.
+      .in("status", ["failed", "uncertain"])
       .is("resolved_at", null)
       .is("content_items.deleted_at", null);
 
@@ -175,11 +182,12 @@ export async function listActiveFailedPosts(limit = 100): Promise<ActiveFailedPo
   try {
     const { data, error } = await supabase
       .from("publish_jobs")
-      .select("id, last_error, error_message, updated_at, content_items!inner(id, platform, placement, scheduled_for)")
+      .select("id, status, error_code, last_error, error_message, updated_at, content_items!inner(id, platform, placement, scheduled_for, status)")
       .eq("account_id", accountId)
-      .eq("status", "failed")
+      .in("status", ["failed", "uncertain"])
       .is("resolved_at", null)
-      .eq("content_items.status", "failed")
+      // An unconfirmed post stays "publishing" until the owner answers.
+      .in("content_items.status", ["failed", "publishing"])
       .is("content_items.deleted_at", null)
       .order("updated_at", { ascending: false })
       .limit(limit)
@@ -193,12 +201,14 @@ export async function listActiveFailedPosts(limit = 100): Promise<ActiveFailedPo
     return (data ?? []).flatMap((row) => {
       const content = Array.isArray(row.content_items) ? row.content_items[0] : row.content_items;
       if (!content?.id) return [];
+      const unconfirmed = isUnconfirmedJob(row);
+      if (!unconfirmed && content.status === "publishing") return [];
       return [{
         id: content.id,
         platform: content.platform ?? "unknown",
         placement: content.placement ?? "feed",
         scheduledFor: content.scheduled_for,
-        lastError: row.last_error ?? row.error_message ?? null,
+        lastError: unconfirmed ? UNCONFIRMED_MESSAGE : (row.last_error ?? row.error_message ?? null),
         lastAttemptedAt: row.updated_at,
       }];
     });
