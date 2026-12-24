@@ -15,13 +15,6 @@ import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
 import { createLogger } from '@/lib/logging';
 import { decrypt, encrypt, type EncryptedPayload } from '@/lib/token-vault';
 
-/**
- * While true, a save writes both columns, so rolling the app back still works.
- * Set to false in the next release: saves then write only the encrypted value
- * and blank the plain one (api_key is NOT NULL).
- */
-export const ALSO_WRITE_PLAIN_API_KEY = true;
-
 const TABLE = 'management_app_connections';
 
 /** For a select that only needs to know whether there is a key (see hasStoredKey). */
@@ -102,7 +95,8 @@ export function writeStoredConnection(
     {
       account_id: input.accountId,
       base_url: input.baseUrl,
-      api_key: ALSO_WRITE_PLAIN_API_KEY ? input.apiKey : '',
+      // The plain column is NOT NULL and no longer holds a key.
+      api_key: '',
       api_key_encrypted: encryptKey(input.apiKey),
       enabled: input.enabled,
       updated_at: new Date().toISOString(),

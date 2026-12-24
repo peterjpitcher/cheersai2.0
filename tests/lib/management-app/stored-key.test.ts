@@ -5,7 +5,6 @@ const logError = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/logging', () => ({ createLogger: () => ({ error: logError, warn: vi.fn(), info: vi.fn(), debug: vi.fn() }) }));
 
 import {
-  ALSO_WRITE_PLAIN_API_KEY,
   clearStoredConnectionKey,
   hasStoredKey,
   ManagementKeyDecryptError,
@@ -130,12 +129,11 @@ describe('management app key storage', () => {
     expect(logged()).not.toContain(KEY);
   });
 
-  it('writes both columns for this release', async () => {
+  it('writes only the encrypted key, and blanks the plain column', async () => {
     const { db, written } = fakeDb(null);
     await writeStoredConnection(db, { accountId: 'account-1', baseUrl: 'https://m.example', apiKey: KEY, enabled: true });
     const payload = written('upsert')!;
-    expect(ALSO_WRITE_PLAIN_API_KEY).toBe(true);
-    expect(payload).toMatchObject({ account_id: 'account-1', api_key: KEY });
+    expect(payload).toMatchObject({ account_id: 'account-1', api_key: '' });
     expect(decrypt(JSON.parse(payload.api_key_encrypted as string))).toBe(KEY);
   });
 
