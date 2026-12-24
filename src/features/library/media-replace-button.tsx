@@ -5,9 +5,7 @@ import { useRouter } from "next/navigation";
 import { Loader2, RefreshCw, Upload } from "lucide-react";
 
 import {
-  finaliseMediaUpload,
   replaceMediaAssetEverywhere,
-  requestMediaUpload,
 } from "@/app/(app)/library/actions";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/providers/toast-provider";
@@ -19,11 +17,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useAuth } from "@/components/providers/auth-provider";
-import { generateImageDerivatives } from "@/lib/library/client-derivatives";
-import { uploadPinVariant } from "@/lib/library/upload-pin-variant";
+import { uploadPicture } from "@/lib/library/upload-picture";
 import type { MediaAssetSummary } from "@/lib/library/data";
 import { UPLOAD_ACCEPT, UPLOAD_HINT, validateMediaFile } from "@/lib/media/upload";
-import { OwnerError, ownerMessage, unwrapRefusal } from "@/lib/errors/owner-message";
+import { ownerMessage, unwrapRefusal } from "@/lib/errors/owner-message";
 
 interface MediaReplaceButtonProps {
   asset: MediaAssetSummary;
@@ -40,6 +37,9 @@ export function MediaReplaceButton({ asset, onAssetReplaced }: MediaReplaceButto
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<ProgressState>("idle");
+  const [percent, setPercent] = useState(0);
+  // Kept for another try, so a failed swap does not upload the picture twice.
+  const [attempt, setAttempt] = useState<{ file: File; replacement?: MediaAssetSummary } | null>(null);
   const [isPending, startTransition] = useTransition();
 
   if (asset.mediaType !== "image") {
@@ -59,76 +59,32 @@ export function MediaReplaceButton({ asset, onAssetReplaced }: MediaReplaceButto
 
     const validationError = validateMediaFile(file);
     if (validationError) {
+      setAttempt(null);
       setError(validationError.message);
       return;
     }
 
+    replace({ file });
+  };
+
+  const replace = (next: { file: File; replacement?: MediaAssetSummary }) => {
+    setAttempt(next);
     setError(null);
-    setProgress("uploading");
+    setPercent(0);
+    setProgress(next.replacement ? "saving" : "processing");
 
     startTransition(async () => {
       try {
-        const { assetId, uploadUrl, storagePath, derivativeUploadUrls, mediaType } = unwrapRefusal(await requestMediaUpload({
-          fileName: file.name,
-          mimeType: file.type,
-          size: file.size,
-        }));
-
-        if (mediaType !== "image") {
-          throw new OwnerError("Replacement must be an image.");
-        }
-
-        const uploadResponse = await fetch(uploadUrl, {
-          method: "PUT",
-          headers: { "Content-Type": file.type },
-          body: file,
-        });
-
-        if (!uploadResponse.ok) {
-          throw new Error(`Upload failed with status ${uploadResponse.status}`);
-        }
-
-        setProgress("processing");
-        const { blobs, aspectClass } = await generateImageDerivatives(file, { pinterest });
-        const uploadedVariants: Record<string, string> = {};
-
-        for (const [variant, info] of Object.entries(derivativeUploadUrls ?? {})) {
-          if (!info) continue;
-          const blob = blobs[variant as keyof typeof blobs];
-          if (!blob) continue;
-          if (variant === "pin") {
-            if (await uploadPinVariant(info, blob)) uploadedVariants.pin = info.storagePath;
-            continue;
-          }
-
-          const derivativeResponse = await fetch(info.uploadUrl, {
-            method: "PUT",
-            headers: { "Content-Type": info.contentType },
-            body: blob,
-          });
-
-          if (!derivativeResponse.ok) {
-            throw new Error(`Derivative upload failed (${variant})`);
-          }
-
-          uploadedVariants[variant] = info.storagePath;
-        }
-
+        const replacement =
+          next.replacement ??
+          (await uploadPicture(next.file, {
+            pinterest,
+            tags: asset.tags,
+            onStage: (stage) => setProgress(stage === "preparing" ? "processing" : stage),
+            onProgress: (fraction) => setPercent(Math.round(fraction * 100)),
+          }));
+        setAttempt({ file: next.file, replacement });
         setProgress("saving");
-        const replacement = unwrapRefusal(await finaliseMediaUpload({
-          assetId,
-          fileName: file.name,
-          mimeType: file.type,
-          size: file.size,
-          storagePath,
-          derivedVariants: uploadedVariants,
-          aspectClass,
-          tags: asset.tags,
-        }));
-
-        if (!replacement) {
-          throw new OwnerError("Replacement image could not be saved.");
-        }
 
         const result = unwrapRefusal(await replaceMediaAssetEverywhere({
           oldAssetId: asset.id,
@@ -149,6 +105,7 @@ export function MediaReplaceButton({ asset, onAssetReplaced }: MediaReplaceButto
 
         onAssetReplaced?.(asset.id, replacement, { hideOriginal: result.hidden });
         setOpen(false);
+        setAttempt(null);
 
         if (result.hidden) {
           toast.success("Image replaced", {
@@ -180,7 +137,7 @@ export function MediaReplaceButton({ asset, onAssetReplaced }: MediaReplaceButto
 
   const statusLabel =
     progress === "uploading"
-      ? "Uploading"
+      ? `Uploading ${percent}%`
       : progress === "processing"
         ? "Processing"
         : progress === "saving"
@@ -195,6 +152,7 @@ export function MediaReplaceButton({ asset, onAssetReplaced }: MediaReplaceButto
         size="sm"
         icon={RefreshCw}
         full
+        className="max-md:min-h-11"
         onClick={() => {
           setError(null);
           setOpen(true);
@@ -233,7 +191,12 @@ export function MediaReplaceButton({ asset, onAssetReplaced }: MediaReplaceButto
               <span>{statusLabel}</span>
             </button>
             <p className="text-[11px] text-[var(--c-ink-4)]">{UPLOAD_HINT}</p>
-            {error ? <p className="text-[12px] text-rose-600">{error}</p> : null}
+            {error ? <p role="alert" className="text-[12px] text-rose-600">{error}</p> : null}
+            {error && attempt && !isBusy ? (
+              <Button type="button" variant="secondary" size="sm" className="max-md:min-h-11" onClick={() => replace(attempt)}>
+                Try again
+              </Button>
+            ) : null}
           </div>
         </DialogContent>
       </Dialog>

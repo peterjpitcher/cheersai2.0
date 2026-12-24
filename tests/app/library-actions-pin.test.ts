@@ -67,8 +67,8 @@ describe('a brand without Pinterest', () => {
   it('is given the three standard upload links and no pin link', async () => {
     const result = await request();
 
-    expect(Object.keys(result.derivativeUploadUrls ?? {}).sort()).toEqual(['landscape', 'square', 'story']);
-    expect(state.signed.sort()).toEqual(['landscape.jpg', 'menu.jpg', 'square.jpg', 'story.jpg']);
+    expect(Object.keys(result.derivativeUploadUrls ?? {}).sort()).toEqual(['landscape', 'square', 'story', 'thumb']);
+    expect(state.signed.sort()).toEqual(['landscape.jpg', 'menu.jpg', 'square.jpg', 'story.jpg', 'thumb.jpg']);
   });
 
   it('cannot record a pin size', async () => {
@@ -90,7 +90,7 @@ describe('a brand with Pinterest', () => {
     const result = await request();
     await finalise();
 
-    expect(Object.keys(result.derivativeUploadUrls ?? {}).sort()).toEqual(['landscape', 'pin', 'square', 'story']);
+    expect(Object.keys(result.derivativeUploadUrls ?? {}).sort()).toEqual(['landscape', 'pin', 'square', 'story', 'thumb']);
     expect(state.saved[0]?.derived_variants).toMatchObject({ pin: 'derived/11111111-1111-4111-8111-111111111111/pin.jpg' });
   });
 
@@ -100,6 +100,6 @@ describe('a brand with Pinterest', () => {
 
     const result = await request();
 
-    expect(Object.keys(result.derivativeUploadUrls ?? {}).sort()).toEqual(['landscape', 'square', 'story']);
+    expect(Object.keys(result.derivativeUploadUrls ?? {}).sort()).toEqual(['landscape', 'square', 'story', 'thumb']);
   });
 });

@@ -9,10 +9,11 @@ import { requireAuthContext } from '@/lib/auth/server';
 import { assertEditable, claimForEdit, EDIT_REFUSALS, readPublishJobs } from '@/lib/content/assert-editable';
 import { getPublishReadinessIssues } from '@/lib/publishing/preflight';
 import { contentBriefSubmissionSchema } from '@/features/create/schemas/content-schemas';
-import { resolvePreviewCandidates } from '@/lib/library/data';
+import { resolvePreviewCandidates, resolveThumbnailPath } from '@/lib/library/data';
+import { signMediaPaths } from '@/lib/library/sign';
 import { getContentForCalendar } from '@/lib/content/queries';
 import { logPublishAuditEvent } from '@/lib/publishing/audit';
-import { MEDIA_BUCKET, DEFAULT_TIMEZONE } from '@/lib/constants';
+import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { scheduleContentBatch, validateScheduleBatch, type ScheduleSlotCopy } from '@/lib/content/schedule-batch';
 import { loadManagementConfig, resolveFacebookPostLinks } from '@/lib/content/post-links';
 import { readPlatformCtaLinks } from '@/lib/publishing/copy-rules';
@@ -410,14 +411,8 @@ export async function getCalendarItemsAction(
         scheduled_for,
         scheduled_at,
         deleted_at,
-        content_media_attachments (
-          media_id,
-          position,
-          media_library (
-            id,
-            file_url,
-            file_type
-          )
+        content_variants (
+          media_ids
         )
       `)
       .eq('account_id', accountId)
@@ -438,12 +433,13 @@ export async function getCalendarItemsAction(
     }
 
     const rowsList = ((rows ?? []) as Record<string, unknown>[]).filter((row) => !row.deleted_at);
-    // The legacy library stores only the original. Story derivatives live on
-    // media_assets, so resolve each preview using its content placement.
-    const assetIds = [...new Set(rowsList.flatMap((row) => {
-      const attachments = row.content_media_attachments as Array<{ media_id: string }> | null;
-      return (attachments ?? []).map((attachment) => attachment.media_id);
-    }))];
+    // The picture that will be sent: the first of the post's media_ids, read from
+    // media_assets, with the crop that suits its placement.
+    const firstMediaId = (row: Record<string, unknown>): string | undefined => {
+      const variant = [row.content_variants].flat()[0] as { media_ids?: string[] | null } | null | undefined;
+      return variant?.media_ids?.[0];
+    };
+    const assetIds = [...new Set(rowsList.flatMap((row) => firstMediaId(row) ?? []))];
     type CalendarAsset = {
       id: string;
       storage_path: string;
@@ -468,47 +464,27 @@ export async function getCalendarItemsAction(
     const previewPaths = new Set<string>();
 
     for (const row of rowsList) {
-      const attachments = row.content_media_attachments as Array<Record<string, unknown>> | null;
-      if (!attachments?.length) continue;
+      const asset = assetsById.get(firstMediaId(row) ?? '');
+      if (!asset) continue;
 
-      const sorted = [...attachments].sort(
-        (a, b) => ((a.position as number) ?? 0) - ((b.position as number) ?? 0),
-      );
-      const attachment = sorted[0];
-      const asset = assetsById.get(attachment?.media_id as string);
-      const firstMedia = attachment?.media_library as Record<string, unknown> | null;
-      const fileUrl = asset?.storage_path ?? (typeof firstMedia?.file_url === 'string' ? firstMedia.file_url : null);
-      if (!fileUrl) continue;
-
+      const placement = row.placement === 'story' ? 'story' : 'feed';
       const paths = resolvePreviewCandidates({
-        storagePath: fileUrl,
-        derivedVariants: asset?.derived_variants ?? {},
-        placement: row.placement === 'story' ? 'story' : 'feed',
+        storagePath: asset.storage_path,
+        derivedVariants: asset.derived_variants ?? {},
+        placement,
       }).map((candidate) => candidate.path);
-      const fileType = typeof firstMedia?.file_type === 'string' ? firstMedia.file_type : '';
-      previewRefs.set(row.id as string, {
-        paths,
-        mediaType: asset ? (asset.media_type === 'video' ? 'video' : 'image') : (fileType.startsWith('video') ? 'video' : 'image'),
-      });
+      // A tile shows the small picture, except a story, which keeps its 9:16 crop.
+      const thumbnail = placement === 'story' ? null : resolveThumbnailPath(asset.derived_variants);
+      if (thumbnail) paths.unshift(thumbnail);
+      previewRefs.set(row.id as string, { paths, mediaType: asset.media_type === 'video' ? 'video' : 'image' });
       for (const path of paths) previewPaths.add(path);
     }
 
-    const signedPreviewByPath = new Map<string, string>();
-    if (previewPaths.size > 0) {
-      const paths = Array.from(previewPaths);
-      const { data: signedPreviews, error: signError } = await supabase.storage
-        .from(MEDIA_BUCKET)
-        .createSignedUrls(paths, 600);
-
-      if (signError) {
-        logger.error('failed to sign calendar media previews', toLoggableError(signError.message));
-      } else {
-        for (const entry of signedPreviews ?? []) {
-          if (entry?.path && entry.signedUrl && !entry.error) {
-            signedPreviewByPath.set(entry.path, entry.signedUrl);
-          }
-        }
-      }
+    let signedPreviewByPath = new Map<string, string>();
+    try {
+      signedPreviewByPath = await signMediaPaths(supabase, [...previewPaths]);
+    } catch (error) {
+      logger.error('failed to sign calendar media previews', toLoggableError(error));
     }
 
     const items: CalendarItemDisplay[] = [];

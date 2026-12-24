@@ -67,9 +67,9 @@ export function HiddenMediaPanel(): React.JSX.Element {
               {items.map((item) => (
                 <li key={item.id} className="space-y-2 rounded-[var(--r-lg)] border border-[var(--c-line)] bg-[var(--c-card)] p-2">
                   {item.previewUrl && item.mediaType === 'image' ? (
-                    // A short-lived signed link, so next/image has nothing to cache.
+                    // A signed link, so next/image has nothing of its own to cache.
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={item.previewUrl} alt="" loading="lazy" className="aspect-square w-full rounded-md object-cover" />
+                    <img src={item.thumbnailUrl ?? item.previewUrl} alt="" loading="lazy" className="aspect-square w-full rounded-md object-cover" />
                   ) : (
                     <div className="flex aspect-square w-full items-center justify-center rounded-md bg-[var(--c-paper-2)] text-[12px] text-[var(--c-ink-3)]">
                       No preview

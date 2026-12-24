@@ -2,7 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { generateImageDerivatives } from '@/lib/library/client-derivatives';
-import { uploadPinVariant } from '@/lib/library/upload-pin-variant';
 
 /** The 2:3 size is made only when asked for, and never costs the other sizes. */
 
@@ -48,19 +47,22 @@ const STANDARD: Array<[number, number]> = [
   [1920, 1080],
 ];
 
+/** The small picture for grids and tiles keeps the picture's own shape. */
+const THUMB: [number, number] = [480, 480];
+
 describe('image sizes', () => {
   it('are the three standard ones unless the brand has Pinterest', async () => {
     const { blobs } = await generateImageDerivatives(file);
 
-    expect(Object.keys(blobs)).toEqual(['square', 'story', 'landscape']);
-    expect(drawn).toEqual(STANDARD);
+    expect(Object.keys(blobs)).toEqual(['square', 'story', 'landscape', 'thumb']);
+    expect(drawn).toEqual([...STANDARD, THUMB]);
   });
 
   it('include the 2:3 pin for a brand with Pinterest', async () => {
     const { blobs } = await generateImageDerivatives(file, { pinterest: true });
 
-    expect(Object.keys(blobs)).toEqual(['square', 'story', 'landscape', 'pin']);
-    expect(drawn).toEqual([...STANDARD, [1000, 1500]]);
+    expect(Object.keys(blobs)).toEqual(['square', 'story', 'landscape', 'pin', 'thumb']);
+    expect(drawn).toEqual([...STANDARD, [1000, 1500], THUMB]);
   });
 
   it('keep the other three when the pin cannot be made', async () => {
@@ -69,21 +71,6 @@ describe('image sizes', () => {
 
     const { blobs } = await generateImageDerivatives(file, { pinterest: true });
 
-    expect(Object.keys(blobs)).toEqual(['square', 'story', 'landscape']);
-  });
-});
-
-describe('uploading the pin size', () => {
-  const target = { uploadUrl: 'https://upload.test/pin', contentType: 'image/jpeg' };
-
-  it.each([
-    ['succeeds', async () => ({ ok: true }), true],
-    ['is refused', async () => ({ ok: false, status: 500 }), false],
-    ['cannot reach storage', async () => Promise.reject(new Error('offline')), false],
-  ])('never throws when it %s', async (_label, respond, expected) => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    vi.stubGlobal('fetch', vi.fn(respond));
-
-    await expect(uploadPinVariant(target, new Blob(['x']))).resolves.toBe(expected);
+    expect(Object.keys(blobs)).toEqual(['square', 'story', 'landscape', 'thumb']);
   });
 });

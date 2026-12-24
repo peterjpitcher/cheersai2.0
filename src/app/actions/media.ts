@@ -9,6 +9,8 @@ import { assertEditable } from '@/lib/content/assert-editable';
 import { MEDIA_BUCKET } from '@/lib/constants';
 import { normaliseTags } from '@/lib/library/tags';
 import { isSchemaMissingError } from '@/lib/supabase/errors';
+import { createServiceSupabaseClient } from '@/lib/supabase/service';
+import { ensureLibraryCopies } from '@/lib/library/library-copies';
 import type { MediaItem } from '@/types/media';
 import { requireEntitledContext } from '@/lib/billing/entitlement-server';
 import { ownerMessage } from '@/lib/errors/owner-message';
@@ -185,23 +187,17 @@ export async function attachMediaToContent(
     const refusal = assertEditable(item as { status: string; deleted_at: string | null });
     if (refusal) return { error: refusal };
 
-    // Verify all media-library rows belong to this account. The attachment
-    // table references media_library, not media_assets.
+    // Every picture must be this brand's own. The attachment table still points
+    // at media_library, so a picture without a row there is given one first.
     if (mediaIds.length > 0) {
-      const { data: ownedMedia, error: mediaError } = await supabase
-        .from('media_library')
-        .select('id')
-        .in('id', mediaIds)
-        .eq('account_id', accountId);
-
-      if (mediaError) {
+      let allOurs: boolean;
+      try {
+        allOurs = await ensureLibraryCopies(createServiceSupabaseClient(), accountId, mediaIds);
+      } catch (mediaError) {
         logger.error('attachMediaToContent: media ownership check failed', toLoggableError(mediaError), { accountId, contentItemId });
         return { error: ATTACH_FAILED };
       }
-
-      const ownedIds = new Set((ownedMedia ?? []).map((m: { id: string }) => m.id));
-      const unowned = mediaIds.filter((id) => !ownedIds.has(id));
-      if (unowned.length > 0) {
+      if (!allOurs) {
         return { error: 'One or more selected images are not available. Reselect your media.' };
       }
     }

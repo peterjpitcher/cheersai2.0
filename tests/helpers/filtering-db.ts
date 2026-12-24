@@ -33,9 +33,10 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
     let max = Number.POSITIVE_INFINITY;
     let start = 0;
     let tooLong = false;
+    let counted: 'exact' | 'head' | null = null;
     const sorts: Array<[string, number]> = [];
 
-    const run = (): { data: Row[] | null; error: { message: string; code?: string } | null } => {
+    const run = (): { data: Row[] | null; count?: number; error: { message: string; code?: string } | null } => {
       const failure = failures.find(
         (f) => f.table === table && f.operation === operation && f.times > 0 && (!f.when || f.when(payload as Row)),
       );
@@ -60,10 +61,12 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
       const compare = (a: Row, b: Row) =>
         sorts.reduce((result, [column, way]) => result || way * String(a[column]).localeCompare(String(b[column])), 0);
       // As the hosted database does: a read returns at most 1,000 rows.
-      const matched = rows.filter((row) => filters.every((filter) => filter(row))).sort(compare).slice(start, start + Math.min(max, ROW_CAP));
+      const all = rows.filter((row) => filters.every((filter) => filter(row))).sort(compare);
+      const matched = all.slice(start, start + Math.min(max, ROW_CAP));
       if (operation === 'update') matched.forEach((row) => Object.assign(row, payload));
       if (operation === 'delete') matched.forEach((row) => rows.splice(rows.indexOf(row), 1));
-      return { data: matched.map((row) => ({ ...row })), error: null };
+      if (counted === 'head') return { data: null, count: all.length, error: null };
+      return { data: matched.map((row) => ({ ...row })), error: null, ...(counted ? { count: all.length } : {}) };
     };
 
     const builder: Record<string, unknown> = {
@@ -74,7 +77,10 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
       },
     };
     const where = (filter: (row: Row) => boolean) => (filters.push(filter), builder);
-    for (const method of ['select', 'returns', 'or']) builder[method] = () => builder;
+    for (const method of ['returns', 'or']) builder[method] = () => builder;
+    builder.select = (_columns?: string, options?: { count?: 'exact'; head?: boolean }) => (
+      (counted = options?.count ? (options.head ? 'head' : 'exact') : counted), builder
+    );
     builder.order = (column: string, options?: { ascending?: boolean }) =>
       (sorts.push([column, options?.ascending === false ? -1 : 1]), builder);
     builder.range = (from: number, to: number) => ((start = from), (max = to - from + 1), builder);

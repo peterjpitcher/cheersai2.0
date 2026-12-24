@@ -23,7 +23,10 @@ export interface UploadValidationError {
  * Validate a file before upload.
  * Returns null if valid, or an error object if invalid.
  */
-export function validateMediaFile(file: { size: number; type: string }): UploadValidationError | null {
+export function validateMediaFile(file: { size: number; type: string; name?: string }): UploadValidationError | null {
+  // Some browsers report no type for an iPhone photo, so the name is read too.
+  const isHeic = /hei[cf]/.test(file.type) || /\.hei[cf]$/i.test(file.name ?? '');
+
   if (file.size > MAX_UPLOAD_BYTES) {
     const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
     return {
@@ -32,10 +35,10 @@ export function validateMediaFile(file: { size: number; type: string }): UploadV
     };
   }
 
-  if (!ALLOWED_TYPES.includes(file.type as (typeof ALLOWED_TYPES)[number])) {
+  if (isHeic || !ALLOWED_TYPES.includes(file.type as (typeof ALLOWED_TYPES)[number])) {
     return {
       code: 'INVALID_TYPE',
-      message: /hei[cf]/.test(file.type)
+      message: isHeic
         ? 'iPhone HEIC pictures cannot be uploaded. Save it as a JPEG first.'
         : `Only images can be uploaded: ${UPLOAD_HINT}.`,
     };

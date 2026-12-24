@@ -50,6 +50,14 @@ vi.mock("@/lib/library/client-derivatives", () => ({
   generateImageDerivatives: (...args: unknown[]) => generateImageDerivativesMock(...args),
 }));
 
+vi.mock("@/lib/library/put-file", () => ({
+  // Through `fetch`, so each test can count and fail the requests.
+  putFile: async (url: string, body: Blob) => {
+    const response = await fetch(url, { method: "PUT", body });
+    if (!response.ok) throw new Error("Upload failed");
+  },
+}));
+
 import { MediaAssetGridClient } from "@/features/library/media-asset-grid-client";
 import { AuthProvider } from "@/components/providers/auth-provider";
 import { ToastProvider } from "@/components/providers/toast-provider";

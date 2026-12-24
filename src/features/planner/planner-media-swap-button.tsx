@@ -135,7 +135,7 @@ export function PlannerMediaSwapButton({
           {/* Holds the page still behind the editor, and lets the editor's own list scroll. */}
           <DialogPrimitive.Overlay className="fixed inset-0 z-[100]" />
           <DialogPrimitive.Content
-            className="fixed inset-0 z-[100] flex items-start justify-center overflow-hidden p-4"
+            className="fixed inset-0 z-[100] flex items-start justify-center overflow-hidden p-4 max-md:p-2"
             aria-modal="true"
             aria-describedby={undefined}
           >
@@ -146,7 +146,7 @@ export function PlannerMediaSwapButton({
               tabIndex={-1}
               onClick={() => setIsOpen(false)}
             />
-            <div className="relative z-10 flex max-h-[calc(100vh-2rem)] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-white/40 bg-white shadow-2xl">
+            <div className="relative z-10 flex max-h-[calc(100dvh-2rem)] w-full max-md:max-h-[calc(100dvh-1rem)] max-w-4xl flex-col overflow-hidden rounded-3xl border border-white/40 bg-white shadow-2xl">
               <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
                 <div className="min-w-0">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Media editor</p>
@@ -163,11 +163,11 @@ export function PlannerMediaSwapButton({
                   <X className="h-4 w-4" />
                 </button>
               </header>
-              <div className="min-h-0 flex-1 overflow-y-auto p-5">
+              <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-5 max-md:px-2 max-md:pt-2">
                 {isLoading || isLoadPending ? (
-                  <p className="text-sm text-slate-500">Loading media library...</p>
+                  <p className="pb-5 text-sm text-slate-500">Loading media library...</p>
                 ) : loadError ? (
-                  <div className="space-y-3">
+                  <div className="space-y-3 pb-5">
                     <p role="alert" className="text-sm text-rose-600">{loadError}</p>
                     <Button type="button" variant="secondary" size="sm" className="max-md:min-h-11" onClick={loadLibrary}>
                       Try again

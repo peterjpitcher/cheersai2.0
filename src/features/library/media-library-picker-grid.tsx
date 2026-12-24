@@ -2,13 +2,16 @@
 
 import clsx from "clsx";
 import { Check, EyeOff, Image as ImageIcon, Loader2, Video } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, useTransition, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type Dispatch, type SetStateAction } from "react";
 
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { hideMediaAssets, hideMediaAssetsByTag } from "@/app/(app)/library/actions";
 import { MediaAssetEditor } from "@/features/library/media-asset-editor";
+import { MediaPageFooter } from "@/features/library/media-page-footer";
+import { useMediaPages } from "@/features/library/use-media-pages";
 import { groupMediaAssetsByTag, UNTITLED_MEDIA_TAG } from "@/features/library/media-groups";
-import type { MediaAssetSummary } from "@/lib/library/data";
+import type { MediaAssetSummary, MediaFilter } from "@/lib/library/data";
+import { normaliseTag } from "@/lib/library/tags";
 
 const STATUS_LABEL: Record<MediaAssetSummary["processedStatus"], string> = {
   pending: "Pending",
@@ -41,6 +44,16 @@ interface MediaLibraryPickerGridProps {
   getPreviewUrl?: (asset: MediaAssetSummary) => string | undefined;
   isAssetSelectable?: (asset: MediaAssetSummary) => boolean;
   getUnavailableLabel?: (asset: MediaAssetSummary) => string | null;
+  /** Offer pictures of this kind only. */
+  onlyType?: "image";
+}
+
+/** The list with any extra pictures added at the end, each once. */
+function withPages(list: MediaAssetSummary[], extra: MediaAssetSummary[]): MediaAssetSummary[] {
+  if (!extra.length) return list;
+  const known = new Set(list.map((asset) => asset.id));
+  const added = extra.filter((asset) => !known.has(asset.id));
+  return added.length ? [...list, ...added] : list;
 }
 
 export function MediaLibraryPickerGrid({
@@ -56,27 +69,63 @@ export function MediaLibraryPickerGrid({
   getPreviewUrl,
   isAssetSelectable = () => true,
   getUnavailableLabel,
+  onlyType,
 }: MediaLibraryPickerGridProps) {
   const [library, setLibrary] = useState<MediaAssetSummary[]>(items);
+  // Pages fetched here, kept so a parent passing its own list again does not drop them.
+  const [loaded, setLoaded] = useState<MediaAssetSummary[]>([]);
+  const [chosenType, setChosenType] = useState<"all" | "image" | "video">("all");
+  const [chosenTags, setChosenTags] = useState<string[]>([]);
   const [banner, setBanner] = useState<BannerState | null>(null);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const { confirm, confirmDialog } = useConfirm();
 
   useEffect(() => {
-    setLibrary(items);
-  }, [items]);
+    setLibrary(withPages(items, loaded));
+  }, [items, loaded]);
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
-  const groupedAssets = useMemo(() => groupMediaAssetsByTag(library), [library]);
 
   const updateItems = useCallback(
     (updater: SetStateAction<MediaAssetSummary[]>) => {
       setLibrary(updater);
+      setLoaded(updater);
       onItemsChange?.(updater);
     },
     [onItemsChange],
   );
+
+  const libraryRef = useRef(library);
+  useLayoutEffect(() => {
+    libraryRef.current = library;
+  }, [library]);
+  const type = onlyType ?? (chosenType === "all" ? undefined : chosenType);
+  const filter: MediaFilter = {
+    ...(type ? { type } : {}),
+    ...(chosenTags.length ? { tags: chosenTags } : {}),
+  };
+  const pages = useMediaPages({
+    filter,
+    onRows: (rows) => {
+      const known = new Set(libraryRef.current.map((asset) => asset.id));
+      const added = rows.filter((asset) => !known.has(asset.id));
+      if (added.length) {
+        libraryRef.current = withPages(libraryRef.current, added);
+        setLoaded((prev) => withPages(prev, added));
+        // The parent resolves chosen ids from its own list.
+        onItemsChange?.((prev) => withPages(prev, added));
+      }
+      return added.length;
+    },
+  });
+
+  const shownAssets = library.filter(
+    (asset) =>
+      (!type || asset.mediaType === type) &&
+      (!chosenTags.length || asset.tags.some((tag) => chosenTags.includes(normaliseTag(tag)))),
+  );
+  const groupedAssets = groupMediaAssetsByTag(shownAssets);
 
   const applySelection = useCallback(
     (ids: string[]) => {
@@ -112,6 +161,7 @@ export function MediaLibraryPickerGrid({
   };
 
   const handleAssetDeleted = (assetId: string) => {
+    pages.adjustTotal(-1);
     updateItems((prev) => prev.filter((asset) => asset.id !== assetId));
     if (selectedSet.has(assetId)) {
       applySelection(selectedIds.filter((id) => id !== assetId));
@@ -123,6 +173,7 @@ export function MediaLibraryPickerGrid({
   const applyHiddenIds = (assetIds: string[]) => {
     const hiddenIds = new Set(assetIds);
     if (!hiddenIds.size) return;
+    pages.adjustTotal(-hiddenIds.size);
 
     updateItems((prev) => prev.filter((asset) => !hiddenIds.has(asset.id)));
     const nextSelection = selectedIds.filter((id) => !hiddenIds.has(id));
@@ -210,16 +261,56 @@ export function MediaLibraryPickerGrid({
     });
   };
 
-  if (!library.length) {
-    return (
-      <div className="rounded-[var(--r-lg)] border-[1.5px] border-dashed border-[var(--c-line-2)] p-8 text-center">
-        <p className="text-[13px] text-[var(--c-ink-3)]">{emptyHint}</p>
-      </div>
+  const isFiltered = Boolean(chosenTags.length || chosenType !== "all");
+  const filterButton = (active: boolean) =>
+    clsx(
+      "inline-flex min-h-11 shrink-0 items-center rounded-full border px-3 text-[12px] font-medium",
+      active
+        ? "border-[var(--c-orange)] bg-[var(--c-orange-soft)] text-[var(--c-orange)]"
+        : "border-[var(--c-line)] bg-[var(--c-card)] text-[var(--c-ink-2)]",
     );
-  }
 
   return (
     <div className="space-y-6">
+      {library.length || isFiltered ? (
+        <div className="flex min-w-0 gap-2 overflow-x-auto pb-1" role="group" aria-label="Filter pictures">
+          {onlyType
+            ? null
+            : (["all", "image", "video"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={chosenType === value}
+                  onClick={() => setChosenType(value)}
+                  className={filterButton(chosenType === value)}
+                >
+                  {value === "all" ? "All" : value === "image" ? "Images" : "Video"}
+                </button>
+              ))}
+          {pages.tags.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              aria-pressed={chosenTags.includes(tag)}
+              onClick={() =>
+                setChosenTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]))
+              }
+              className={filterButton(chosenTags.includes(tag))}
+            >
+              #{tag}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {!shownAssets.length && !pages.isLoading && !pages.error ? (
+        <div className="rounded-[var(--r-lg)] border-[1.5px] border-dashed border-[var(--c-line-2)] p-8 text-center">
+          <p className="text-[13px] text-[var(--c-ink-3)]">
+            {isFiltered ? "Nothing matches these filters." : emptyHint}
+          </p>
+        </div>
+      ) : null}
+
       {banner ? (
         <div
           className={clsx(
@@ -258,7 +349,7 @@ export function MediaLibraryPickerGrid({
                 <button
                   type="button"
                   onClick={() => toggleGroupSelection(groupItems)}
-                  className="rounded-[var(--r-md)] border border-[var(--c-line)] bg-[var(--c-card)] px-2.5 py-1 text-[11px] font-medium text-[var(--c-ink-2)] transition hover:border-[var(--c-line-2)] hover:text-[var(--c-ink)] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="rounded-[var(--r-md)] border border-[var(--c-line)] bg-[var(--c-card)] px-2.5 py-1 max-md:min-h-11 text-[11px] font-medium text-[var(--c-ink-2)] transition hover:border-[var(--c-line-2)] hover:text-[var(--c-ink)] disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={!onSelectionChange || !selectableItems.length || isPending}
                 >
                   {allSelected ? "Clear group" : "Select group"}
@@ -266,7 +357,7 @@ export function MediaLibraryPickerGrid({
                 <button
                   type="button"
                   onClick={() => hideTag(tag, groupAssetIds)}
-                  className="inline-flex items-center gap-1 rounded-[var(--r-md)] border border-[var(--c-line)] bg-[var(--c-card)] px-2.5 py-1 text-[11px] font-medium text-[var(--c-ink-2)] transition hover:border-[var(--c-line-2)] hover:text-[var(--c-ink)] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex items-center gap-1 rounded-[var(--r-md)] border border-[var(--c-line)] bg-[var(--c-card)] px-2.5 py-1 max-md:min-h-11 text-[11px] font-medium text-[var(--c-ink-2)] transition hover:border-[var(--c-line-2)] hover:text-[var(--c-ink)] disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={isPending}
                 >
                   {pendingAction === hideActionKey && isPending ? (
@@ -284,7 +375,7 @@ export function MediaLibraryPickerGrid({
                 const isSelected = selectedSet.has(asset.id);
                 const isSelectable = isAssetSelectable(asset);
                 const unavailableLabel = isSelectable ? null : getUnavailableLabel?.(asset) ?? "Unavailable";
-                const previewSrc = getPreviewUrl?.(asset) ?? asset.previewUrl;
+                const previewSrc = asset.thumbnailUrl ?? getPreviewUrl?.(asset) ?? asset.previewUrl;
 
                 return (
                   <article
@@ -307,7 +398,7 @@ export function MediaLibraryPickerGrid({
                             confirmation: `Hide "${asset.fileName}"? It will remain attached to posts but disappear from your library.`,
                           });
                         }}
-                        className="absolute right-1.5 top-1.5 z-20 rounded-full border border-[var(--c-line)] bg-[var(--c-card)]/90 p-1 text-[var(--c-ink-3)] shadow-sm transition hover:text-[var(--c-ink)] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="absolute right-1.5 top-1.5 z-20 flex items-center justify-center max-md:size-11 rounded-full border border-[var(--c-line)] bg-[var(--c-card)]/90 p-1 text-[var(--c-ink-3)] shadow-sm transition hover:text-[var(--c-ink)] disabled:cursor-not-allowed disabled:opacity-50"
                         disabled={isPending}
                         aria-label={`Hide ${asset.fileName}`}
                         title={`Hide ${asset.fileName}`}
@@ -392,7 +483,7 @@ export function MediaLibraryPickerGrid({
                               type="button"
                               onClick={() => toggleAssetSelection(asset)}
                               disabled={!isSelectable}
-                              className="inline-flex w-full items-center justify-center gap-1 rounded-[var(--r-md)] border border-[var(--c-line)] bg-[var(--c-card)] px-3 py-1.5 text-[11px] font-semibold text-[var(--c-ink-2)] transition hover:border-[var(--c-line-2)] hover:text-[var(--c-ink)] disabled:cursor-not-allowed disabled:opacity-60"
+                              className="inline-flex w-full items-center justify-center gap-1 rounded-[var(--r-md)] border border-[var(--c-line)] bg-[var(--c-card)] px-3 py-1.5 max-md:min-h-11 text-[11px] font-semibold text-[var(--c-ink-2)] transition hover:border-[var(--c-line-2)] hover:text-[var(--c-ink)] disabled:cursor-not-allowed disabled:opacity-60"
                               aria-label={isSelected ? `Deselect ${asset.fileName}` : `Select ${asset.fileName}`}
                             >
                               {isSelected ? <Check className="h-3.5 w-3.5" /> : null}
@@ -410,6 +501,7 @@ export function MediaLibraryPickerGrid({
           </section>
         );
       })}
+      <MediaPageFooter pages={pages} shown={shownAssets.length} />
       {confirmDialog}
     </div>
   );
