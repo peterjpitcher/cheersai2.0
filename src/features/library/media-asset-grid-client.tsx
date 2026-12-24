@@ -634,10 +634,10 @@ export function MediaAssetGridClient({
       <header className="space-y-1">
         <p className="eyebrow">Library</p>
         <h1 className="text-[22px] font-semibold leading-tight text-[var(--c-ink)]">
-          {displayCount} {isFiltered ? "matching " : ""}asset{displayCount !== 1 ? "s" : ""}
+          {displayCount} {isFiltered ? "matching " : ""}{displayCount === 1 ? "item" : "items"}
         </h1>
         <p className="text-[14px] text-[var(--c-ink-2)]">
-          Upload media assets and reuse them across campaigns and posts.
+          Upload pictures and videos, and use them in any post or campaign.
         </p>
       </header>
 

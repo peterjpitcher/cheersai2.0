@@ -59,7 +59,7 @@ describe('first-post help article', () => {
     expect(mocks.notFound).not.toHaveBeenCalled();
     expect(html).toContain('How to make your first post');
     for (const label of [
-      'Instant Post',
+      'Instant post',
       'Brief / prompt',
       'Platforms',
       'Attach media',

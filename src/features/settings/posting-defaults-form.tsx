@@ -254,10 +254,10 @@ export function PostingDefaultsForm({ data }: PostingDefaultsFormProps) {
                 />
                 <span>
                   <span className="block text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>
-                    Publishing failures
+                    Failed posts
                   </span>
                   <span className="text-xs" style={{ color: "var(--c-ink-3)" }}>
-                    Email me if a post fails after retries.
+                    Email me if a post could not be sent.
                   </span>
                 </span>
               </label>
@@ -276,10 +276,10 @@ export function PostingDefaultsForm({ data }: PostingDefaultsFormProps) {
                 />
                 <span>
                   <span className="block text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>
-                    Token expiry warnings
+                    Connection warnings
                   </span>
                   <span className="text-xs" style={{ color: "var(--c-ink-3)" }}>
-                    Give me a heads-up five days before access expires.
+                    Email me before a connection runs out.
                   </span>
                 </span>
               </label>

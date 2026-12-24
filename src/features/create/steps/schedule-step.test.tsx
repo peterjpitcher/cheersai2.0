@@ -61,12 +61,12 @@ describe("<ScheduleStep />", () => {
 
     render(<StoryScheduleHarness />);
 
-    fireEvent.click(screen.getByLabelText("Add custom slot for 5 May"));
+    fireEvent.click(screen.getByLabelText("Add a time for 5 May"));
     fireEvent.click(screen.getByRole("button", { name: "7am" }));
 
     expect(screen.getByText("1 slot selected.")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByLabelText("Add custom slot for 6 May"));
+    fireEvent.click(screen.getByLabelText("Add a time for 6 May"));
     fireEvent.click(screen.getByRole("button", { name: "7am" }));
 
     expect(screen.getByText("2 slots selected.")).toBeInTheDocument();
@@ -189,8 +189,8 @@ function EventScheduleHarness({
 /** The suggestion buttons in calendar order, as "<label> · <time>". */
 function suggestedSlots(): string[] {
   return screen
-    .getAllByRole("button", { name: /^Add suggested slot · / })
-    .map((button) => (button.textContent ?? "").replace("Add suggested slot · ", ""));
+    .getAllByRole("button", { name: /^Add suggested time · / })
+    .map((button) => (button.textContent ?? "").replace("Add suggested time · ", ""));
 }
 
 async function plannerLoaded(): Promise<void> {
@@ -223,7 +223,7 @@ describe("<ScheduleStep /> event timing", () => {
       "Event day · 07:00",
     ]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Add suggested slot · Event day · 07:00" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add suggested time · Event day · 07:00" }));
 
     expect(onSlotsChange).toHaveBeenLastCalledWith([
       expect.objectContaining({ date: "2026-10-25", time: "07:00", label: "Event day", source: "suggestion" }),
@@ -289,7 +289,7 @@ describe("<ScheduleStep /> event timing", () => {
       "Event day · 07:00",
     ]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Add suggested slot · Event day · 07:00" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add suggested time · Event day · 07:00" }));
 
     expect(onSlotsChange).toHaveBeenLastCalledWith([
       expect.objectContaining({ date: "2026-11-14", time: "07:00", label: "Event day", source: "suggestion" }),
@@ -358,8 +358,8 @@ describe("<ScheduleStep /> offer suggestions", () => {
 
     expect(suggestedSlots()).toEqual(["Launch · 11:00", "Last chance · 11:00"]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Add suggested slot · Launch · 11:00" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add suggested slot · Last chance · 11:00" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add suggested time · Launch · 11:00" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add suggested time · Last chance · 11:00" }));
 
     expect(onSlotsChange).toHaveBeenLastCalledWith([
       expect.objectContaining({ date: "2026-10-24", time: "11:00", label: "Launch", source: "suggestion" }),
@@ -379,9 +379,9 @@ describe("<ScheduleStep /> offer suggestions", () => {
 
     expect(suggestedSlots()).toEqual(["Launch · 11:00", "Mid-run reminder · 11:00", "Last chance · 11:00"]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Add suggested slot · Launch · 11:00" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add suggested slot · Mid-run reminder · 11:00" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add suggested slot · Last chance · 11:00" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add suggested time · Launch · 11:00" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add suggested time · Mid-run reminder · 11:00" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add suggested time · Last chance · 11:00" }));
 
     expect(onSlotsChange).toHaveBeenLastCalledWith([
       expect.objectContaining({ date: "2026-10-19", time: "11:00", label: "Launch", source: "suggestion" }),
@@ -398,7 +398,7 @@ describe("<ScheduleStep /> offer suggestions", () => {
     render(<EventScheduleHarness brief={offerBrief("2026-10-13", "")} onSlotsChange={onSlotsChange} />);
     await plannerLoaded();
 
-    fireEvent.click(screen.getByRole("button", { name: "Add suggested slot · Launch · 11:00" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add suggested time · Launch · 11:00" }));
 
     expect(onSlotsChange).toHaveBeenLastCalledWith([
       expect.objectContaining({ date: "2026-10-12", time: "11:00", label: "Launch", source: "suggestion" }),
@@ -414,7 +414,7 @@ describe("<ScheduleStep /> offer suggestions", () => {
     render(<EventScheduleHarness brief={offerBrief("2026-10-11")} onSlotsChange={vi.fn()} />);
     await plannerLoaded();
 
-    expect(screen.queryAllByRole("button", { name: /^Add suggested slot · / })).toEqual([]);
+    expect(screen.queryAllByRole("button", { name: /^Add suggested time · / })).toEqual([]);
   });
 
   it("says which suggested days were left out, and flags dates from an earlier event date", async () => {

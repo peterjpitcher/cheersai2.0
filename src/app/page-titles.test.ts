@@ -13,8 +13,7 @@ function pages(folder: string): string[] {
 }
 
 const screens = pages(join(process.cwd(), 'src/app/(app)')).filter((path) => {
-  // Tournament screens are looked after separately; a redirect shows nothing.
-  if (path.includes('tournaments')) return false;
+  // A redirect shows nothing.
   return /return\s*\(?\s*</.test(readFileSync(path, 'utf8'));
 });
 

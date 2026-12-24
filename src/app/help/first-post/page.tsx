@@ -98,7 +98,7 @@ export default async function FirstPostHelpPage(): Promise<React.JSX.Element> {
             </Step>
             <Step number={2} title="Brief: say what the post is about">
               <p>
-                <Label>Instant Post</Label> is already chosen, which is right for a one-off post. Give it a short{' '}
+                <Label>Instant post</Label> is already chosen, which is right for a one-off post. Give it a short{' '}
                 <Label>Title</Label>, then write a line or two under{' '}
                 <Label>Brief / prompt</Label>, for example: &ldquo;Quiz night this Thursday from 8pm, free entry, prizes
                 for the top three teams.&rdquo;

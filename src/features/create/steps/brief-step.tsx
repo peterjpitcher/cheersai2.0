@@ -39,11 +39,11 @@ const CONTENT_TYPES: {
   label: string;
   description: string;
 }[] = [
-  { type: 'instant_post', icon: Zap, label: 'Instant Post', description: 'Quick single post' },
+  { type: 'instant_post', icon: Zap, label: 'Instant post', description: 'Quick single post' },
   { type: 'story', icon: Film, label: 'Story', description: 'Instagram/Facebook story' },
   { type: 'event', icon: CalendarDays, label: 'Event', description: 'Promote an upcoming event' },
   { type: 'promotion', icon: Tag, label: 'Promotion', description: 'Special offer or deal' },
-  { type: 'weekly_recurring', icon: Repeat, label: 'Weekly Recurring', description: 'Post automatically every week' },
+  { type: 'weekly_recurring', icon: Repeat, label: 'Weekly post', description: 'Repeats every week' },
 ];
 
 const TONE_OPTIONS: { value: string; label: string }[] = [
@@ -330,7 +330,7 @@ export function BriefStep({
       <details className="group" open={advancedOpen} onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}>
         <summary className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium text-foreground select-none">
           <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden="true" />
-          Advanced Options
+          More options
         </summary>
         <div className="mt-4 space-y-4 rounded-lg border border-border bg-muted/30 p-4">
           {/* Tone */}

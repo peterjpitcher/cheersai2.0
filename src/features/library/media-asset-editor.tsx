@@ -253,7 +253,7 @@ export function MediaAssetEditor({
   const actions = (
     <div className="space-y-1.5 pt-1">
       {footerSlot ? <div className="w-full">{footerSlot}</div> : null}
-      <div className="flex flex-wrap items-center justify-end gap-1.5 max-md:gap-1">
+      <div className="flex items-center justify-end gap-1.5 max-md:justify-between max-md:gap-0">
         <button
           type="button"
           onClick={() => (isTagsEditing ? closeTagsEditor(true) : setIsTagsEditing(true))}

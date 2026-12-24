@@ -56,11 +56,11 @@ import { META_PLATFORMS } from '@/lib/platforms/registry';
 const STEP_LABELS = ['Brief', 'Media', 'Schedule', 'Generate'] as const;
 
 const CONTENT_TYPE_LABELS: Record<string, string> = {
-  instant_post: 'Instant Post',
+  instant_post: 'Instant post',
   story: 'Story',
   event: 'Event',
   promotion: 'Promotion',
-  weekly_recurring: 'Weekly Recurring',
+  weekly_recurring: 'Weekly post',
 };
 
 const STEP_ANIMATION = {
