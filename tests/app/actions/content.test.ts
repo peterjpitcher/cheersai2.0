@@ -1624,7 +1624,7 @@ describe('getCalendarItemsAction', () => {
             scheduled_for: '2026-06-15T10:00:00.000Z',
             scheduled_at: null,
             deleted_at: null,
-            content_media_attachments: [],
+            content_variants: null,
           },
           {
             id: 'deleted-1',
@@ -1635,7 +1635,7 @@ describe('getCalendarItemsAction', () => {
             scheduled_for: '2026-06-16T10:00:00.000Z',
             scheduled_at: null,
             deleted_at: '2026-06-01T10:00:00.000Z',
-            content_media_attachments: [],
+            content_variants: null,
           },
         ],
         error: null,
@@ -1662,8 +1662,7 @@ describe('getCalendarItemsAction', () => {
     const rows = ['feed', 'story'].map((placement) => ({
       id: placement, platform, placement, status: 'posted',
       scheduled_for: '2026-06-15T06:00:00.000Z',
-      content_media_attachments: [{ media_id: 'media-1', position: 0,
-        media_library: { id: 'media-1', file_url: 'uploads/square.jpg', file_type: 'image/jpeg' } }],
+      content_variants: { media_ids: ['media-1'] },
     }));
     supabaseMock.mock.order = vi.fn().mockResolvedValue({ data: rows, error: null });
     supabaseMock.enqueueResult({ data: [{ id: 'media-1', storage_path: 'uploads/square.jpg',
@@ -1689,8 +1688,7 @@ describe('getCalendarItemsAction', () => {
       supabaseMock.mock.order = vi.fn().mockResolvedValue({ data: [{
         id: 'story', platform: 'instagram', placement: 'story', status: 'scheduled',
         scheduled_for: '2026-06-15T06:00:00Z',
-        content_media_attachments: [{ media_id: 'media-1', position: 0,
-          media_library: { file_url: 'uploads/original.jpg', file_type: 'image/jpeg' } }],
+        content_variants: { media_ids: ['media-1'] },
       }], error: null });
       supabaseMock.enqueueResult({
         data: scenario === 'missing asset' ? [] : [{ id: 'media-1', storage_path: 'uploads/original.jpg',
@@ -1712,7 +1710,7 @@ describe('getCalendarItemsAction', () => {
         expect(createSignedUrls).not.toHaveBeenCalled();
       } else {
         expect(result.error).toBeUndefined();
-        expect(result.data?.[0].mediaPreview).toEqual(scenario === 'failed signing' ? null : {
+        expect(result.data?.[0].mediaPreview).toEqual(scenario === 'failed signing' || scenario === 'missing asset' ? null : {
           url: 'https://signed.example.com/uploads/original.jpg', mediaType: 'image',
         });
       }
@@ -1732,17 +1730,7 @@ describe('getCalendarItemsAction', () => {
             campaign_name: 'Quiz Night',
             scheduled_for: '2026-06-15T10:00:00.000Z',
             scheduled_at: '2026-06-15T10:00:00.000Z',
-            content_media_attachments: [
-              {
-                media_id: 'media-1',
-                position: 0,
-                media_library: {
-                  id: 'media-1',
-                  file_url: 'media/uploads/photo.jpg',
-                  file_type: 'image/jpeg',
-                },
-              },
-            ],
+            content_variants: { media_ids: ['media-1'] },
           },
         ],
         error: null,
@@ -1763,6 +1751,9 @@ describe('getCalendarItemsAction', () => {
         }),
       })),
     };
+
+    supabaseMock.enqueueResult({ data: [{ id: 'media-1', storage_path: 'media/uploads/photo.jpg',
+      media_type: 'image', derived_variants: {} }], error: null });
 
     const { getCalendarItemsAction } = await import('@/app/actions/content');
     const result = await getCalendarItemsAction(

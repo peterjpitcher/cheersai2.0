@@ -7,7 +7,7 @@ type StandardKey = "square" | "story" | "landscape";
 export type AspectClass = "square" | "story" | "landscape";
 
 export interface DerivativeResult {
-  blobs: Record<StandardKey, Blob> & { pin?: Blob };
+  blobs: Record<StandardKey, Blob> & { pin?: Blob; thumb?: Blob };
   aspectClass: AspectClass;
 }
 
@@ -50,10 +50,43 @@ export async function generateImageDerivatives(
     }
   }
 
+  // An extra too: grids and tiles fall back to the picture itself without it.
+  try {
+    derivatives.thumb = await renderThumbnail(image);
+  } catch (error) {
+    console.error("[library] small picture generation failed", error);
+  }
+
   const ratio = image.naturalWidth / image.naturalHeight;
   const aspectClass: AspectClass = ratio < 0.7 ? "story" : ratio > 1.3 ? "landscape" : "square";
 
   return { blobs: derivatives as DerivativeResult["blobs"], aspectClass };
+}
+
+/** The longest side of the small picture grids and tiles show. */
+export const THUMBNAIL_EDGE = 480;
+
+/** The whole picture, in its own shape, made small. */
+async function renderThumbnail(image: HTMLImageElement): Promise<Blob> {
+  const width = image.naturalWidth || image.width;
+  const height = image.naturalHeight || image.height;
+  const scale = Math.min(1, THUMBNAIL_EDGE / Math.max(width, height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) {
+    throw new Error("Canvas context unavailable for derivative generation");
+  }
+  // JPEG has no transparency, so a see-through picture sits on white, not black.
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const blob = await canvasToBlob(canvas, "image/jpeg", 0.8);
+  if (!blob) {
+    throw new Error("Failed to encode derivative image");
+  }
+  return blob;
 }
 
 async function renderVariant(image: HTMLImageElement, width: number, height: number): Promise<Blob> {

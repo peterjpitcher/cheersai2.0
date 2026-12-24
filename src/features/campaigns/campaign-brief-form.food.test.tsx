@@ -64,7 +64,7 @@ describe('CampaignBriefForm — food booking', () => {
 
   it('hides the Food Booking kind when the feature flag is off', () => {
     foodBookingFlag.value = false;
-    render(<CampaignBriefForm mediaLibrary={[]} />);
+    render(<CampaignBriefForm />);
     expect(screen.queryByRole('button', { name: /food booking/i })).not.toBeInTheDocument();
     // Event and Evergreen remain.
     expect(screen.getByRole('button', { name: /^event$/i })).toBeInTheDocument();
@@ -72,7 +72,7 @@ describe('CampaignBriefForm — food booking', () => {
   });
 
   it('shows the Food Booking kind when the flag is on and reveals the food sub-form', () => {
-    render(<CampaignBriefForm mediaLibrary={[]} />);
+    render(<CampaignBriefForm />);
     selectFoodBooking();
 
     // Service pickers prefilled from defaults (one enable toggle per service).
@@ -98,7 +98,7 @@ describe('CampaignBriefForm — food booking', () => {
   });
 
   it('renders the schedule preview once a start date is set', () => {
-    render(<CampaignBriefForm mediaLibrary={[]} />);
+    render(<CampaignBriefForm />);
     selectFoodBooking();
 
     fireEvent.change(screen.getByLabelText(/start date/i), { target: { value: '2026-06-09' } });
@@ -109,7 +109,7 @@ describe('CampaignBriefForm — food booking', () => {
 
   it('builds a valid createFoodBookingCampaign input on submit (incl. windowOverrides from toggles)', async () => {
     createFoodBookingCampaignMock.mockResolvedValue({ campaignId: 'camp-123' });
-    render(<CampaignBriefForm mediaLibrary={[]} />);
+    render(<CampaignBriefForm />);
     selectFoodBooking();
 
     fireEvent.change(screen.getByLabelText(/campaign name/i), { target: { value: 'Roast push' } });
@@ -153,7 +153,7 @@ describe('CampaignBriefForm — food booking', () => {
   });
 
   it('disables submit while a booking URL is missing', () => {
-    render(<CampaignBriefForm mediaLibrary={[]} />);
+    render(<CampaignBriefForm />);
     selectFoodBooking();
 
     fireEvent.change(screen.getByLabelText(/campaign name/i), { target: { value: 'Roast push' } });
@@ -167,7 +167,7 @@ describe('CampaignBriefForm — food booking', () => {
   });
 
   it('keeps the event flow intact (event kind still uses Generate Campaign)', () => {
-    render(<CampaignBriefForm mediaLibrary={[]} />);
+    render(<CampaignBriefForm />);
     // Default kind is event.
     expect(screen.getByRole('button', { name: /generate campaign/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /create campaign/i })).not.toBeInTheDocument();

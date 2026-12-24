@@ -5,6 +5,8 @@
  * `uncertain` job status, as the database does before its migration.
  */
 
+import { isDeepStrictEqual } from 'node:util';
+
 export type Row = Record<string, unknown>;
 const ROW_CAP = 1000;
 type Operation = 'select' | 'update' | 'insert' | 'upsert' | 'delete';
@@ -33,9 +35,10 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
     let max = Number.POSITIVE_INFINITY;
     let start = 0;
     let tooLong = false;
+    let counted: 'exact' | 'head' | null = null;
     const sorts: Array<[string, number]> = [];
 
-    const run = (): { data: Row[] | null; error: { message: string; code?: string } | null } => {
+    const run = (): { data: Row[] | null; count?: number; error: { message: string; code?: string } | null } => {
       const failure = failures.find(
         (f) => f.table === table && f.operation === operation && f.times > 0 && (!f.when || f.when(payload as Row)),
       );
@@ -60,10 +63,12 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
       const compare = (a: Row, b: Row) =>
         sorts.reduce((result, [column, way]) => result || way * String(a[column]).localeCompare(String(b[column])), 0);
       // As the hosted database does: a read returns at most 1,000 rows.
-      const matched = rows.filter((row) => filters.every((filter) => filter(row))).sort(compare).slice(start, start + Math.min(max, ROW_CAP));
+      const all = rows.filter((row) => filters.every((filter) => filter(row))).sort(compare);
+      const matched = all.slice(start, start + Math.min(max, ROW_CAP));
       if (operation === 'update') matched.forEach((row) => Object.assign(row, payload));
       if (operation === 'delete') matched.forEach((row) => rows.splice(rows.indexOf(row), 1));
-      return { data: matched.map((row) => ({ ...row })), error: null };
+      if (counted === 'head') return { data: null, count: all.length, error: null };
+      return { data: matched.map((row) => ({ ...row })), error: null, ...(counted ? { count: all.length } : {}) };
     };
 
     const builder: Record<string, unknown> = {
@@ -74,7 +79,15 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
       },
     };
     const where = (filter: (row: Row) => boolean) => (filters.push(filter), builder);
-    for (const method of ['select', 'returns', 'or']) builder[method] = () => builder;
+    // Only the one `or` the tests need: a column that is a value, or is not set.
+    builder.or = (expression: string) => {
+      const match = /^(\w+)\.eq\.(\w+),\1\.is\.null$/.exec(expression);
+      return match ? where((row) => row[match[1]!] === match[2] || row[match[1]!] == null) : builder;
+    };
+    for (const method of ['returns']) builder[method] = () => builder;
+    builder.select = (_columns?: string, options?: { count?: 'exact'; head?: boolean }) => (
+      (counted = options?.count ? (options.head ? 'head' : 'exact') : counted), builder
+    );
     builder.order = (column: string, options?: { ascending?: boolean }) =>
       (sorts.push([column, options?.ascending === false ? -1 : 1]), builder);
     builder.range = (from: number, to: number) => ((start = from), (max = to - from + 1), builder);
@@ -86,7 +99,9 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
       where((row) => String(row[column] ?? '').startsWith(pattern.replace(/%$/, '')));
     builder.not = (column: string, operator: string, value: unknown) =>
       where((row) =>
-        operator === 'is'
+        operator === 'cs'
+          ? !String(value).replace(/[{}]/g, '').split(',').every((entry) => (read(row, column) as string[] | undefined)?.includes(entry))
+          : operator === 'is'
           ? (read(row, column) ?? null) !== value
           : !String(value).replace(/[()]/g, '').split(',').includes(String(read(row, column))),
       );
@@ -94,7 +109,14 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
     builder.update = (value: Row) => ((operation = 'update'), (payload = value), builder);
     builder.insert = (value: Row | Row[]) => ((operation = 'insert'), (payload = value), builder);
     builder.upsert = (value: Row) => ((operation = 'upsert'), (payload = value), builder);
-    builder.eq = (column: string, value: unknown) => where((row) => read(row, column) === value);
+    // A JSON column is compared by value with the JSON text sent, as the database does.
+    builder.eq = (column: string, value: unknown) =>
+      where((row) => {
+        const held = read(row, column);
+        return held !== null && typeof held === 'object' && typeof value === 'string'
+          ? isDeepStrictEqual(held, JSON.parse(value))
+          : held === value;
+      });
     builder.neq = (column: string, value: unknown) => where((row) => read(row, column) !== value);
     builder.delete = () => ((operation = 'delete'), builder);
     builder.filter = (path: string, _operator: string, value: string) => {

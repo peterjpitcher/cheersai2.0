@@ -1,18 +1,13 @@
 import { requireAuthContext } from "@/lib/auth/server";
 import { MEDIA_BUCKET } from "@/lib/constants";
-import { normaliseTags } from "@/lib/library/tags";
+import { signMediaPaths } from "@/lib/library/sign";
+import { normaliseTag, normaliseTags } from "@/lib/library/tags";
 import { SYSTEM_MEDIA_TAGS } from "@/lib/library/system-tags";
 import { isSchemaMissingError } from "@/lib/supabase/errors";
+import { mustCount, mustRead, mustReadAll } from "@/lib/supabase/read";
 
 /** Default cap on how many library assets a single list call returns. */
 const DEFAULT_MEDIA_LIBRARY_LIMIT = 100;
-/**
- * TTL (seconds) for signed preview URLs. Kept long enough to outlast a typical
- * create/planner session so previews don't silently break mid-flow (the create
- * wizard signs once on open and reuses the list across steps).
- */
-const PREVIEW_URL_SIGN_TTL_SECONDS = 60 * 60;
-
 export interface MediaAssetSummary {
   id: string;
   fileName: string;
@@ -33,6 +28,8 @@ export interface MediaAssetSummary {
    * upload ahead of every derivative.
    */
   storyPreviewUrl?: string;
+  /** Signed URL for the small picture grids and tiles use. Older uploads have none. */
+  thumbnailUrl?: string;
   previewShape: "square" | "story";
 }
 
@@ -49,6 +46,8 @@ type MediaAssetRow = {
   derived_variants: Record<string, string> | null;
   aspect_class: "square" | "story" | "landscape" | null;
 };
+
+type SigningClient = Parameters<typeof signMediaPaths>[0];
 
 interface ListMediaAssetsOptions {
   excludeTags?: string[];
@@ -138,11 +137,53 @@ export async function listMediaAssets(
       rows = [...rows, ...(includedRows ?? [])];
     }
 
-    if (!rows.length) {
+    return await toSummaries(supabase, rows);
+  } catch (error) {
+    if (isSchemaMissingError(error)) {
       return [];
     }
+    throw error;
+  }
+}
 
-    const summaries: MediaAssetSummary[] = rows.map((row) => ({
+/** Rows as the screens use them, with every picture link signed in one request. */
+async function toSummaries(supabase: SigningClient, rows: MediaAssetRow[]): Promise<MediaAssetSummary[]> {
+  if (!rows.length) return [];
+
+  const planned = rows.map((row) => ({
+    row,
+    candidates: resolvePreviewCandidates({
+      storagePath: row.storage_path,
+      derivedVariants: row.derived_variants ?? {},
+      aspectClass: (row.aspect_class ?? "square") as MediaAssetSummary["aspectClass"],
+      placement: "feed",
+    }),
+    // Resolve the story preview from the actual story derivative, never from a
+    // candidate's shape: shape marks a portrait-looking original as "story"
+    // too, and the publish worker requires derived_variants.story specifically.
+    // Undefined when there is no derivative, because a square or portrait
+    // original is not a 1080x1920 crop.
+    storyPath: resolveStoryDerivativePath(row.derived_variants),
+    thumbnailPath: resolveThumbnailPath(row.derived_variants),
+  }));
+
+  let signed = new Map<string, string>();
+  try {
+    signed = await signMediaPaths(
+      supabase,
+      planned.flatMap(({ candidates, storyPath, thumbnailPath }) => [
+        ...candidates.map((candidate) => candidate.path),
+        ...(storyPath ? [storyPath] : []),
+        ...(thumbnailPath ? [thumbnailPath] : []),
+      ]),
+    );
+  } catch (error) {
+    console.error("[library] failed to sign media previews", error);
+  }
+
+  return planned.map(({ row, candidates, storyPath, thumbnailPath }) => {
+    const preview = candidates.find((candidate) => signed.has(candidate.path));
+    return {
       id: row.id,
       fileName: row.file_name,
       mediaType: row.media_type,
@@ -154,80 +195,160 @@ export async function listMediaAssets(
       processedAt: row.processed_at ?? undefined,
       derivedVariants: row.derived_variants ?? {},
       aspectClass: (row.aspect_class ?? "square") as MediaAssetSummary["aspectClass"],
-      previewUrl: undefined,
-      previewShape: "square",
-    }));
+      previewUrl: preview ? signed.get(preview.path) : undefined,
+      previewShape: preview?.shape ?? "square",
+      storyPreviewUrl: storyPath ? signed.get(storyPath) : undefined,
+      thumbnailUrl: thumbnailPath ? signed.get(thumbnailPath) : undefined,
+    } satisfies MediaAssetSummary;
+  });
+}
 
-    const previewCandidatesById = new Map<string, PreviewCandidate[]>();
-    const requestedPaths = new Set<string>();
+/* -------------------------------------------------------------------------- */
+/*  The whole library, a page at a time                                       */
+/* -------------------------------------------------------------------------- */
 
-    for (const asset of summaries) {
-      const candidates = resolvePreviewCandidates({
-        storagePath: asset.storagePath,
-        derivedVariants: asset.derivedVariants,
-        aspectClass: asset.aspectClass,
-        placement: "feed",
-      });
-      previewCandidatesById.set(asset.id, candidates);
-      for (const candidate of candidates) {
-        requestedPaths.add(candidate.path);
-      }
+export interface MediaFilter {
+  type?: "image" | "video";
+  /** Pictures carrying any of these. */
+  tags?: string[];
+  /** Never pictures carrying any of these. */
+  excludeTags?: string[];
+  /** Square pictures only. One with no shape recorded counts as square. */
+  shape?: "square";
+}
+
+/** Where the next page starts: the oldest time shown, and the pictures already shown at that time. */
+export interface MediaCursor {
+  before: string;
+  seen: string[];
+}
+
+export interface MediaPage {
+  items: MediaAssetSummary[];
+  /** How many pictures match the filter, on every page. */
+  total: number;
+  nextCursor: MediaCursor | null;
+  /** Every tag in the library, on the first page only. */
+  availableTags?: string[];
+}
+
+export const MEDIA_PAGE_SIZE = 60;
+
+const SUMMARY_COLUMNS =
+  "id, file_name, media_type, tags, uploaded_at, size_bytes, storage_path, processed_status, processed_at, derived_variants, aspect_class";
+
+/**
+ * One page of the library and its pickers, newest first: shown pictures only,
+ * without the ones the app makes for itself. A failed read throws.
+ */
+export async function listMediaPage({
+  filter = {},
+  cursor = null,
+  limit = MEDIA_PAGE_SIZE,
+}: {
+  filter?: MediaFilter;
+  cursor?: MediaCursor | null;
+  limit?: number;
+} = {}): Promise<MediaPage> {
+  const { supabase, accountId } = await requireAuthContext();
+
+  const visible = (columns: string, options?: { count: "exact"; head: boolean }) => {
+    let query = supabase
+      .from("media_assets")
+      .select(columns, options)
+      .eq("account_id", accountId)
+      .is("hidden_at", null)
+      .not("storage_path", "like", "tournaments/%");
+    for (const tag of SYSTEM_MEDIA_TAGS) {
+      query = query.not("tags", "cs", `{${tag}}`);
     }
-
-    const signedUrlMap = new Map<string, string>();
-
-    if (requestedPaths.size) {
-      const { data: signed, error: signedError } = await supabase.storage
-        .from(MEDIA_BUCKET)
-        .createSignedUrls(Array.from(requestedPaths), PREVIEW_URL_SIGN_TTL_SECONDS);
-
-      if (signedError) {
-        console.error("[library] failed to sign media previews", signedError);
-      } else if (signed) {
-        for (const entry of signed) {
-          if (entry?.path && entry.signedUrl && !entry.error) {
-            signedUrlMap.set(entry.path, entry.signedUrl);
-          }
-        }
-      }
+    for (const tag of filter.excludeTags ?? []) {
+      query = query.not("tags", "cs", `{${tag}}`);
     }
+    if (filter.shape === "square") query = query.or("aspect_class.eq.square,aspect_class.is.null");
+    return query;
+  };
 
-    return summaries.map((asset) => {
-      const candidates = previewCandidatesById.get(asset.id) ?? [];
-      let previewUrl: string | undefined;
-      let previewShape: "square" | "story" = "square";
-
-      for (const candidate of candidates) {
-        const signedUrl = signedUrlMap.get(candidate.path);
-        if (signedUrl) {
-          previewUrl = signedUrl;
-          previewShape = candidate.shape;
-          break;
-        }
-      }
-
-      // Resolve the story preview from the actual story derivative, never from a
-      // candidate's shape: shape marks a portrait-looking original as "story"
-      // too, and the publish worker requires derived_variants.story specifically.
-      // No extra storage round trip: the derivative path was in the batch
-      // createSignedUrls call above. Undefined when there is no derivative,
-      // because a square or portrait original is not a 1080x1920 crop.
-      const storyPath = resolveStoryDerivativePath(asset.derivedVariants);
-      const storyPreviewUrl = storyPath ? signedUrlMap.get(storyPath) : undefined;
-
-      return {
-        ...asset,
-        previewUrl,
-        previewShape,
-        storyPreviewUrl,
-      } satisfies MediaAssetSummary;
-    });
-  } catch (error) {
-    if (isSchemaMissingError(error)) {
-      return [];
+  // Older tags were stored as typed ("#Roast"), so the filter has to name every
+  // stored spelling of what was asked for. That needs the tags of every picture.
+  const wantedTags = normaliseTags(filter.tags);
+  let storedSpellings: Map<string, Set<string>> | null = null;
+  if (!cursor || wantedTags.length) {
+    const rows = await mustReadAll<{ tags: string[] | null }>(
+      (from, to) =>
+        visible("tags")
+          .order("id", { ascending: true })
+          .range(from, to)
+          .returns<Array<{ tags: string[] | null }>>(),
+      "the picture tags",
+    );
+    storedSpellings = new Map();
+    for (const tag of rows.flatMap((row) => row.tags ?? [])) {
+      const key = normaliseTag(tag);
+      if (!key) continue;
+      storedSpellings.set(key, (storedSpellings.get(key) ?? new Set()).add(tag));
     }
-    throw error;
   }
+  const availableTags =
+    !cursor && storedSpellings
+      ? [...storedSpellings.keys()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))
+      : undefined;
+
+  let tagValues: string[] | null = null;
+  if (wantedTags.length) {
+    tagValues = wantedTags.flatMap((tag) => [...(storedSpellings?.get(tag) ?? [])]);
+    if (!tagValues.length) return { items: [], total: 0, nextCursor: null, availableTags };
+  }
+
+  const filtered = (columns: string, options?: { count: "exact"; head: boolean }) => {
+    let query = visible(columns, options);
+    if (filter.type) query = query.eq("media_type", filter.type);
+    // Quoted where a tag holds a character that would split the list.
+    if (tagValues) {
+      query = query.overlaps(
+        "tags",
+        tagValues.map((tag) => (/[,{}"\\]/.test(tag) ? `"${tag.replace(/["\\]/g, "\\$&")}"` : tag)),
+      );
+    }
+    return query;
+  };
+
+  let pageQuery = filtered(SUMMARY_COLUMNS);
+  if (cursor) {
+    pageQuery = pageQuery.lte("uploaded_at", cursor.before);
+    if (cursor.seen.length) pageQuery = pageQuery.not("id", "in", `(${cursor.seen.join(",")})`);
+  }
+  const [rows, total] = await Promise.all([
+    mustRead(
+      pageQuery
+        .order("uploaded_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(limit + 1)
+        .returns<MediaAssetRow[]>(),
+      "the media library",
+    ),
+    mustCount(filtered("id", { count: "exact", head: true }), "the number of pictures"),
+  ]);
+
+  const found = rows ?? [];
+  const shown = found.slice(0, limit);
+  let nextCursor: MediaCursor | null = null;
+  const last = shown.at(-1);
+  if (found.length > limit && last) {
+    const atLast = shown.filter((row) => row.uploaded_at === last.uploaded_at).map((row) => row.id);
+    nextCursor = {
+      before: last.uploaded_at,
+      seen: cursor?.before === last.uploaded_at ? [...cursor.seen, ...atLast] : atLast,
+    };
+  }
+
+  return { items: await toSummaries(supabase, shown), total, nextCursor, availableTags };
+}
+
+/** The small picture made at upload for grids and tiles, when the picture has one. */
+export function resolveThumbnailPath(derivedVariants: Record<string, string> | null | undefined): string | null {
+  const path = derivedVariants?.thumb;
+  return typeof path === "string" && path.length ? normaliseStoragePath(path) || null : null;
 }
 
 const PREVIEW_VARIANT_PRIORITY: Array<{ key: string; shape: "square" | "story" }> = [

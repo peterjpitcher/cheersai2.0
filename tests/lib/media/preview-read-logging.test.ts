@@ -9,7 +9,7 @@ vi.mock('@/lib/supabase/server', () => ({
     const chain: Record<string, unknown> = {
       returns: async () => ({ data: null, error: { message: 'read timed out', code: state.code } }),
     };
-    for (const method of ['select', 'in', 'order']) chain[method] = () => chain;
+    for (const method of ['select', 'in', 'eq', 'order']) chain[method] = () => chain;
     return { from: () => chain };
   },
 }));
@@ -23,8 +23,8 @@ describe('preview pictures when the reads fail', () => {
     state.code = 'XX000';
     await expect(resolveThumbnails(['content-1'], { accountId: 'account-1' })).resolves.toEqual(new Map());
     expect(warn.mock.calls.map(([message]) => message)).toEqual([
-      'could not read post attachments for previews',
       'could not read post wording for previews',
+      'could not read drafts for previews',
     ]);
   });
 

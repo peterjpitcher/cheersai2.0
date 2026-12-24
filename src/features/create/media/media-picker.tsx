@@ -190,7 +190,7 @@ export function MediaPicker({
                 <div className="relative h-14 w-14 overflow-hidden rounded bg-muted">
                   {item.previewUrl ? (
                     <Image
-                      src={item.previewUrl}
+                      src={item.thumbnailUrl ?? item.previewUrl}
                       alt={item.fileName}
                       fill
                       sizes="56px"
@@ -228,6 +228,7 @@ export function MediaPicker({
         accountId={accountId}
         onUploadComplete={handleUploadComplete}
         libraryItems={singleImage ? allItems.filter((item) => item.mediaType === 'image') : allItems}
+        libraryType={singleImage ? 'image' : undefined}
         onLibrarySelect={handleLibrarySelect}
         onLibrarySelectionChange={handleLibrarySelectionChange}
         onLibraryItemsChange={applyLibraryChange}

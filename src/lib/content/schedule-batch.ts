@@ -10,6 +10,8 @@ import { toLoggableError } from '@/lib/logging/to-error';
 import { beforePromotionWindow, promotionWindowMessage } from '@/lib/management-app/promotion-window';
 import { buildCampaignMetadata, mapCampaignType } from '@/lib/publishing/build-campaign-metadata';
 import { withPostLink } from '@/lib/content/post-links';
+import { ensureLibraryCopies } from '@/lib/library/library-copies';
+import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { buildPreviewData, composePublishBody, needsCopy } from '@/lib/publishing/compose-body';
 import { checkSendConnection, getMetaConnectionIssues } from '@/lib/publishing/preflight';
 import { readPlatformCtaLinks } from '@/lib/publishing/copy-rules';
@@ -820,6 +822,13 @@ export async function scheduleContentBatch(
   });
 
   if (attachmentRows.length > 0) {
+    // The attachment table still points at the old library table. A failure here
+    // is left to the insert below to report.
+    try {
+      await ensureLibraryCopies(createServiceSupabaseClient(), accountId, attachmentRows.map((row) => row.media_id as string));
+    } catch (error) {
+      logger.error('createScheduledBatch library copy failed', toLoggableError(error), { accountId });
+    }
     const { error: attachError } = await supabase
       .from('content_media_attachments')
       .insert(attachmentRows);

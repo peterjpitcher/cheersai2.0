@@ -14,17 +14,16 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { MEDIA_BUCKET } from "@/lib/constants";
+import { signMediaPaths } from "@/lib/library/sign";
 import { normaliseTags } from "@/lib/library/tags";
 import { mustRead } from "@/lib/supabase/read";
 import {
   resolvePreviewCandidates,
   resolveStoryDerivativePath,
+  resolveThumbnailPath,
   type MediaAssetSummary,
   type PreviewCandidate,
 } from "@/lib/library/data";
-
-const PREVIEW_TTL_SECONDS = 600;
 
 export interface MediaAssetSummaryRow {
   id: string;
@@ -44,58 +43,51 @@ export async function signPreviewFromCandidates(
   supabase: SupabaseClient,
   candidates: PreviewCandidate[],
 ): Promise<{ url?: string; shape: "square" | "story" }> {
-  for (const candidate of candidates) {
-    try {
-      const { data, error } = await supabase.storage
-        .from(MEDIA_BUCKET)
-        .createSignedUrl(candidate.path, PREVIEW_TTL_SECONDS);
-      if (!error && data?.signedUrl) {
-        return { url: data.signedUrl, shape: candidate.shape };
-      }
-    } catch (error) {
-      console.error("[library] failed to sign preview candidate", {
-        path: candidate.path,
-        error,
-      });
-    }
-  }
+  const signed = await trySign(supabase, candidates.map((candidate) => candidate.path));
+  const found = candidates.find((candidate) => signed.has(candidate.path));
+  return found ? { url: signed.get(found.path), shape: found.shape } : { url: undefined, shape: "square" };
+}
 
-  return { url: undefined, shape: "square" };
+/** A picture that cannot be signed is shown without a preview. */
+async function trySign(supabase: SupabaseClient, paths: string[]): Promise<Map<string, string>> {
+  try {
+    return await signMediaPaths(supabase, paths);
+  } catch (error) {
+    console.error("[library] failed to sign media previews", error);
+    return new Map();
+  }
 }
 
 /**
- * Sign the 1080x1920 story derivative specifically. Resolved from
- * derived_variants.story, never from a candidate's shape: shape marks a
- * portrait-looking original as "story" too, and the publish worker requires the
- * derivative itself. Returns undefined when there is no derivative, because
- * falling back to an original or square crop would silently promise a story
- * crop that does not exist.
+ * A summary with its preview, story and small pictures signed in one request.
+ * The story link comes from derived_variants.story and nothing else, because
+ * the publish worker accepts only that for a story.
  */
-export async function signStoryPreview(
+export async function signedSummary(
   supabase: SupabaseClient,
-  derivedVariants: Record<string, string> | null | undefined,
-): Promise<string | undefined> {
-  const storyPath = resolveStoryDerivativePath(derivedVariants);
-
-  if (!storyPath) {
-    return undefined;
-  }
-
-  try {
-    const { data, error } = await supabase.storage
-      .from(MEDIA_BUCKET)
-      .createSignedUrl(storyPath, PREVIEW_TTL_SECONDS);
-    if (!error && data?.signedUrl) {
-      return data.signedUrl;
-    }
-  } catch (error) {
-    console.error("[library] failed to sign story preview", {
-      path: storyPath,
-      error,
-    });
-  }
-
-  return undefined;
+  row: MediaAssetSummaryRow,
+): Promise<MediaAssetSummary> {
+  const candidates = resolvePreviewCandidates({
+    storagePath: row.storage_path,
+    derivedVariants: row.derived_variants ?? {},
+    aspectClass: row.aspect_class ?? "square",
+    placement: "feed",
+  });
+  const storyPath = resolveStoryDerivativePath(row.derived_variants);
+  const thumbnailPath = resolveThumbnailPath(row.derived_variants);
+  const signed = await trySign(supabase, [
+    ...candidates.map((candidate) => candidate.path),
+    ...(storyPath ? [storyPath] : []),
+    ...(thumbnailPath ? [thumbnailPath] : []),
+  ]);
+  const preview = candidates.find((candidate) => signed.has(candidate.path));
+  return mapToSummary(
+    row,
+    preview ? signed.get(preview.path) : undefined,
+    preview?.shape ?? "square",
+    storyPath ? signed.get(storyPath) : undefined,
+    thumbnailPath ? signed.get(thumbnailPath) : undefined,
+  );
 }
 
 export function mapToSummary(
@@ -103,6 +95,7 @@ export function mapToSummary(
   previewUrl?: string,
   previewShape: "square" | "story" = "square",
   storyPreviewUrl?: string,
+  thumbnailUrl?: string,
 ): MediaAssetSummary {
   return {
     id: row.id,
@@ -118,6 +111,7 @@ export function mapToSummary(
     aspectClass: (row.aspect_class ?? "square") as MediaAssetSummary["aspectClass"],
     previewUrl,
     storyPreviewUrl,
+    thumbnailUrl,
     previewShape,
   };
 }
@@ -144,17 +138,5 @@ export async function loadMediaAssetSummary(
 
   if (!data) return null;
 
-  const row = data as unknown as MediaAssetSummaryRow;
-
-  const candidates = resolvePreviewCandidates({
-    storagePath: row.storage_path,
-    derivedVariants: row.derived_variants ?? {},
-    aspectClass: row.aspect_class ?? "square",
-    placement: "feed",
-  });
-
-  const { url: previewUrl, shape: previewShape } = await signPreviewFromCandidates(supabase, candidates);
-  const storyPreviewUrl = await signStoryPreview(supabase, row.derived_variants);
-
-  return mapToSummary(row, previewUrl, previewShape, storyPreviewUrl);
+  return signedSummary(supabase, data as unknown as MediaAssetSummaryRow);
 }

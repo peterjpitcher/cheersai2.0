@@ -16,15 +16,17 @@ import { MEDIA_BUCKET } from "@/lib/constants";
 import { assertEditable, claimForEdit, readPublishJobs } from "@/lib/content/assert-editable";
 import { postIdsWithSentJobs } from "@/lib/content/sent-posts";
 import { findAssetUse, type AssetUseReason } from "@/lib/library/asset-use";
-import { listMediaAssets } from "@/lib/library/data";
+import { ensureLibraryCopies } from "@/lib/library/library-copies";
+import { listMediaAssets, listMediaPage, type MediaPage } from "@/lib/library/data";
 import { normaliseTag, normaliseTags } from "@/lib/library/tags";
 import { SYSTEM_MEDIA_TAGS } from "@/lib/library/system-tags";
 import { createServiceSupabaseClient } from "@/lib/supabase/service";
 import type { MediaAssetSummary } from "@/lib/library/data";
+import { signMediaPaths } from "@/lib/library/sign";
 import {
-  mapToSummary,
+  MEDIA_ASSET_SUMMARY_COLUMNS,
+  signedSummary,
   signPreviewFromCandidates,
-  signStoryPreview,
 } from "@/lib/library/summary";
 import {
   resolvePreviewCandidates,
@@ -45,7 +47,7 @@ interface RequestUploadInput {
 
 type MediaType = "image" | "video";
 
-type DerivativeKey = "story" | "square" | "landscape" | "pin";
+type DerivativeKey = "story" | "square" | "landscape" | "pin" | "thumb";
 
 type ReplacementMediaAssetRow = {
   id: string;
@@ -138,6 +140,8 @@ async function createUploadUrls(input: RequestUploadInput) {
       square: `derived/${assetId}/square.jpg`,
       story: `derived/${assetId}/story.jpg`,
       landscape: `derived/${assetId}/landscape.jpg`,
+      // The small picture grids and tiles show.
+      thumb: `derived/${assetId}/thumb.jpg`,
       // The 2:3 pin size is for brands with Pinterest only.
       ...(features?.pinterest === true ? { pin: `derived/${assetId}/pin.jpg` } : {}),
     } as Record<DerivativeKey, string>;
@@ -166,6 +170,10 @@ async function createUploadUrls(input: RequestUploadInput) {
       }),
     );
 
+    // A picture without these sizes cannot be posted, so say so now.
+    if (!uploads.square || !uploads.story || !uploads.landscape) {
+      throw new OwnerError("The upload could not be started. Please try again.");
+    }
     if (Object.keys(uploads).length) {
       derivativeUploadUrls = uploads;
     }
@@ -264,6 +272,18 @@ async function finaliseUpload(input: FinaliseUploadInput) {
     },
   });
 
+  // The files may have been discarded while this was saving: a picture is only
+  // kept while its files are there.
+  const needed = [upload.storagePath, ...(derivedVariants.story ? [derivedVariants.story] : [])];
+  if (!(await filesArePresent(supabase, needed))) {
+    // A picture saved before this call is left as it was.
+    if (assetOwner.accountId === null) {
+      const { error } = await supabase.from("media_assets").delete().eq("id", upload.assetId).eq("account_id", accountId);
+      if (error) console.error("[library] could not remove the row of a missing picture", error);
+    }
+    throw new OwnerError(UPLOAD_REFUSED);
+  }
+
   // Sync to media_library so v2 content_media_attachments FK is satisfied.
   // Non-blocking (the table may not exist yet), but never silent.
   try {
@@ -307,20 +327,18 @@ async function finaliseUpload(input: FinaliseUploadInput) {
     return null;
   }
 
-  // The feed preview takes the first signable candidate; the story preview is
-  // resolved separately from the story derivative, which is the only thing the
-  // publish worker will accept for a story.
-  const candidates = resolvePreviewCandidates({
-    storagePath: assetRow.storage_path,
-    derivedVariants: assetRow.derived_variants ?? {},
-    aspectClass: assetRow.aspect_class,
-    placement: "feed",
-  });
+  return signedSummary(supabase, assetRow);
+}
 
-  const { url: previewUrl, shape: previewShape } = await signPreviewFromCandidates(supabase, candidates);
-  const storyPreviewUrl = await signStoryPreview(supabase, assetRow.derived_variants);
-
-  return mapToSummary(assetRow, previewUrl, previewShape, storyPreviewUrl);
+/** False when any file is missing, and when it cannot be checked. */
+async function filesArePresent(supabase: SupabaseClient, paths: string[]): Promise<boolean> {
+  try {
+    const checks = await Promise.all(paths.map((path) => supabase.storage.from(MEDIA_BUCKET).exists(path)));
+    return checks.every((check) => check.data === true);
+  } catch (error) {
+    console.error("[library] could not check the files of an upload", error);
+    return false;
+  }
 }
 
 /** A new upload is one file directly inside the brand's own folder for that asset. */
@@ -331,7 +349,7 @@ function isBrandUploadPath(storagePath: string, accountId: string, assetId: stri
   return fileName.length > 0 && fileName !== "." && !/[/\\]/.test(fileName);
 }
 
-const DERIVATIVE_KEYS: readonly DerivativeKey[] = ["square", "story", "landscape", "pin"];
+const DERIVATIVE_KEYS: readonly DerivativeKey[] = ["square", "story", "landscape", "pin", "thumb"];
 
 function buildDerivedVariants({
   assetId,
@@ -358,7 +376,85 @@ function buildDerivedVariants({
   return result;
 }
 
+const discardSchema = z.object({ assetId: z.string().uuid(), storagePath: z.string().min(1).max(1024) });
+
+export interface DiscardResult {
+  removed: boolean;
+  /** The picture had been saved after all. */
+  saved?: MediaAssetSummary;
+  /** It could not be checked, so ask again before sending the picture again. */
+  unsure?: boolean;
+}
+
+/**
+ * Removes the files of an upload that was never recorded. Anything that may
+ * belong to a saved picture is left alone, as is everything when the check fails.
+ * A picture this brand did save is handed back: the reply to the save was lost.
+ */
+export async function discardMediaUpload(input: z.input<typeof discardSchema>): Promise<DiscardResult> {
+  const { accountId } = await requireEntitledContext('create');
+  const supabase = createServiceSupabaseClient();
+  const parsed = discardSchema.safeParse(input);
+  if (!parsed.success || !isBrandUploadPath(parsed.data.storagePath, accountId, parsed.data.assetId)) {
+    return { removed: false };
+  }
+  const { assetId, storagePath } = parsed.data;
+
+  // The folder of sizes is not under the brand, so no brand may hold this id.
+  const [asset, library] = await Promise.all([
+    findRowOwner(supabase, "media_assets", assetId),
+    findRowOwner(supabase, "media_library", assetId),
+  ]);
+  if (asset.error || library.error) {
+    return { removed: false, unsure: true };
+  }
+  if (asset.accountId === accountId) {
+    try {
+      const row = await mustRead(
+        supabase
+          .from("media_assets")
+          .select(MEDIA_ASSET_SUMMARY_COLUMNS)
+          .eq("id", assetId)
+          .eq("account_id", accountId)
+          .maybeSingle(),
+        "the saved picture",
+      );
+      if (row) return { removed: false, saved: await signedSummary(supabase, row) };
+    } catch (error) {
+      console.error("[library] could not read back a saved upload", { assetId, error });
+    }
+    return { removed: false, unsure: true };
+  }
+  if (asset.accountId !== null || library.accountId !== null) {
+    return { removed: false };
+  }
+
+  const { error } = await supabase.storage
+    .from(MEDIA_BUCKET)
+    .remove([storagePath, ...DERIVATIVE_KEYS.map((key) => `derived/${assetId}/${key}.jpg`)]);
+  if (error) {
+    console.error("[library] failed to remove the files of an unsaved upload", { assetId, error });
+    return { removed: false };
+  }
+  return { removed: true };
+}
+
 type BrandMediaTable = "media_assets" | "media_library";
+
+/** Called before the post editor saves, so a picture without a library copy can be attached. */
+export async function prepareMediaForPosts(input: { assetIds: string[] }): Promise<{ success?: boolean; error?: string }> {
+  const failed = "We could not add your images to this post. Please try again.";
+  const { accountId } = await requireEntitledContext('create');
+  const parsed = z.array(z.string().uuid()).max(50).safeParse(input.assetIds);
+  if (!parsed.success) return { error: failed };
+  try {
+    const ok = await ensureLibraryCopies(createServiceSupabaseClient(), accountId, parsed.data);
+    return ok ? { success: true } : { error: "One or more selected images are not available. Reselect your media." };
+  } catch (error) {
+    console.error("[library] could not prepare pictures for a post", error);
+    return { error: failed };
+  }
+}
 
 interface RowOwner {
   /** The brand holding this id, or null when no row has it. */
@@ -417,6 +513,30 @@ async function writeBrandRow({
   if (!data?.length) throw new OwnerError(UPLOAD_REFUSED);
 }
 
+const mediaPageSchema = z.object({
+  filter: z
+    .object({
+      type: z.enum(["image", "video"]).optional(),
+      tags: z.array(z.string().max(200)).max(50).optional(),
+      // Plain words only: each goes into a filter expression.
+      excludeTags: z.array(z.string().max(50).regex(/^[\w -]+$/)).max(10).optional(),
+      shape: z.literal("square").optional(),
+    })
+    .optional(),
+  cursor: z
+    .object({
+      before: z.string().datetime({ offset: true }),
+      seen: z.array(z.string().uuid()).max(500),
+    })
+    .nullish(),
+});
+
+/** One page of the library for the grid and the pickers. A failure throws, so the screen says so. */
+export async function loadMediaPage(input: z.input<typeof mediaPageSchema>): Promise<MediaPage> {
+  const { filter, cursor } = mediaPageSchema.parse(input);
+  return listMediaPage({ filter, cursor });
+}
+
 interface UpdateMediaAssetInput {
   assetId: string;
   fileName?: string;
@@ -467,20 +587,7 @@ export async function updateMediaAsset(input: UpdateMediaAssetInput) {
     return null;
   }
 
-  // The feed preview takes the first signable candidate; the story preview is
-  // resolved separately from the story derivative, which is the only thing the
-  // publish worker will accept for a story.
-  const candidates = resolvePreviewCandidates({
-    storagePath: assetRow.storage_path,
-    derivedVariants: assetRow.derived_variants ?? {},
-    aspectClass: assetRow.aspect_class,
-    placement: "feed",
-  });
-
-  const { url: previewUrl, shape: previewShape } = await signPreviewFromCandidates(supabase, candidates);
-  const storyPreviewUrl = await signStoryPreview(supabase, assetRow.derived_variants);
-
-  return mapToSummary(assetRow, previewUrl, previewShape, storyPreviewUrl);
+  return signedSummary(supabase, assetRow);
 }
 
 /**
@@ -1509,13 +1616,12 @@ export async function fetchMediaAssetOriginalUrl(assetId: string) {
     return null;
   }
 
-  const { data, error: signError } = await supabase.storage.from(MEDIA_BUCKET).createSignedUrl(originalPath, 600);
-  if (signError) {
-    console.error("[library] failed to sign original asset", { assetId, error: signError });
+  try {
+    return (await signMediaPaths(supabase, [originalPath])).get(originalPath) ?? null;
+  } catch (error) {
+    console.error("[library] failed to sign original asset", { assetId, error });
     return null;
   }
-
-  return data?.signedUrl ?? null;
 }
 
 // ---------------------------------------------------------------------------

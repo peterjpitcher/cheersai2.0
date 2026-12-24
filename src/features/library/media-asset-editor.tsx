@@ -255,11 +255,11 @@ export function MediaAssetEditor({
   const actions = (
     <div className="space-y-1.5 pt-1">
       {footerSlot ? <div className="w-full">{footerSlot}</div> : null}
-      <div className="flex items-center justify-end gap-1.5">
+      <div className="flex flex-wrap items-center justify-end gap-1.5 max-md:gap-1">
         <button
           type="button"
           onClick={() => (isTagsEditing ? closeTagsEditor(true) : setIsTagsEditing(true))}
-          className="rounded-full border border-slate-200 p-1.5 text-slate-500 transition hover:border-slate-400 hover:text-slate-900 disabled:opacity-60"
+          className="flex items-center justify-center max-md:size-11 rounded-full border border-slate-200 p-1.5 text-slate-500 transition hover:border-slate-400 hover:text-slate-900 disabled:opacity-60"
           aria-label={isTagsEditing ? "Save tags" : "Edit tags"}
           title={isTagsEditing ? "Save tags" : "Edit tags"}
           disabled={isPending && pendingAction !== "delete"}
@@ -269,7 +269,7 @@ export function MediaAssetEditor({
         <button
           type="button"
           onClick={() => (isNameEditing ? closeNameEditor(true) : setIsNameEditing(true))}
-          className="rounded-full border border-slate-200 p-1.5 text-slate-500 transition hover:border-slate-400 hover:text-slate-900 disabled:opacity-60"
+          className="flex items-center justify-center max-md:size-11 rounded-full border border-slate-200 p-1.5 text-slate-500 transition hover:border-slate-400 hover:text-slate-900 disabled:opacity-60"
           aria-label={isNameEditing ? "Save name" : "Rename"}
           title={isNameEditing ? "Save name" : "Rename"}
           disabled={isPending && pendingAction !== "delete"}
@@ -283,7 +283,7 @@ export function MediaAssetEditor({
         <button
           type="button"
           onClick={handleDelete}
-          className="rounded-full border border-rose-200 p-1.5 text-rose-600 transition hover:border-rose-300 hover:bg-rose-50 disabled:opacity-60"
+          className="flex items-center justify-center max-md:size-11 rounded-full border border-rose-200 p-1.5 text-rose-600 transition hover:border-rose-300 hover:bg-rose-50 disabled:opacity-60"
           aria-label="Delete media"
           title="Delete media"
           disabled={pendingAction === "delete" && isPending}
@@ -298,8 +298,8 @@ export function MediaAssetEditor({
   if (variant === "compact") {
     return (
       <div className="space-y-3 text-xs">
-        {renderNameBlock("w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none")}
-        {renderTagsBlock("w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none")}
+        {renderNameBlock("w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm max-md:min-h-11 max-md:text-base text-slate-800 focus:outline-none")}
+        {renderTagsBlock("w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm max-md:min-h-11 max-md:text-base text-slate-800 focus:outline-none")}
         {error ? <p className="text-[11px] text-rose-600">{error}</p> : null}
         {message ? <p className="text-[11px] text-emerald-600">{message}</p> : null}
         {actions}
@@ -309,8 +309,8 @@ export function MediaAssetEditor({
 
   return (
     <div className="space-y-3">
-      {renderNameBlock("w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none")}
-      {renderTagsBlock("w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none")}
+      {renderNameBlock("w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm max-md:min-h-11 max-md:text-base text-slate-800 focus:outline-none")}
+      {renderTagsBlock("w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm max-md:min-h-11 max-md:text-base text-slate-800 focus:outline-none")}
       {error ? <p className="text-xs text-rose-600">{error}</p> : null}
       {message ? <p className="text-xs text-emerald-600">{message}</p> : null}
       {actions}

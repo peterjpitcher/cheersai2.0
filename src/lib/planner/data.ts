@@ -4,15 +4,16 @@ import { DateTime } from "luxon";
 
 import { isLeftUnconfirmedJob } from "@/lib/content/assert-editable";
 import { requireAuthContext } from "@/lib/auth/server";
-import { MEDIA_BUCKET } from "@/lib/constants";
 import { postIdsWithSentJobs } from "@/lib/content/sent-posts";
 import { isSchemaMissingError } from "@/lib/supabase/errors";
 import { tryCreateServiceSupabaseClient } from "@/lib/supabase/service";
 import {
   orderPreviewCandidatesForPlacement,
   resolvePreviewCandidates,
+  resolveThumbnailPath,
   type PreviewCandidate,
 } from "@/lib/library/data";
+import { signMediaPaths } from "@/lib/library/sign";
 import {
   bannerConfigResolver,
   type AccountBannerDefaults,
@@ -105,27 +106,13 @@ async function loadBrandWebsiteUrl({
 }
 
 /**
- * Batch-sign storage paths into short-lived URLs.
- * Called fresh on every render — signed URLs are time-sensitive (600s TTL)
- * and must not be served stale via the Data Cache.
+ * Signed links for the pictures, shared with the library so a browser can keep
+ * them. Throws when they cannot be signed, so the caller can say so.
  */
-async function fetchSignedUrlsBatch(paths: string[]): Promise<Record<string, string>> {
+async function fetchSignedUrlsBatch(paths: string[]): Promise<Map<string, string>> {
   const service = tryCreateServiceSupabaseClient();
-  if (!service) return {};
-  const { data, error } = await service.storage
-    .from(MEDIA_BUCKET)
-    .createSignedUrls(paths, 600);
-  if (error) {
-    console.error("[planner] signed URLs: failed to sign", error);
-    return {};
-  }
-  const result: Record<string, string> = {};
-  for (const entry of data ?? []) {
-    if (entry?.path && entry.signedUrl && !entry.error) {
-      result[entry.path] = entry.signedUrl;
-    }
-  }
-  return result;
+  if (!service) return new Map();
+  return signMediaPaths(service, paths);
 }
 
 type ContentPlacement = "feed" | "story";
@@ -773,6 +760,7 @@ async function loadPrimaryMediaPreviewsByContent({
       fileName: string | null;
       storagePath: string;
       candidates: PreviewCandidate[];
+      thumbnailPath: string | null;
     }
   >();
   const uniquePaths = new Set<string>();
@@ -787,17 +775,22 @@ async function loadPrimaryMediaPreviewsByContent({
       fileName: assetRow.file_name ?? null,
       storagePath: assetRow.storage_path,
       candidates,
+      thumbnailPath: assetRow.media_type === "video" ? null : resolveThumbnailPath(assetRow.derived_variants),
     });
     for (const candidate of candidates) {
       uniquePaths.add(candidate.path);
     }
+    const thumbnailPath = previewByAssetId.get(assetRow.id)?.thumbnailPath;
+    if (thumbnailPath) uniquePaths.add(thumbnailPath);
   }
 
   let urlByPath = new Map<string, string>();
   if (uniquePaths.size) {
-    const sortedPaths = Array.from(uniquePaths).sort();
-    const urlRecord = await fetchSignedUrlsBatch(sortedPaths);
-    urlByPath = new Map(Object.entries(urlRecord));
+    try {
+      urlByPath = await fetchSignedUrlsBatch(Array.from(uniquePaths));
+    } catch (error) {
+      console.error("[planner] signed URLs: failed to sign", error);
+    }
   }
 
   const previewByContent = new Map<string, ContentMediaPreview>();
@@ -810,6 +803,14 @@ async function loadPrimaryMediaPreviewsByContent({
       storagePath: previewInfo.storagePath,
       placement: ref.placement,
     });
+
+    // A tile is small, so the small picture does. A story tile keeps its own shape.
+    const thumbnail =
+      ref.placement !== "story" && previewInfo.thumbnailPath ? urlByPath.get(previewInfo.thumbnailPath) : undefined;
+    if (thumbnail) {
+      previewByContent.set(contentId, { url: thumbnail, mediaType: previewInfo.mediaType, fileName: previewInfo.fileName });
+      continue;
+    }
 
     for (const candidate of candidates) {
       const signedUrl = urlByPath.get(candidate.path);
@@ -1026,9 +1027,13 @@ async function loadMediaPreviews({
     }
   }
 
-  const sortedRelativePaths = Array.from(relativePaths).sort();
-  const urlRecord = await fetchSignedUrlsBatch(sortedRelativePaths);
-  const urlMap = new Map(Object.entries(urlRecord));
+  let urlMap: Map<string, string>;
+  try {
+    urlMap = await fetchSignedUrlsBatch(Array.from(relativePaths));
+  } catch (error) {
+    console.error("[planner] signed URLs: failed to sign", error);
+    return { ...none, lostMediaCount, mediaUnread: true };
+  }
 
   // The database returns rows in its own order: show them in the order chosen.
   const rowById = new Map(rows.map((row) => [row.id, row]));

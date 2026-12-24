@@ -5,13 +5,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 
 import type { MediaAssetSummary } from "@/lib/library/data";
 import type { MediaAssetInput } from "@/lib/create/schema";
-import { finaliseMediaUpload, requestMediaUpload, fetchMediaAssetPreviewUrl } from "@/app/(app)/library/actions";
-import { UPLOAD_ACCEPT, UPLOAD_HINT, validateMediaFile } from "@/lib/media/upload";
-import { useAuth } from "@/components/providers/auth-provider";
-import { generateImageDerivatives } from "@/lib/library/client-derivatives";
-import { uploadPinVariant } from "@/lib/library/upload-pin-variant";
+import { fetchMediaAssetPreviewUrl } from "@/app/(app)/library/actions";
+import { UPLOAD_ACCEPT, UPLOAD_HINT } from "@/lib/media/upload";
 import { MediaLibraryPickerGrid } from "@/features/library/media-library-picker-grid";
-import { unwrapRefusal } from "@/lib/errors/owner-message";
+import { UploadList } from "@/features/library/upload-list";
+import { useMediaUpload, type UploadResult } from "@/features/library/use-media-upload";
 
 const STATUS_LABEL: Record<MediaAssetSummary["processedStatus"], string> = {
   pending: "Pending",
@@ -89,13 +87,14 @@ export function MediaAttachmentSelector({
   placement = "feed",
   singleImage = false,
 }: MediaAttachmentSelectorProps) {
-  const pinterest = useAuth()?.features?.pinterest === true;
   const isStoryPlacement = placement === "story";
   const takesOneImage = isStoryPlacement || singleImage;
   const selectedIds = useMemo(() => new Set(selected.map((item) => item.assetId)), [selected]);
   const assetById = useMemo(() => new Map(assets.map((asset) => [asset.id, asset])), [assets]);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [isUploading, setIsUploading] = useState(false);
+  const uploads = useMediaUpload({
+    onUploaded: (summary) => onLibraryUpdate?.((prev) => [summary, ...prev.filter((asset) => asset.id !== summary.id)]),
+  });
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
   const [previewUrls, setPreviewUrls] = useState<Map<string, string>>(() => new Map());
   const previewUrlsRef = useRef(previewUrls);
@@ -224,132 +223,34 @@ export function MediaAttachmentSelector({
     fileInputRef.current?.click();
   };
 
-  const handleFiles = async (files: FileList | null) => {
-    if (!files?.length) return;
-    setUploadMessage(null);
-    setIsUploading(true);
+  /** Attach what was saved. A failed file stays in the list with its reason. */
+  const attachUploaded = (results: UploadResult[]) => {
+    const saved = results.flatMap((result) => (result.summary ? [result.summary] : []));
+    const video = takesOneImage ? saved.find((summary) => summary.mediaType !== "image") : undefined;
+    const additions = saved
+      .filter((summary) => !takesOneImage || summary.mediaType === "image")
+      .map((summary) => ({ assetId: summary.id, mediaType: summary.mediaType, fileName: summary.fileName }));
 
-    const uploadedSummaries: MediaAssetSummary[] = [];
-    const selectionAdditions: MediaAssetInput[] = [];
-    let errorMessage: string | null = null;
-
-    for (const file of Array.from(files)) {
-      const problem = validateMediaFile(file);
-      if (problem) {
-        errorMessage = `${file.name}: ${problem.message}`;
-        continue;
-      }
-
-      try {
-        const { assetId, uploadUrl, storagePath, derivativeUploadUrls, mediaType } = unwrapRefusal(await requestMediaUpload({
-          fileName: file.name,
-          mimeType: file.type,
-          size: file.size,
-        }));
-
-        const response = await fetch(uploadUrl, {
-          method: "PUT",
-          headers: {
-            "Content-Type": file.type,
-          },
-          body: file,
-        });
-
-        if (!response.ok) {
-          throw new Error(`Upload failed with status ${response.status}`);
-        }
-
-        let derivedVariants: Record<string, string> | undefined;
-        let aspectClass: "square" | "story" | "landscape" | undefined;
-
-        if (mediaType === "image" && derivativeUploadUrls) {
-          try {
-            const { blobs: derivatives, aspectClass: detectedClass } = await generateImageDerivatives(file, { pinterest });
-            aspectClass = detectedClass;
-            const uploadedVariants: Record<string, string> = {};
-
-            for (const [variant, info] of Object.entries(derivativeUploadUrls) as Array<
-              [keyof typeof derivativeUploadUrls, { uploadUrl: string; storagePath: string; contentType: string }]
-            >) {
-              if (!info) continue;
-              const blob = derivatives[variant];
-              if (!blob) continue;
-              if (variant === "pin") {
-                if (await uploadPinVariant(info, blob)) uploadedVariants.pin = info.storagePath;
-                continue;
-              }
-
-              const derivativeResponse = await fetch(info.uploadUrl, {
-                method: "PUT",
-                headers: {
-                  "Content-Type": info.contentType,
-                },
-                body: blob,
-              });
-
-              if (!derivativeResponse.ok) {
-                throw new Error(`Derivative upload failed (${variant}) status ${derivativeResponse.status}`);
-              }
-
-              uploadedVariants[variant] = info.storagePath;
-            }
-
-            if (Object.keys(uploadedVariants).length) {
-              derivedVariants = uploadedVariants;
-            }
-          } catch (derivativeError) {
-            console.error("[create] derivative generation failed", derivativeError);
-          }
-        }
-
-        const summary = unwrapRefusal(await finaliseMediaUpload({
-          assetId,
-          fileName: file.name,
-          mimeType: file.type,
-          size: file.size,
-          storagePath,
-          derivedVariants,
-          aspectClass,
-        }));
-
-        if (summary) {
-          uploadedSummaries.push(summary);
-          onLibraryUpdate?.((prev) => [summary, ...prev.filter((asset) => asset.id !== summary.id)]);
-          if (takesOneImage && summary.mediaType !== "image") {
-            errorMessage = `${file.name} is a video. It is in your library, but this post takes an image.`;
-            continue;
-          }
-          selectionAdditions.push({
-            assetId: summary.id,
-            mediaType: summary.mediaType,
-            fileName: summary.fileName,
-          });
-        }
-      } catch (error) {
-        // The browser console keeps the detail; the owner gets plain words.
-        console.error("[create] media upload failed", error);
-        errorMessage = `We could not upload ${file.name}. Please try again.`;
-      }
-    }
-
-    if (selectionAdditions.length) {
+    if (additions.length) {
       // A story carries one image, so an upload replaces the selection rather
       // than adding to it.
-      const nextSelection = takesOneImage
-        ? selectionAdditions.slice(-1)
-        : mergeSelections(selected, selectionAdditions);
+      const nextSelection = takesOneImage ? additions.slice(-1) : mergeSelections(selected, additions);
       if (nextSelection !== selected) {
         onChange(nextSelection);
       }
     }
 
-    if (errorMessage) {
-      setUploadMessage(errorMessage);
-    } else if (uploadedSummaries.length) {
-      setUploadMessage(`${uploadedSummaries.length} file${uploadedSummaries.length > 1 ? "s" : ""} uploaded.`);
+    if (video) {
+      setUploadMessage(`${video.fileName} is a video. It is in your library, but this post takes an image.`);
+    } else if (saved.length) {
+      setUploadMessage(`${saved.length} file${saved.length > 1 ? "s" : ""} uploaded.`);
     }
+  };
 
-    setIsUploading(false);
+  const handleFiles = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setUploadMessage(null);
+    attachUploaded(await uploads.upload(Array.from(files)));
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
@@ -364,11 +265,11 @@ export function MediaAttachmentSelector({
           <p className="text-xs text-slate-500">{UPLOAD_HINT}</p>
         </div>
         <div className="flex items-center gap-2 text-xs text-slate-500">
-          {isUploading ? <span className="text-slate-600">Uploading…</span> : null}
+          {uploads.isUploading ? <span className="text-slate-600">Uploading…</span> : null}
           <button
             type="button"
             onClick={handleUploadClick}
-            className="flex items-center gap-1 rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600 transition hover:border-slate-400"
+            className="flex items-center gap-1 rounded-full border border-slate-200 px-3 py-1 max-md:min-h-11 text-xs font-semibold text-slate-600 transition hover:border-slate-400"
           >
             <Upload className="h-3.5 w-3.5" />
             Upload media
@@ -384,6 +285,7 @@ export function MediaAttachmentSelector({
         </div>
       </div>
 
+      <UploadList items={uploads.items} onRetry={(id) => void uploads.retry(id).then(attachUploaded)} />
       {uploadMessage ? <p className="text-xs text-slate-500">{uploadMessage}</p> : null}
 
       {selected.length ? (
@@ -394,7 +296,7 @@ export function MediaAttachmentSelector({
             // own metadata and the separately-fetched preview url.
             const asset = assetById.get(item.assetId);
             const mediaType = asset?.mediaType ?? item.mediaType;
-            const previewSrc = asset?.previewUrl ?? previewUrls.get(item.assetId);
+            const previewSrc = asset?.thumbnailUrl ?? asset?.previewUrl ?? previewUrls.get(item.assetId);
             const label = asset?.fileName ?? item.fileName ?? item.assetId;
 
             return (
@@ -423,7 +325,7 @@ export function MediaAttachmentSelector({
                 <button
                   type="button"
                   onClick={() => removeAsset(item.assetId)}
-                  className="rounded-full bg-white/80 p-2 text-slate-500 transition hover:text-slate-900"
+                  className="flex items-center justify-center rounded-full bg-white/80 p-2 text-slate-500 transition hover:text-slate-900 max-md:size-11"
                   aria-label="Remove attachment"
                 >
                   <X className="h-3 w-3" />

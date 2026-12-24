@@ -1,13 +1,13 @@
 /**
  * Server-side thumbnail resolver for content items.
  *
- * Resolves thumbnails from both v2 (content_media_attachments) and
- * v1 (content_variants.media_ids) media relationships, using signed
- * Supabase Storage URLs from the media_assets table.
+ * A post's picture is read from where the sender reads it,
+ * content_variants.media_ids. A draft that has no wording yet keeps its chosen
+ * pictures in body_draft. Links are signed from the media_assets table.
  */
 
-import { MEDIA_BUCKET } from '@/lib/constants';
-import { resolvePreviewCandidates, type PreviewPlacement } from '@/lib/library/data';
+import { resolvePreviewCandidates, resolveThumbnailPath, type PreviewPlacement } from '@/lib/library/data';
+import { signMediaPaths } from '@/lib/library/sign';
 import { isSchemaMissingError } from '@/lib/supabase/errors';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { tryCreateServiceSupabaseClient } from '@/lib/supabase/service';
@@ -25,15 +25,14 @@ function logReadFailure(message: string, error: unknown): void {
 // Types
 // ---------------------------------------------------------------------------
 
-type V2AttachmentRow = {
-  content_item_id: string;
-  media_id: string;
-  position: number;
-};
-
 type V1VariantRow = {
   content_item_id: string;
   media_ids: string[] | null;
+};
+
+type DraftRow = {
+  id: string;
+  body_draft: { selectedMediaIds?: unknown } | null;
 };
 
 type MediaAssetRow = {
@@ -66,8 +65,6 @@ export type ResolveThumbnailsOptions = {
 /**
  * Resolve signed thumbnail URLs for a set of content items.
  *
- * Checks v2 attachments first (content_media_attachments, ordered by position),
- * then falls back to v1 relationships (content_variants.media_ids).
  * Signs storage paths via the service-role client.
  *
  * Returns a Map of contentItemId -> signed thumbnail URL.
@@ -86,7 +83,7 @@ export async function resolveThumbnails(
     const anon = await createServerSupabaseClient();
 
     // Step 1+2: Resolve primary media asset ID per content item
-    const mediaIdByContent = await resolveMediaIds(anon, contentItemIds);
+    const mediaIdByContent = await resolveMediaIds(anon, options.accountId, contentItemIds);
     if (!mediaIdByContent.size) return new Map();
 
     const placementByContent = normalisePlacementMap(options.placementByContentId);
@@ -126,25 +123,19 @@ export async function resolveThumbnails(
       for (const c of candidates) {
         uniquePaths.add(c.path);
       }
+      const thumbnail = resolveThumbnailPath(row.derived_variants);
+      if (thumbnail) uniquePaths.add(thumbnail);
     }
 
     if (!uniquePaths.size) return new Map();
 
-    // Step 5: Batch-sign all candidate paths
-    const { data: signedData, error: signError } = await service.storage
-      .from(MEDIA_BUCKET)
-      .createSignedUrls([...uniquePaths], 600);
-
-    if (signError || !signedData) {
-      logger.error('could not sign preview pictures', toLoggableError(signError ?? new Error('no data')));
+    // Step 5: Batch-sign all candidate paths, reusing links so tiles stay cached
+    let urlByPath: Map<string, string>;
+    try {
+      urlByPath = await signMediaPaths(service, [...uniquePaths]);
+    } catch (error) {
+      logger.error('could not sign preview pictures', toLoggableError(error));
       return new Map();
-    }
-
-    const urlByPath = new Map<string, string>();
-    for (const entry of signedData) {
-      if (entry?.path && entry.signedUrl && !entry.error) {
-        urlByPath.set(entry.path, entry.signedUrl);
-      }
     }
 
     // Step 6: Build contentItemId -> signedUrl map
@@ -160,7 +151,9 @@ export async function resolveThumbnails(
         placement,
       });
 
-      for (const candidate of candidates) {
+      // The small picture for a tile. A story keeps its 9:16 crop.
+      const thumbnail = placement === 'story' ? null : resolveThumbnailPath(asset.derived_variants);
+      for (const candidate of thumbnail ? [{ path: thumbnail }, ...candidates] : candidates) {
         const url = urlByPath.get(candidate.path);
         if (url) {
           result.set(contentId, url);
@@ -232,57 +225,47 @@ async function resolveContentPlacements(
 
 async function resolveMediaIds(
   supabase: ReturnType<typeof createServerSupabaseClient> extends Promise<infer T> ? T : never,
+  accountId: string,
   contentItemIds: string[],
 ): Promise<Map<string, string>> {
   const mediaIdByContent = new Map<string, string>();
-  const unresolved = new Set(contentItemIds);
 
-  // Try v2 attachments first (ordered by position)
   try {
-    const { data: v2Rows, error: v2Error } = await supabase
-      .from('content_media_attachments')
-      .select('content_item_id, media_id, position')
-      .in('content_item_id', contentItemIds)
-      .order('position', { ascending: true })
-      .returns<V2AttachmentRow[]>();
-
-    if (v2Error) logReadFailure('could not read post attachments for previews', v2Error);
-    if (!v2Error && v2Rows?.length) {
-      for (const row of v2Rows) {
-        // First attachment per content item (lowest position) is the thumbnail
-        if (!mediaIdByContent.has(row.content_item_id)) {
-          mediaIdByContent.set(row.content_item_id, row.media_id);
-          unresolved.delete(row.content_item_id);
-        }
-      }
-    }
-  } catch (error) {
-    // v2 table may not exist: continue to the v1 fallback.
-    logger.warn('could not read post attachments for previews', { error: toLoggableError(error).message });
-  }
-
-  if (!unresolved.size) return mediaIdByContent;
-
-  // Fallback: v1 content_variants.media_ids
-  try {
-    const { data: v1Rows, error: v1Error } = await supabase
+    const { data, error } = await supabase
       .from('content_variants')
       .select('content_item_id, media_ids')
-      .in('content_item_id', [...unresolved])
+      .in('content_item_id', contentItemIds)
       .returns<V1VariantRow[]>();
 
-    if (v1Error) logReadFailure('could not read post wording for previews', v1Error);
-    if (!v1Error && v1Rows?.length) {
-      for (const row of v1Rows) {
-        const firstId = row.media_ids?.find((id) => Boolean(id));
-        if (firstId && !mediaIdByContent.has(row.content_item_id)) {
-          mediaIdByContent.set(row.content_item_id, firstId);
-        }
+    if (error) logReadFailure('could not read post wording for previews', error);
+    for (const row of error ? [] : data ?? []) {
+      const firstId = row.media_ids?.find((id) => Boolean(id));
+      if (firstId && !mediaIdByContent.has(row.content_item_id)) {
+        mediaIdByContent.set(row.content_item_id, firstId);
       }
     }
   } catch (error) {
-    // content_variants may not exist, which is fine.
     logger.warn('could not read post wording for previews', { error: toLoggableError(error).message });
+  }
+
+  const unresolved = contentItemIds.filter((id) => !mediaIdByContent.has(id));
+  if (!unresolved.length) return mediaIdByContent;
+
+  try {
+    const { data, error } = await supabase
+      .from('content_items')
+      .select('id, body_draft')
+      .eq('account_id', accountId)
+      .in('id', unresolved)
+      .returns<DraftRow[]>();
+
+    if (error) logReadFailure('could not read drafts for previews', error);
+    for (const row of error ? [] : data ?? []) {
+      const chosen = row.body_draft?.selectedMediaIds;
+      if (Array.isArray(chosen) && typeof chosen[0] === 'string') mediaIdByContent.set(row.id, chosen[0]);
+    }
+  } catch (error) {
+    logger.warn('could not read drafts for previews', { error: toLoggableError(error).message });
   }
 
   return mediaIdByContent;

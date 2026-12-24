@@ -1,18 +1,16 @@
 "use client";
 
 import clsx from "clsx";
-import { MAX_UPLOAD_LABEL, UPLOAD_ACCEPT, UPLOAD_HINT, validateMediaFile } from "@/lib/media/upload";
+import { MAX_UPLOAD_LABEL, UPLOAD_ACCEPT, UPLOAD_HINT } from "@/lib/media/upload";
 import { EyeOff, Loader2, Plus, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type DragEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type DragEvent } from "react";
 
 import {
   autoNameAndTagMediaAsset,
   bulkDeleteMediaAssets,
   fetchMediaAssetOriginalUrl,
-  finaliseMediaUpload,
   hideMediaAssets,
   hideMediaAssetsByTag,
-  requestMediaUpload,
   type BulkDeleteMediaAssetsResult,
   type HideByTagResult,
   type HideMediaAssetsResult,
@@ -20,17 +18,19 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Segmented } from "@/components/ui/segmented";
 import { LazyImageRow } from "@/features/library/lazy-image-row";
+import { MediaPageFooter } from "@/features/library/media-page-footer";
+import { MEDIA_RESTORED, useMediaPages } from "@/features/library/use-media-pages";
+import { useMediaUpload } from "@/features/library/use-media-upload";
+import { UploadList } from "@/features/library/upload-list";
 import { MediaAssetEditor } from "@/features/library/media-asset-editor";
 import { groupMediaAssetsByTag, UNTITLED_MEDIA_TAG } from "@/features/library/media-groups";
 import { MediaReplaceButton } from "@/features/library/media-replace-button";
-import { useAuth } from "@/components/providers/auth-provider";
-import { generateImageDerivatives } from "@/lib/library/client-derivatives";
-import { uploadPinVariant } from "@/lib/library/upload-pin-variant";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { ASSET_IN_USE_MESSAGES } from "@/lib/library/asset-use";
-import type { MediaAssetSummary } from "@/lib/library/data";
+import type { MediaAssetSummary, MediaCursor, MediaFilter } from "@/lib/library/data";
+import { normaliseTag } from "@/lib/library/tags";
 import { formatUkDate } from "@/lib/utils/date";
-import { ownerMessage, unwrapRefusal } from "@/lib/errors/owner-message";
+import { ownerMessage } from "@/lib/errors/owner-message";
 
 /* ------------------------------------------------------------------ */
 /*  Constants                                                          */
@@ -64,11 +64,14 @@ type BulkContext = {
   label?: string;
 };
 
-interface UploadingAsset {
-  id: string;
-  name: string;
-  status: "uploading" | "processing" | "tagging" | "complete" | "error";
-  error?: string;
+/** Adds pictures not already held, keeping the server's order: newest upload first. */
+function mergeByUpload(held: MediaAssetSummary[], rows: MediaAssetSummary[]): MediaAssetSummary[] {
+  const known = new Set(held.map((asset) => asset.id));
+  const added = rows.filter((asset) => !known.has(asset.id));
+  if (!added.length) return held;
+  return [...held, ...added].sort(
+    (a, b) => Date.parse(b.uploadedAt) - Date.parse(a.uploadedAt) || b.id.localeCompare(a.id),
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -78,22 +81,22 @@ interface UploadingAsset {
 interface MediaAssetGridClientProps {
   assets: MediaAssetSummary[];
   availableTags: string[];
+  /** Pictures in the whole library, not only the ones passed in. */
+  total?: number;
+  nextCursor?: MediaCursor | null;
 }
 
 export function MediaAssetGridClient({
   assets,
   availableTags,
+  total,
+  nextCursor = null,
 }: MediaAssetGridClientProps) {
-  const pinterest = useAuth()?.features?.pinterest === true;
   /* --- state --- */
   const [library, setLibrary] = useState<MediaAssetSummary[]>(assets);
-  // A picture shown again arrives with the next server render.
+  // Pictures the server render brings that the screen does not have yet.
   useEffect(() => {
-    setLibrary((prev) => {
-      const known = new Set(prev.map((asset) => asset.id));
-      const added = assets.filter((asset) => !known.has(asset.id));
-      return added.length ? [...added, ...prev] : prev;
-    });
+    setLibrary((prev) => mergeByUpload(prev, assets));
   }, [assets]);
   const { confirm, confirmDialog } = useConfirm();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -116,7 +119,56 @@ export function MediaAssetGridClient({
   // Upload state
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [uploading, setUploading] = useState<UploadingAsset[]>([]);
+
+  /* --- the rest of the library, from the server --- */
+  const filter = useMemo<MediaFilter>(
+    () => ({
+      ...(typeFilter !== "all" ? { type: typeFilter } : {}),
+      ...(activeTagFilters.length ? { tags: activeTagFilters } : {}),
+    }),
+    [typeFilter, activeTagFilters],
+  );
+  const libraryRef = useRef(library);
+  useLayoutEffect(() => {
+    libraryRef.current = library;
+  }, [library]);
+  const pages = useMediaPages({
+    filter,
+    initial: { total: total ?? assets.length, nextCursor, tags: availableTags },
+    onRows: (rows, { replace }) => {
+      const held = replace ? [] : libraryRef.current;
+      libraryRef.current = replace ? rows : mergeByUpload(held, rows);
+      const added = libraryRef.current.length - held.length;
+      setLibrary(libraryRef.current);
+      // A picture no longer on screen must not stay ticked and be deleted unseen.
+      if (replace) setSelectedIds(new Set());
+      return added;
+    },
+  });
+
+  // An older picture shown again is in no page already loaded, so it is handed over here.
+  const { adjustTotal } = pages;
+  const restoredRef = useRef<(rows: MediaAssetSummary[]) => void>(() => undefined);
+  useLayoutEffect(() => {
+    restoredRef.current = (rows) => {
+      const next = mergeByUpload(libraryRef.current, rows);
+      if (next === libraryRef.current) return;
+      const matching = rows.filter(
+        (row) =>
+          !libraryRef.current.some((asset) => asset.id === row.id) &&
+          (!filter.type || row.mediaType === filter.type) &&
+          (!filter.tags || row.tags.some((tag) => filter.tags?.includes(normaliseTag(tag)))),
+      );
+      libraryRef.current = next;
+      setLibrary(next);
+      adjustTotal(matching.length);
+    };
+  });
+  useEffect(() => {
+    const restored = (event: Event) => restoredRef.current((event as CustomEvent<MediaAssetSummary[]>).detail);
+    window.addEventListener(MEDIA_RESTORED, restored);
+    return () => window.removeEventListener(MEDIA_RESTORED, restored);
+  }, []);
 
   /* --- derived --- */
   const filteredLibrary = useMemo(() => {
@@ -126,7 +178,7 @@ export function MediaAssetGridClient({
     }
     if (activeTagFilters.length > 0) {
       result = result.filter((a) =>
-        activeTagFilters.some((tag) => a.tags.map((t) => t.trim()).includes(tag)),
+        activeTagFilters.some((tag) => a.tags.some((t) => normaliseTag(t) === tag)),
       );
     }
     return result;
@@ -134,7 +186,9 @@ export function MediaAssetGridClient({
 
   const tagGroups = useMemo(() => groupMediaAssetsByTag(filteredLibrary), [filteredLibrary]);
   const selectedCount = selectedIds.size;
-  const displayCount = library.length;
+  const isFiltered = Object.keys(filter).length > 0;
+  // Unfiltered, the server's count is the truth: every change re-renders the page.
+  const displayCount = isFiltered ? pages.total ?? library.length : total ?? library.length;
 
   /* --- tag filter --- */
   const toggleTagFilter = useCallback((tag: string) => {
@@ -156,150 +210,37 @@ export function MediaAssetGridClient({
     setIsDragging(false);
   }, []);
 
-  const handleDrop = useCallback(
-    (e: DragEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      setIsDragging(false);
-      const files = e.dataTransfer?.files;
-      if (files?.length) {
-        void handleFiles(files);
-      }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
-
-  const handleFiles = async (files: FileList | null) => {
-    if (!files?.length) return;
-
-    const fileArray = Array.from(files);
-
-    for (const file of fileArray) {
-      const tempId = `${file.name}-${Date.now()}`;
-      setUploading((prev) => [
-        { id: tempId, name: file.name, status: "uploading" },
-        ...prev,
-      ]);
-
-      const problem = validateMediaFile(file);
-      if (problem) {
-        setUploading((prev) =>
-          prev.map((item) => (item.id === tempId ? { ...item, status: "error", error: problem.message } : item)),
-        );
-        continue;
-      }
-
-      try {
-        const { assetId, uploadUrl, storagePath, derivativeUploadUrls, mediaType } = unwrapRefusal(await requestMediaUpload({
-          fileName: file.name,
-          mimeType: file.type,
-          size: file.size,
-        }));
-
-        updateUploadStatus(tempId, "processing");
-
-        const response = await fetch(uploadUrl, {
-          method: "PUT",
-          headers: { "Content-Type": file.type },
-          body: file,
-        });
-
-        if (!response.ok) {
-          throw new Error(`Upload failed with status ${response.status}`);
-        }
-
-        let derivedVariants: Record<string, string> | undefined;
-        let aspectClass: "square" | "story" | "landscape" | undefined;
-
-        if (mediaType === "image" && derivativeUploadUrls) {
-          try {
-            const { blobs: derivatives, aspectClass: detectedClass } = await generateImageDerivatives(file, { pinterest });
-            aspectClass = detectedClass;
-            const variantEntries = Object.entries(derivativeUploadUrls) as Array<
-              [keyof typeof derivativeUploadUrls, { uploadUrl: string; storagePath: string; contentType: string }]
-            >;
-            const uploadedVariants: Record<string, string> = {};
-
-            for (const [variantKey, info] of variantEntries) {
-              if (!info) continue;
-              const blob = derivatives[variantKey];
-              if (!blob) continue;
-              if (variantKey === "pin") {
-                if (await uploadPinVariant(info, blob)) uploadedVariants.pin = info.storagePath;
-                continue;
-              }
-
-              const uploadResponse = await fetch(info.uploadUrl, {
-                method: "PUT",
-                headers: { "Content-Type": info.contentType },
-                body: blob,
-              });
-
-              if (!uploadResponse.ok) {
-                throw new Error(`Derivative upload failed (${variantKey}) status ${uploadResponse.status}`);
-              }
-
-              uploadedVariants[variantKey] = info.storagePath;
-            }
-
-            if (Object.keys(uploadedVariants).length) {
-              derivedVariants = uploadedVariants;
-            }
-          } catch (derivativeError) {
-            console.error("[library] derivative generation failed", derivativeError);
-          }
-        }
-
-        const summary = unwrapRefusal(await finaliseMediaUpload({
-          assetId,
-          fileName: file.name,
-          mimeType: file.type,
-          size: file.size,
-          storagePath,
-          derivedVariants,
-          aspectClass,
-        }));
-
-        if (summary) {
-          setLibrary((prev) => [summary, ...prev]);
-
-          // Auto-name and tag images with AI (mirrors the create flow's auto-tag).
-          // Non-blocking: the asset is already saved, so a failure just leaves it
-          // with its original filename and no tags.
-          if (summary.mediaType === "image") {
-            updateUploadStatus(tempId, "tagging");
-            try {
-              const enriched = await autoNameAndTagMediaAsset(summary.id);
-              if (enriched) {
-                setLibrary((prev) =>
-                  prev.map((asset) => (asset.id === enriched.id ? enriched : asset)),
-                );
-              }
-            } catch (taggingError) {
-              console.error("[library] auto name/tag failed", taggingError);
-            }
-          }
-        }
-
-        updateUploadStatus(tempId, "complete");
-      } catch (error) {
-        console.error("[library] upload failed", error);
-        updateUploadStatus(tempId, "error", ownerMessage(error, "That upload failed. Please try again."));
-      }
-    }
-
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
+  const handleDrop = (e: DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    const files = e.dataTransfer?.files;
+    if (files?.length) {
+      void handleFiles(files);
     }
   };
 
-  const updateUploadStatus = (tempId: string, status: UploadingAsset["status"], error?: string) => {
-    setUploading((prev) =>
-      prev.map((item) =>
-        item.id === tempId ? { ...item, status, error } : item,
-      ),
-    );
+  const uploads = useMediaUpload({
+    onUploaded: (summary) => {
+      setLibrary((prev) => [summary, ...prev]);
+      pages.adjustTotal(1);
+    },
+    // Name and tag pictures with AI, as the create flow does. The picture is
+    // already saved, so a failure leaves it with its own name and no tags.
+    enrich: async (summary) => {
+      if (summary.mediaType !== "image") return;
+      const enriched = await autoNameAndTagMediaAsset(summary.id);
+      if (enriched) {
+        setLibrary((prev) => prev.map((asset) => (asset.id === enriched.id ? enriched : asset)));
+      }
+    },
+  });
+  const handleFiles = async (files: FileList | null) => {
+    if (!files?.length) return;
+    await uploads.upload(Array.from(files));
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
   };
 
   /* --- preview handlers --- */
@@ -370,6 +311,7 @@ export function MediaAssetGridClient({
   };
 
   const handleAssetDeleted = (assetId: string) => {
+    pages.adjustTotal(-1);
     setLibrary((prev) => prev.filter((asset) => asset.id !== assetId));
     setSelectedIds((prev) => {
       if (!prev.has(assetId)) return prev;
@@ -414,6 +356,7 @@ export function MediaAssetGridClient({
   ) => {
     const deletedIds = new Set([...result.deleted, ...result.hidden].map((entry) => entry.assetId));
     if (deletedIds.size) {
+      pages.adjustTotal(-deletedIds.size);
       setLibrary((prev) => prev.filter((asset) => !deletedIds.has(asset.id)));
       setSelectedIds((prev) => {
         const next = new Set(prev);
@@ -485,6 +428,7 @@ export function MediaAssetGridClient({
   ) => {
     const hiddenIds = new Set(result.hiddenIds);
     if (hiddenIds.size) {
+      pages.adjustTotal(-hiddenIds.size);
       setLibrary((prev) => prev.filter((asset) => !hiddenIds.has(asset.id)));
       setSelectedIds((prev) => {
         const next = new Set(prev);
@@ -690,7 +634,7 @@ export function MediaAssetGridClient({
       <header className="space-y-1">
         <p className="eyebrow">Library</p>
         <h1 className="text-[22px] font-semibold leading-tight text-[var(--c-ink)]">
-          {displayCount} asset{displayCount !== 1 ? "s" : ""}
+          {displayCount} {isFiltered ? "matching " : ""}asset{displayCount !== 1 ? "s" : ""}
         </h1>
         <p className="text-[14px] text-[var(--c-ink-2)]">
           Upload media assets and reuse them across campaigns and posts.
@@ -704,12 +648,13 @@ export function MediaAssetGridClient({
           value={typeFilter}
           onChange={(v) => setTypeFilter(v as MediaTypeFilter)}
           size="sm"
+          className="max-md:[&_button]:min-h-11"
         />
 
         {/* Tag pills */}
-        {availableTags.length > 0 && (
+        {pages.tags.length > 0 && (
           <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-            {availableTags.map((tag) => {
+            {pages.tags.map((tag) => {
               const isActive = activeTagFilters.includes(tag);
               return (
                 <button
@@ -717,7 +662,7 @@ export function MediaAssetGridClient({
                   type="button"
                   onClick={() => toggleTagFilter(tag)}
                   className={clsx(
-                    "inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition",
+                    "inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition max-md:min-h-11 max-md:px-3",
                     isActive
                       ? "border-[var(--c-orange)] bg-[var(--c-orange-soft)] text-[var(--c-orange)]"
                       : "border-[var(--c-line)] bg-[var(--c-card)] text-[var(--c-ink-3)] hover:border-[var(--c-line-2)] hover:text-[var(--c-ink-2)]",
@@ -741,7 +686,7 @@ export function MediaAssetGridClient({
             <button
               type="button"
               onClick={clearSelection}
-              className="text-[11px] font-medium text-[var(--c-ink-3)] underline underline-offset-2 transition hover:text-[var(--c-ink)]"
+              className="text-[11px] font-medium text-[var(--c-ink-3)] underline underline-offset-2 transition hover:text-[var(--c-ink)] max-md:min-h-11 max-md:px-2"
               disabled={isPending}
             >
               Clear
@@ -752,7 +697,7 @@ export function MediaAssetGridClient({
           <button
             type="button"
             onClick={handleHideSelected}
-            className="inline-flex items-center gap-1 rounded-[var(--r-md)] border border-[var(--c-line)] bg-[var(--c-card)] px-2.5 py-1 text-[11px] font-medium text-[var(--c-ink-2)] transition hover:border-[var(--c-line-2)] hover:text-[var(--c-ink)] disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-[var(--r-md)] border border-[var(--c-line)] bg-[var(--c-card)] px-2.5 py-1 max-md:min-h-11 text-[11px] font-medium text-[var(--c-ink-2)] transition hover:border-[var(--c-line-2)] hover:text-[var(--c-ink)] disabled:cursor-not-allowed disabled:opacity-50"
             disabled={!selectedCount || isPending}
           >
             {pendingAction === "hide-selected" && isPending ? (
@@ -765,7 +710,7 @@ export function MediaAssetGridClient({
           <button
             type="button"
             onClick={handleDeleteSelected}
-            className="inline-flex items-center gap-1 rounded-[var(--r-md)] bg-rose-600 px-2.5 py-1 text-[11px] font-medium text-white shadow-sm transition hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-[var(--r-md)] bg-rose-600 px-2.5 py-1 max-md:min-h-11 text-[11px] font-medium text-white shadow-sm transition hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-50"
             disabled={!selectedCount || isPending}
           >
             {pendingAction === "selected" && isPending ? (
@@ -793,34 +738,13 @@ export function MediaAssetGridClient({
       ) : null}
 
       {/* ---- Upload progress ---- */}
-      {uploading.length > 0 && (
-        <div className="space-y-1.5">
-          {uploading.map((item) => (
-            <div
-              key={item.id}
-              className="flex items-center justify-between rounded-[var(--r-md)] border border-[var(--c-line)] bg-[var(--c-card)] px-3 py-2 text-[13px]"
-            >
-              <span className="truncate text-[var(--c-ink)]">{item.name}</span>
-              <span className="ml-2 shrink-0 text-[11px] font-medium uppercase text-[var(--c-ink-3)]">
-                {item.status === "uploading" && "Requesting slot"}
-                {item.status === "processing" && "Uploading"}
-                {item.status === "tagging" && "Auto-tagging"}
-                {item.status === "complete" && "Ready"}
-                {item.status === "error" && "Failed"}
-              </span>
-              {item.error ? (
-                <span className="text-[11px] text-rose-500">{item.error}</span>
-              ) : null}
-            </div>
-          ))}
-        </div>
-      )}
+      <UploadList items={uploads.items} onRetry={(id) => void uploads.retry(id)} />
 
       {/* ---- Grid (grouped by tag) ---- */}
-      {filteredLibrary.length === 0 ? (
+      {filteredLibrary.length === 0 && (pages.isLoading || pages.error) ? null : filteredLibrary.length === 0 ? (
         <div className="space-y-3 rounded-[var(--r-lg)] border-[1.5px] border-dashed border-[var(--c-line-2)] p-4 text-center text-[13px] text-[var(--c-ink-3)]">
           <p>
-            {library.length === 0
+            {!isFiltered && library.length === 0
               ? `Upload images to build your library. ${UPLOAD_HINT}.`
               : "Nothing matches these filters."}
           </p>
@@ -860,7 +784,8 @@ export function MediaAssetGridClient({
                       {/* Thumbnail */}
                       <div className="relative aspect-square w-full overflow-hidden bg-[var(--c-paper-2)]">
                         {/* Selection checkbox */}
-                        <div className="absolute left-1.5 top-1.5 z-10">
+                        {/* The label is the tap target; the box itself stays small. */}
+                        <label className="absolute left-0 top-0 z-10 flex items-start justify-start p-1.5 max-md:size-11">
                           <input
                             type="checkbox"
                             checked={isSelected}
@@ -870,7 +795,7 @@ export function MediaAssetGridClient({
                             aria-label={`Select ${asset.fileName}`}
                             disabled={isPending}
                           />
-                        </div>
+                        </label>
 
                         {asset.previewUrl ? (
                           asset.mediaType === "video" ? (
@@ -884,7 +809,7 @@ export function MediaAssetGridClient({
                           ) : (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
-                              src={asset.previewUrl}
+                              src={asset.thumbnailUrl ?? asset.previewUrl}
                               alt={asset.fileName}
                               className="absolute inset-0 z-0 h-full w-full object-contain"
                               loading={groupIndex === 0 ? "eager" : "lazy"}
@@ -963,7 +888,7 @@ export function MediaAssetGridClient({
                     <button
                       type="button"
                       onClick={() => toggleGroupSelection(items.map((asset) => asset.id))}
-                      className="rounded-[var(--r-md)] border border-[var(--c-line)] bg-[var(--c-card)] px-2.5 py-1 text-[11px] font-medium text-[var(--c-ink-2)] transition hover:border-[var(--c-line-2)] hover:text-[var(--c-ink)] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="rounded-[var(--r-md)] border border-[var(--c-line)] bg-[var(--c-card)] px-2.5 py-1 max-md:min-h-11 text-[11px] font-medium text-[var(--c-ink-2)] transition hover:border-[var(--c-line-2)] hover:text-[var(--c-ink)] disabled:cursor-not-allowed disabled:opacity-50"
                       disabled={isPending}
                     >
                       {allSelected ? "Clear group" : "Select group"}
@@ -971,7 +896,7 @@ export function MediaAssetGridClient({
                     <button
                       type="button"
                       onClick={hideAction}
-                      className="inline-flex items-center gap-1 rounded-[var(--r-md)] border border-[var(--c-line)] bg-[var(--c-card)] px-2.5 py-1 text-[11px] font-medium text-[var(--c-ink-2)] transition hover:border-[var(--c-line-2)] hover:text-[var(--c-ink)] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-[var(--r-md)] border border-[var(--c-line)] bg-[var(--c-card)] px-2.5 py-1 max-md:min-h-11 text-[11px] font-medium text-[var(--c-ink-2)] transition hover:border-[var(--c-line-2)] hover:text-[var(--c-ink)] disabled:cursor-not-allowed disabled:opacity-50"
                       disabled={isPending}
                     >
                       {isHidePending ? (
@@ -994,6 +919,8 @@ export function MediaAssetGridClient({
           })}
         </div>
       )}
+
+      <MediaPageFooter pages={pages} shown={filteredLibrary.length} />
 
       {/* ---- Preview dialog ---- */}
       <Dialog open={previewOpen} onOpenChange={handlePreviewOpenChange}>

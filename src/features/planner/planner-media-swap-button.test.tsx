@@ -54,7 +54,7 @@ describe("<PlannerMediaSwapButton />", () => {
     expect(dialog).toHaveClass("overflow-hidden");
 
     const panel = dialog.children[1] as HTMLElement;
-    expect(panel.className).toContain("max-h-[calc(100vh-2rem)]");
+    expect(panel.className).toContain("max-h-[calc(100dvh-2rem)]");
     expect(panel.className).toContain("flex-col");
 
     const body = panel.children[1] as HTMLElement;

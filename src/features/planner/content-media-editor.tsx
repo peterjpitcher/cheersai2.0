@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useTransition, useState, type Dispatch, type SetStateAction } from "react";
 import { useRouter } from "next/navigation";
 
+import { prepareMediaForPosts } from "@/app/(app)/library/actions";
 import { updatePlannerContentMedia } from "@/app/(app)/planner/actions";
 import { useToast } from "@/components/providers/toast-provider";
 import { Button } from "@/components/ui/button";
@@ -144,7 +145,8 @@ export function PlannerContentMediaEditor({
 
     startTransition(async () => {
       try {
-        const result = await updatePlannerContentMedia({
+        const prepared = await prepareMediaForPosts({ assetIds: selection.map((item) => item.assetId) });
+        const result = prepared.error ? prepared : await updatePlannerContentMedia({
           contentId,
           media: selection.map((item) => ({ assetId: item.assetId })),
         });
@@ -179,7 +181,7 @@ export function PlannerContentMediaEditor({
   };
 
   return (
-    <section className="space-y-4 rounded-xl border border-white/20 p-5 text-foreground shadow-sm backdrop-blur-sm" style={{ backgroundColor: 'var(--c-card)' }}>
+    <section className="space-y-4 rounded-xl border border-white/20 p-5 max-md:p-3 text-foreground shadow-sm backdrop-blur-sm" style={{ backgroundColor: 'var(--c-card)' }}>
       <header className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-lg font-semibold">Manage attachments</h2>
@@ -206,7 +208,7 @@ export function PlannerContentMediaEditor({
       </p>
       {error ? <p className="text-xs text-rose-500">{error}</p> : null}
       <div
-        className="sticky bottom-0 -mx-5 -mb-5 flex items-center justify-end border-t border-[var(--c-line)] px-5 py-3"
+        className="sticky bottom-0 z-30 -mx-5 -mb-5 flex items-center justify-end border-t border-[var(--c-line)] px-5 py-3 max-md:-mx-3 max-md:-mb-3 max-md:px-3"
         style={{ backgroundColor: "var(--c-card)" }}
       >
         <Button type="button" onClick={handleSave} disabled={isPending} size="sm" className="max-md:min-h-11">

@@ -1,17 +1,14 @@
 'use client';
 
-import { CloudUpload, Loader2 } from 'lucide-react';
+import { CloudUpload } from 'lucide-react';
 import { useCallback, useRef, useState, type Dispatch, type DragEvent, type SetStateAction } from 'react';
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { MediaLibraryPickerGrid } from '@/features/library/media-library-picker-grid';
-import { UPLOAD_ACCEPT, UPLOAD_HINT, validateMediaFile } from '@/lib/media/upload';
+import { UploadList } from '@/features/library/upload-list';
+import { useMediaUpload } from '@/features/library/use-media-upload';
+import { UPLOAD_ACCEPT, UPLOAD_HINT } from '@/lib/media/upload';
 import type { MediaAssetSummary } from '@/lib/library/data';
-import { finaliseMediaUpload, requestMediaUpload } from '@/app/(app)/library/actions';
-import { useAuth } from '@/components/providers/auth-provider';
-import { generateImageDerivatives } from '@/lib/library/client-derivatives';
-import { uploadPinVariant } from '@/lib/library/upload-pin-variant';
-import { ownerMessage, unwrapRefusal } from '@/lib/errors/owner-message';
 import clsx from 'clsx';
 
 // ---------------------------------------------------------------------------
@@ -39,6 +36,8 @@ interface MediaUploadPanelProps {
   showLibraryTab?: boolean;
   /** Tags to apply when finalising uploaded assets. */
   uploadTags?: string[];
+  /** Offer only this kind of picture from the library. */
+  libraryType?: 'image';
 }
 
 // ---------------------------------------------------------------------------
@@ -54,7 +53,6 @@ interface MediaUploadPanelProps {
  * Validates file type and size (see lib/media/upload) before upload.
  */
 export function MediaUploadPanel({
-  accountId,
   onUploadComplete,
   libraryItems = [],
   onLibrarySelect,
@@ -65,12 +63,11 @@ export function MediaUploadPanel({
   showUrlTab = true,
   showLibraryTab = true,
   uploadTags = [],
+  libraryType,
 }: MediaUploadPanelProps): React.JSX.Element {
-  const pinterest = useAuth()?.features?.pinterest === true;
   const [activeTab, setActiveTab] = useState('dropzone');
   const [isDragging, setIsDragging] = useState(false);
-  const [uploading, setUploading] = useState<UploadingFile[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const uploads = useMediaUpload({ tags: uploadTags, onUploaded: onUploadComplete });
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Drag-and-drop handlers
@@ -86,144 +83,25 @@ export function MediaUploadPanel({
     setIsDragging(false);
   }, []);
 
-  const handleDrop = useCallback(
-    (e: DragEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      setIsDragging(false);
-      const files = e.dataTransfer?.files;
-      if (files?.length) {
-        void processFiles(Array.from(files));
-      }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [accountId],
-  );
-
-  const handleFileSelect = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const files = e.target.files;
-      if (files?.length) {
-        void processFiles(Array.from(files));
-      }
-      // Reset input so re-selecting the same file triggers onChange
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [accountId],
-  );
-
-  // Process uploaded files using the signed-URL upload pattern
-  const processFiles = async (files: File[]): Promise<void> => {
-    setError(null);
-
-    for (const file of files) {
-      // Client-side validation
-      const validationError = validateMediaFile(file);
-      if (validationError) {
-        setError(validationError.message);
-        continue;
-      }
-
-      const tempId = `${file.name}-${Date.now()}`;
-      setUploading((prev) => [...prev, { id: tempId, name: file.name, progress: 'uploading' }]);
-
-      try {
-        // Request signed upload URL
-        const { assetId, uploadUrl, storagePath, derivativeUploadUrls, mediaType } =
-          unwrapRefusal(await requestMediaUpload({
-            fileName: file.name,
-            mimeType: file.type,
-            size: file.size,
-          }));
-
-        updateProgress(tempId, 'processing');
-
-        // Upload file to signed URL
-        const response = await fetch(uploadUrl, {
-          method: 'PUT',
-          headers: { 'Content-Type': file.type },
-          body: file,
-        });
-
-        if (!response.ok) {
-          throw new Error(`Upload failed with status ${response.status}`);
-        }
-
-        // Generate derivatives for images
-        let derivedVariants: Record<string, string> | undefined;
-        let aspectClass: 'square' | 'story' | 'landscape' | undefined;
-
-        if (mediaType === 'image' && derivativeUploadUrls) {
-          try {
-            const { blobs: derivatives, aspectClass: detectedClass } =
-              await generateImageDerivatives(file, { pinterest });
-            aspectClass = detectedClass;
-            const uploadedVariants: Record<string, string> = {};
-
-            for (const [variant, info] of Object.entries(derivativeUploadUrls) as Array<
-              [string, { uploadUrl: string; storagePath: string; contentType: string }]
-            >) {
-              if (!info) continue;
-              const blob = derivatives[variant as keyof typeof derivatives];
-              if (!blob) continue;
-              if (variant === 'pin') {
-                if (await uploadPinVariant(info, blob)) uploadedVariants.pin = info.storagePath;
-                continue;
-              }
-
-              const derivativeResponse = await fetch(info.uploadUrl, {
-                method: 'PUT',
-                headers: { 'Content-Type': info.contentType },
-                body: blob,
-              });
-
-              if (!derivativeResponse.ok) {
-                throw new Error(`Derivative upload failed (${variant})`);
-              }
-
-              uploadedVariants[variant] = info.storagePath;
-            }
-
-            if (Object.keys(uploadedVariants).length) {
-              derivedVariants = uploadedVariants;
-            }
-          } catch (derivativeError) {
-            console.error('[media-upload] derivative generation failed', derivativeError);
-          }
-        }
-
-        // Finalise: insert DB record, get summary with preview URL
-        const summary = unwrapRefusal(await finaliseMediaUpload({
-          assetId,
-          fileName: file.name,
-          mimeType: file.type,
-          size: file.size,
-          storagePath,
-          derivedVariants,
-          aspectClass,
-          tags: uploadTags,
-        }));
-
-        updateProgress(tempId, 'complete');
-
-        if (summary) {
-          onUploadComplete(summary);
-        }
-      } catch (err) {
-        console.error('[media-upload] upload failed', err);
-        updateProgress(tempId, 'error');
-        setError(ownerMessage(err, 'That upload failed. Please try again.'));
-      }
+  const handleDrop = (e: DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    const files = e.dataTransfer?.files;
+    if (files?.length) {
+      void uploads.upload(Array.from(files));
     }
   };
 
-  const updateProgress = (id: string, progress: UploadingFile['progress']): void => {
-    setUploading((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, progress } : item)),
-    );
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (files?.length) {
+      void uploads.upload(Array.from(files));
+    }
+    // Reset input so re-selecting the same file triggers onChange
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
   };
 
   const handleLibrarySelectionChange = (ids: string[]) => {
@@ -288,42 +166,9 @@ export function MediaUploadPanel({
           />
         </div>
 
-        {/* Upload progress */}
-        {uploading.length > 0 && (
-          <div className="mt-3 space-y-2">
-            {uploading.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-center justify-between rounded-[var(--r-md)] border border-[var(--c-line)] bg-[var(--c-card)] px-3 py-2 text-[13px]"
-              >
-                <span className="truncate text-[var(--c-ink)]">{item.name}</span>
-                <span className="ml-2 shrink-0 text-[11px] text-[var(--c-ink-3)]">
-                  {item.progress === 'uploading' && (
-                    <span className="inline-flex items-center gap-1">
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                      Uploading
-                    </span>
-                  )}
-                  {item.progress === 'processing' && (
-                    <span className="inline-flex items-center gap-1">
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                      Processing
-                    </span>
-                  )}
-                  {item.progress === 'complete' && 'Ready'}
-                  {item.progress === 'error' && (
-                    <span className="text-rose-500">Failed</span>
-                  )}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Error message */}
-        {error && (
-          <p className="mt-2 text-[11px] text-rose-500">{error}</p>
-        )}
+        <div className="mt-3">
+          <UploadList items={uploads.items} onRetry={(id) => void uploads.retry(id)} />
+        </div>
       </TabsContent>
 
       {/* Library Tab */}
@@ -335,6 +180,7 @@ export function MediaUploadPanel({
             onSelectionChange={onLibrarySelect || onLibrarySelectionChange ? handleLibrarySelectionChange : undefined}
             onItemsChange={onLibraryItemsChange}
             onAssetRemoved={onLibraryAssetRemoved}
+            onlyType={libraryType}
           />
         </TabsContent>
       ) : null}
@@ -350,14 +196,4 @@ export function MediaUploadPanel({
       ) : null}
     </Tabs>
   );
-}
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
-interface UploadingFile {
-  id: string;
-  name: string;
-  progress: 'uploading' | 'processing' | 'complete' | 'error';
 }

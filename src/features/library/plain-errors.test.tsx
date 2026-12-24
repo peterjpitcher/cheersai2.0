@@ -13,6 +13,9 @@ const actions = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }), unstable_rethrow: () => {} }));
 vi.mock('@/app/(app)/library/actions', () => actions);
+vi.mock('@/lib/library/client-derivatives', () => ({
+  generateImageDerivatives: async () => ({ aspectClass: 'square', blobs: {} }),
+}));
 vi.mock('@/components/providers/toast-provider', () => ({ useToast: () => ({ info: vi.fn(), success: vi.fn(), error: vi.fn() }) }));
 vi.mock('@/components/providers/auth-provider', () => ({ useAuth: () => null }));
 
