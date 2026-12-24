@@ -12,18 +12,22 @@
  *   npm run ops:add-weekday-challengers                      (the same as --dry-run)
  *   npm run ops:add-weekday-challengers -- --status
  *   npm run ops:add-weekday-challengers -- --apply --confirmed owner-go-ahead,claims
- *   npm run ops:add-weekday-challengers -- --activate --confirmed <all seven checks>
- *   npm run ops:add-weekday-challengers -- --pause
+ *   npm run ops:add-weekday-challengers -- --activate --apply --confirmed <all seven checks>
+ *   npm run ops:add-weekday-challengers -- --pause --apply
  */
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
 import dotenv from 'dotenv';
 
+import { announceDatabase } from './cli';
+
 import type { ChallengerMode } from '@/lib/campaigns/challenger-ads';
 
 export interface ChallengerArgs {
   mode: ChallengerMode;
+  /** Nothing is written without it, whatever the mode. */
+  apply: boolean;
   /** Raw `--confirmed` values; the names are checked once the app modules are loaded. */
   confirmed: string[];
   stateDir: string | null;
@@ -32,7 +36,6 @@ export interface ChallengerArgs {
 
 const MODE_FLAGS = new Map<string, ChallengerMode>([
   ['--dry-run', 'dry-run'],
-  ['--apply', 'apply'],
   ['--activate', 'activate'],
   ['--pause', 'pause'],
   ['--status', 'status'],
@@ -41,22 +44,22 @@ const MODE_FLAGS = new Map<string, ChallengerMode>([
 export const USAGE = [
   'Usage: npm run ops:add-weekday-challengers -- [mode] [options]',
   '',
-  'Modes (one only; --dry-run when none is given):',
+  'Modes (--dry-run when none is given; only --apply changes anything):',
   '  --dry-run    print everything it would do; write nothing',
   '  --apply      create the four challenger ads PAUSED',
-  '  --activate   switch on the ads that passed every check',
-  '  --pause      pause every challenger (rollback)',
+  '  --activate --apply   switch on the ads that passed every check',
+  '  --pause --apply      pause every challenger (rollback)',
   '  --status     read only: each challenger\'s stage, local and Meta status, and review state',
   '',
   'Options:',
   '  --confirmed <names>   checks a person has made, comma-separated',
-  '                        (--apply needs owner-go-ahead,claims; --activate needs all seven)',
+  '                        (creating needs owner-go-ahead,claims; --activate needs all seven)',
   '  --state-dir <path>    where the lock and manifests go (default: ~/.cheersai/weekday-challenger-ads)',
   '  --help                show this',
 ].join('\n');
 
 export function parseArgs(argv: string[]): ChallengerArgs {
-  const args: ChallengerArgs = { mode: 'dry-run', confirmed: [], stateDir: null, help: false };
+  const args: ChallengerArgs = { mode: 'dry-run', apply: false, confirmed: [], stateDir: null, help: false };
   const modes: ChallengerMode[] = [];
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -64,6 +67,8 @@ export function parseArgs(argv: string[]): ChallengerArgs {
     const mode = MODE_FLAGS.get(arg);
     if (mode) {
       modes.push(mode);
+    } else if (arg === '--apply') {
+      args.apply = true;
     } else if (arg === '--confirmed') {
       args.confirmed.push(readValue(argv, index, '--confirmed'));
       index += 1;
@@ -81,7 +86,12 @@ export function parseArgs(argv: string[]): ChallengerArgs {
   if (new Set(modes).size > 1) {
     throw new Error(`Choose one mode only (got ${modes.map((mode) => `--${mode}`).join(' and ')}).`);
   }
+  if (args.apply && modes.some((mode) => mode === 'dry-run' || mode === 'status')) {
+    throw new Error(`Choose one mode only (got --apply and --${modes[0]}).`);
+  }
+  // --apply on its own creates the ads.
   if (modes[0]) args.mode = modes[0];
+  else if (args.apply) args.mode = 'apply';
   return args;
 }
 
@@ -98,6 +108,12 @@ async function main(): Promise<void> {
     return;
   }
 
+  if ((args.mode === 'activate' || args.mode === 'pause') && !args.apply) {
+    console.log(`Nothing was changed. Add --apply to run --${args.mode}.`);
+    process.exitCode = 1;
+    return;
+  }
+
   // .env.local must be loaded before any app module is imported: src/env.ts reads the
   // environment once, when it is first loaded. Hence the imports below, inside main.
   const loaded = dotenv.config({ path: '.env.local', quiet: true });
@@ -106,6 +122,8 @@ async function main(): Promise<void> {
       `The repo's .env.local could not be read (${loaded.error.message}). Run this from the repository root on the owner's Mac. Nothing was read or written.`,
     );
   }
+
+  announceDatabase(args.apply);
 
   const challenger = await import('@/lib/campaigns/challenger-ads');
   const files = await import('@/lib/campaigns/challenger-ads-files');

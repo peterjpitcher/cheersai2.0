@@ -1,8 +1,18 @@
 #!/usr/bin/env tsx
 import dotenv from "dotenv";
 import { createClient } from "@supabase/supabase-js";
+import { announceDatabase, readOpsArgs } from "./cli";
 
 dotenv.config({ path: ".env.local" });
+
+const args = readOpsArgs({
+  usage: "Usage: npm run ops:backfill-link-in-bio-url [-- --account <id>] [--limit <n>] [--apply]",
+  options: ["--account", "--limit"],
+});
+if (args.value("--limit") !== null && !/^[1-9]\d*$/.test(args.value("--limit")!)) {
+  console.error("--limit must be a whole number above 0.");
+  process.exit(2);
+}
 
 type CampaignRow = {
   id: string;
@@ -24,16 +34,6 @@ if (!supabaseUrl || !serviceRoleKey) {
 const supabase = createClient(supabaseUrl, serviceRoleKey, {
   auth: { persistSession: false },
 });
-
-function getFlag(name: string) {
-  return process.argv.slice(2).includes(name);
-}
-
-function getOption(name: string) {
-  const index = process.argv.slice(2).findIndex((value) => value === name);
-  if (index === -1) return null;
-  return process.argv.slice(2)[index + 1] ?? null;
-}
 
 function normaliseUrl(value: unknown) {
   if (typeof value !== "string") return null;
@@ -75,11 +75,11 @@ async function fetchCampaignsMissingLinkInBioUrl() {
 }
 
 async function main() {
-  const shouldApply = getFlag("--apply");
-  const dryRun = !shouldApply;
-  const limitRaw = getOption("--limit");
+  announceDatabase(args.apply);
+  const dryRun = !args.apply;
+  const limitRaw = args.value("--limit");
   const limit = limitRaw ? Number(limitRaw) : null;
-  const accountFilter = getOption("--account");
+  const accountFilter = args.value("--account");
 
   const missingLink = await fetchCampaignsMissingLinkInBioUrl();
 

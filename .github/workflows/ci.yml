@@ -6,17 +6,27 @@ on:
   pull_request:
     branches: [main]
 
+# A newer push to a pull request replaces the run before it. Every commit on
+# main keeps its own run.
+concurrency:
+  group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 env:
   TZ: Europe/London
 
 jobs:
   install:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version-file: .nvmrc
           cache: 'npm'
       - run: npm ci
       - uses: actions/cache/save@v4
@@ -27,11 +37,12 @@ jobs:
   typecheck:
     needs: install
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version-file: .nvmrc
       - uses: actions/cache/restore@v4
         with:
           path: node_modules
@@ -41,11 +52,12 @@ jobs:
   lint:
     needs: install
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version-file: .nvmrc
       - uses: actions/cache/restore@v4
         with:
           path: node_modules
@@ -57,30 +69,33 @@ jobs:
   test:
     needs: install
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NODE_ENV: test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version-file: .nvmrc
       - uses: actions/cache/restore@v4
         with:
           path: node_modules
           key: modules-node24-${{ hashFiles('package-lock.json') }}
+      # Includes coverage: a fall below the floors in vitest.config.ts fails here.
       - run: npm run test:ci
       # Serverless runs under UTC while the venue timezone is Europe/London.
       # Date logic that only passes in one zone is a live defect, so both run.
       - run: npm run test:utc
-    env:
-      NODE_ENV: test
 
   build:
     needs: [typecheck, lint, test]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version-file: .nvmrc
       - uses: actions/cache/restore@v4
         with:
           path: node_modules
@@ -92,76 +107,80 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-key
           NEXT_PUBLIC_SITE_URL: https://placeholder.cheersai.com
 
+  # The browser journeys against a local database and a build made for it. It
+  # waits for no other job: a required check that is skipped counts as passed.
   e2e-smoke:
     name: E2E Smoke Tests
-    needs: [build]
     runs-on: ubuntu-24.04 # Playwright cannot install Chromium on ubuntu-latest (26.04) as of 10 November 2026
+    timeout-minutes: 30
+    env:
+      BASE_URL: http://localhost:3000
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      SKIP_ENV_VALIDATION: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version-file: .nvmrc
           cache: 'npm'
-      - run: npm ci
-      - run: npx playwright install chromium --with-deps
-      - run: npm run build
-        env:
-          SKIP_ENV_VALIDATION: "1"
-          NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-key
-          NEXT_PUBLIC_SITE_URL: https://placeholder.cheersai.com
-      - name: Run E2E smoke tests
-        run: |
-          if [ -z "$E2E_TEST_EMAIL" ] || [ -z "$E2E_TEST_PASSWORD" ]; then
-            echo "Skipping E2E smoke tests because E2E credentials are not configured."
-            exit 0
-          fi
-          npm run test:e2e:smoke
-        env:
-          BASE_URL: http://localhost:3000
-          E2E_TEST_EMAIL: ${{ secrets.E2E_TEST_EMAIL }}
-          E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
-          SKIP_ENV_VALIDATION: "1"
-          NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-key
-          NEXT_PUBLIC_SITE_URL: https://placeholder.cheersai.com
-
-  migration-check:
-    needs: install
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
       - uses: supabase/setup-cli@v1
         with:
           version: 2.67.1
-      - name: Stage v1 baseline (CI only — not a committed migration)
-        # The v2 migration chain assumes v1 objects (ad_sets, ads, advisory_lock_fixture,
-        # publish_jobs_with_variant, …) already exist. They do on prod but no migration
-        # creates them, so a from-scratch rebuild needs this baseline staged first, right
-        # after the v1->v2 bridge. See scripts/build-v1-baseline.py.
+      - run: npm ci
+      - run: npx playwright install chromium --with-deps
+      # The migrations assume older objects that no migration creates, so the
+      # baseline is staged first. It is never committed as a migration.
+      - name: Stage the v1 baseline
         run: cp supabase/baseline/v1_baseline.sql supabase/migrations/20260519230001_v1_baseline.sql
-      - name: Start local Supabase database
-        run: supabase start --ignore-health-check -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+      # No edge runtime: nothing here can send a post.
+      - name: Start local Supabase
+        run: supabase start --ignore-health-check -x realtime,imgproxy,mailpit,studio,postgres-meta,edge-runtime,logflare,vector,supavisor
+      - name: Point the app at the local database
+        run: |
+          eval "$(supabase status -o env)"
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=${API_URL:?}"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=${ANON_KEY:?}"
+            echo "SUPABASE_SERVICE_ROLE_KEY=${SERVICE_ROLE_KEY:?}"
+          } >> "$GITHUB_ENV"
+      - run: npm run build
+      - run: npm run test:e2e:smoke
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-journey-traces
+          path: test-results/journeys
+          retention-days: 7
+      - name: Stop local Supabase
+        if: always()
+        run: supabase stop --no-backup
+
+  migration-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.67.1
+      # The migrations assume older objects (ad_sets, ads, publish_jobs_with_variant
+      # and others) that no migration creates, so the baseline is staged first.
+      # See scripts/build-v1-baseline.py.
+      - name: Stage the v1 baseline
+        run: cp supabase/baseline/v1_baseline.sql supabase/migrations/20260519230001_v1_baseline.sql
+      # Sign-in and storage run too: the checks read their tables and policies.
+      - name: Start local Supabase
+        run: supabase start --ignore-health-check -x realtime,imgproxy,mailpit,studio,postgres-meta,edge-runtime,logflare,vector,supavisor
       - run: supabase db lint --schema public
-      - name: Anon cannot write to any public table
-        # The revoke_anon_table_writes migration took every write privilege away from anon
-        # (tasks/SPEC-revoke-anon-table-writes.md). A fresh rebuild must end the same way, so a
-        # later migration that grants anon a write fails here.
-        run: psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -v ON_ERROR_STOP=1 -f supabase/tests/anon_table_writes_revoked_verify.sql
-      - name: Signed-in users cannot write to the accounts table
-        # tasks/SPEC-accounts-member-writes-revoked.md: billing and feature switches are server-only.
-        run: psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -v ON_ERROR_STOP=1 -f supabase/tests/accounts_member_writes_revoked_verify.sql
-      - name: Signed-in users cannot write to any public table
-        # tasks/SPEC-revoke-authenticated-table-writes.md: every table write goes through server code.
-        run: psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -v ON_ERROR_STOP=1 -f supabase/tests/authenticated_table_writes_revoked_verify.sql
-      - name: Check keys and tokens are server only
-        run: psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -v ON_ERROR_STOP=1 -f supabase/tests/secret_columns_unreadable_verify.sql
-      - name: Google posts table and switch are as specified
-        # tasks/SPEC-gbp-posting-reintroduction.md: service role only, one post per event per profile.
-        run: psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -v ON_ERROR_STOP=1 -f supabase/tests/gbp_posts_verify.sql
-      - name: Stop local Supabase database
+      # The migration role may not change storage.objects here, so the local superuser does.
+      - name: Apply the media bucket policies
+        run: bash scripts/apply-storage-policies.sh
+        env:
+          DATABASE_URL: postgresql://supabase_admin:postgres@127.0.0.1:54322/postgres
+      - name: Run every database verification script
+        run: bash supabase/tests/runAll.sh
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+      - name: Stop local Supabase
         if: always()
         run: supabase stop --no-backup

@@ -20,7 +20,7 @@
  *
  *   npm run ops:rewrite-event-posts -- --account <id> [--campaign <id> ...] [--note <text>]
  *   npm run ops:rewrite-event-posts -- --apply --plan <file>
- *   npm run ops:rewrite-event-posts -- --rollback --plan <file>
+ *   npm run ops:rewrite-event-posts -- --rollback --plan <file> [--apply]
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -29,7 +29,11 @@ import { pathToFileURL } from 'node:url';
 import dotenv from 'dotenv';
 import { DateTime } from 'luxon';
 
+import { announceDatabase } from './cli';
+
 export interface RewriteArgs {
+  /** True only when --apply was given. */
+  apply: boolean;
   mode: 'plan' | 'apply' | 'rollback';
   accountId: string | null;
   campaignIds: string[];
@@ -42,11 +46,11 @@ export const USAGE = [
   'Usage:',
   '  npm run ops:rewrite-event-posts -- --account <id> [--campaign <id> ...] [--note <text>] [--out <dir>]',
   '  npm run ops:rewrite-event-posts -- --apply --plan <file>',
-  '  npm run ops:rewrite-event-posts -- --rollback --plan <file>',
+  '  npm run ops:rewrite-event-posts -- --rollback --plan <file> [--apply]',
 ].join('\n');
 
 export function parseArgs(argv: string[]): RewriteArgs {
-  const args: RewriteArgs = { mode: 'plan', accountId: null, campaignIds: [], planFile: null, outDir: null, note: null };
+  const args: RewriteArgs = { mode: 'plan', apply: false, accountId: null, campaignIds: [], planFile: null, outDir: null, note: null };
   const modes = new Set<RewriteArgs['mode']>();
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -56,7 +60,7 @@ export function parseArgs(argv: string[]): RewriteArgs {
       index += 1;
       return next;
     };
-    if (arg === '--apply') modes.add('apply');
+    if (arg === '--apply') args.apply = true;
     else if (arg === '--rollback') modes.add('rollback');
     else if (arg === '--account') args.accountId = value();
     else if (arg === '--campaign') args.campaignIds.push(value());
@@ -65,8 +69,8 @@ export function parseArgs(argv: string[]): RewriteArgs {
     else if (arg === '--note') args.note = value();
     else throw new Error(`Unknown option ${arg}.\n${USAGE}`);
   }
-  if (modes.size > 1) throw new Error(`Choose --apply or --rollback, not both.\n${USAGE}`);
-  args.mode = [...modes][0] ?? 'plan';
+  // --apply alone writes a plan; --rollback writes only with --apply beside it.
+  args.mode = modes.has('rollback') ? 'rollback' : args.apply ? 'apply' : 'plan';
   if (args.mode === 'plan' && !args.accountId) throw new Error(`A plan run needs --account.\n${USAGE}`);
   if (args.mode !== 'plan' && !args.planFile) throw new Error(`--${args.mode} needs --plan <file>.\n${USAGE}`);
   if (args.mode !== 'plan' && args.note) throw new Error(`--note only applies to a plan run.\n${USAGE}`);
@@ -76,6 +80,12 @@ export function parseArgs(argv: string[]): RewriteArgs {
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   dotenv.config({ path: '.env.local' });
+
+  announceDatabase(args.apply);
+  if (args.mode === 'rollback' && !args.apply) {
+    console.log(`Would undo what was applied from ${args.planFile}. Add --apply to do it.`);
+    return;
+  }
 
   // Imported after dotenv so the app's env module reads .env.local.
   const { createServiceSupabaseClient } = await import('@/lib/supabase/service');

@@ -6,15 +6,17 @@
 import { createClient } from '@supabase/supabase-js';
 
 import { reencryptAll } from '../../src/lib/token-vault/reencrypt';
+import { announceDatabase, readOpsArgs } from './cli';
 
 async function main(): Promise<void> {
+  const { apply } = readOpsArgs({ usage: 'Usage: npm run ops:rotate-vault-key [-- --apply]' });
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !serviceRoleKey) {
     console.error('Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.');
     process.exit(2);
   }
-  const apply = process.argv.includes('--apply');
+  announceDatabase(apply, url);
   const db = createClient(url, serviceRoleKey, { auth: { persistSession: false } });
   const result = await reencryptAll(db, { apply });
   console.log(JSON.stringify({ apply, ...result }));

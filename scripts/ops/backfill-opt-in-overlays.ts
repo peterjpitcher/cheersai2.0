@@ -26,8 +26,9 @@
 import dotenv from "dotenv";
 dotenv.config({ path: ".env.local" });
 import { createClient } from "@supabase/supabase-js";
+import { announceDatabase, readOpsArgs } from "./cli";
 
-const APPLY = process.argv.includes("--apply");
+const APPLY = readOpsArgs({ usage: "Usage: npm run ops:backfill-opt-in-overlays [-- --apply]" }).apply;
 
 const UNPUBLISHED_STATUSES = ["draft", "review", "approved", "scheduled", "queued"];
 const PAGE_SIZE = 1000;
@@ -59,6 +60,7 @@ function chunk<T>(items: T[], size: number): T[][] {
 }
 
 async function main(): Promise<void> {
+  announceDatabase(APPLY);
   console.log(APPLY ? "=== LIVE RUN (--apply) ===" : "=== DRY RUN (no changes) ===");
   console.log("Finding unpublished variants that inherit an unwanted overlay...\n");
 

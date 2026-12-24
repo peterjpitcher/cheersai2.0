@@ -16,7 +16,7 @@
  *
  *   npm run ops:calendar-fill -- --account <id> --from <YYYY-MM-DD> --to <YYYY-MM-DD> [--subjects <file>] [--out <dir>]
  *   npm run ops:calendar-fill -- --apply --plan <file>
- *   npm run ops:calendar-fill -- --rollback --plan <file>
+ *   npm run ops:calendar-fill -- --rollback --plan <file> [--apply]
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -25,7 +25,11 @@ import { pathToFileURL } from 'node:url';
 import dotenv from 'dotenv';
 import { DateTime } from 'luxon';
 
+import { announceDatabase } from './cli';
+
 export interface FillArgs {
+  /** True only when --apply was given. */
+  apply: boolean;
   mode: 'plan' | 'apply' | 'rollback';
   accountId: string | null;
   from: string | null;
@@ -40,7 +44,7 @@ export const USAGE = [
   'Usage:',
   '  npm run ops:calendar-fill -- --account <id> --from <YYYY-MM-DD> --to <YYYY-MM-DD> [--subjects <file>] [--out <dir>]',
   '  npm run ops:calendar-fill -- --apply --plan <file> [--with-7am-moves]',
-  '  npm run ops:calendar-fill -- --rollback --plan <file>',
+  '  npm run ops:calendar-fill -- --rollback --plan <file> [--apply]',
 ].join('\n');
 
 const DEFAULT_SUBJECTS = path.join('scripts', 'ops', 'calendar-fill-subjects.json');
@@ -48,7 +52,7 @@ const DEFAULT_SUBJECTS = path.join('scripts', 'ops', 'calendar-fill-subjects.jso
 const EVENT_PAGE = 100;
 
 export function parseArgs(argv: string[]): FillArgs {
-  const args: FillArgs = { mode: 'plan', accountId: null, from: null, to: null, subjectsFile: DEFAULT_SUBJECTS, planFile: null, outDir: null, withEarlyMoves: false };
+  const args: FillArgs = { mode: 'plan', apply: false, accountId: null, from: null, to: null, subjectsFile: DEFAULT_SUBJECTS, planFile: null, outDir: null, withEarlyMoves: false };
   const modes = new Set<FillArgs['mode']>();
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -58,7 +62,7 @@ export function parseArgs(argv: string[]): FillArgs {
       index += 1;
       return next;
     };
-    if (arg === '--apply') modes.add('apply');
+    if (arg === '--apply') args.apply = true;
     else if (arg === '--rollback') modes.add('rollback');
     else if (arg === '--account') args.accountId = value();
     else if (arg === '--from') args.from = value();
@@ -69,8 +73,8 @@ export function parseArgs(argv: string[]): FillArgs {
     else if (arg === '--with-7am-moves') args.withEarlyMoves = true;
     else throw new Error(`Unknown option ${arg}.\n${USAGE}`);
   }
-  if (modes.size > 1) throw new Error(`Choose --apply or --rollback, not both.\n${USAGE}`);
-  args.mode = [...modes][0] ?? 'plan';
+  // --apply alone writes a plan; --rollback writes only with --apply beside it.
+  args.mode = modes.has('rollback') ? 'rollback' : args.apply ? 'apply' : 'plan';
   if (args.mode === 'plan' && (!args.accountId || !args.from || !args.to)) throw new Error(`A plan run needs --account, --from and --to.\n${USAGE}`);
   if (args.mode !== 'plan' && !args.planFile) throw new Error(`--${args.mode} needs --plan <file>.\n${USAGE}`);
   if (args.withEarlyMoves && args.mode !== 'apply') throw new Error(`--with-7am-moves only applies to --apply.\n${USAGE}`);
@@ -80,6 +84,12 @@ export function parseArgs(argv: string[]): FillArgs {
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   dotenv.config({ path: '.env.local' });
+
+  announceDatabase(args.apply);
+  if (args.mode === 'rollback' && !args.apply) {
+    console.log(`Would undo what was applied from ${args.planFile}. Add --apply to do it.`);
+    return;
+  }
 
   // Imported after dotenv so the app's env module reads .env.local.
   const { createServiceSupabaseClient } = await import('@/lib/supabase/service');

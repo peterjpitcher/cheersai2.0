@@ -19,6 +19,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import dotenv from "dotenv";
 import sharp from "sharp";
 
+import { announceDatabase } from "./cli";
+
 const BUCKET = process.env.MEDIA_BUCKET ?? "media";
 /** The longest side, as for new uploads (THUMBNAIL_EDGE in client-derivatives). */
 const EDGE = 480;
@@ -165,6 +167,7 @@ async function main(): Promise<void> {
     process.exit(2);
   }
 
+  announceDatabase(apply, url);
   const report = await backfillThumbnails(createClient(url, key, { auth: { persistSession: false } }), {
     apply,
     accountId,

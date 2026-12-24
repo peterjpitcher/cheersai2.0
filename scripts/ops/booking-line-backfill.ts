@@ -17,7 +17,7 @@
  *
  *   npm run ops:booking-line-backfill -- --account <id> [--out <dir>]
  *   npm run ops:booking-line-backfill -- --apply --plan <file>
- *   npm run ops:booking-line-backfill -- --rollback --plan <file>
+ *   npm run ops:booking-line-backfill -- --rollback --plan <file> [--apply]
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -26,7 +26,11 @@ import { pathToFileURL } from 'node:url';
 import dotenv from 'dotenv';
 import { DateTime } from 'luxon';
 
+import { announceDatabase } from './cli';
+
 export interface BackfillArgs {
+  /** True only when --apply was given. */
+  apply: boolean;
   mode: 'plan' | 'apply' | 'rollback';
   accountId: string | null;
   planFile: string | null;
@@ -37,11 +41,11 @@ export const USAGE = [
   'Usage:',
   '  npm run ops:booking-line-backfill -- --account <id> [--out <dir>]',
   '  npm run ops:booking-line-backfill -- --apply --plan <file>',
-  '  npm run ops:booking-line-backfill -- --rollback --plan <file>',
+  '  npm run ops:booking-line-backfill -- --rollback --plan <file> [--apply]',
 ].join('\n');
 
 export function parseArgs(argv: string[]): BackfillArgs {
-  const args: BackfillArgs = { mode: 'plan', accountId: null, planFile: null, outDir: null };
+  const args: BackfillArgs = { mode: 'plan', apply: false, accountId: null, planFile: null, outDir: null };
   const modes = new Set<BackfillArgs['mode']>();
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -51,15 +55,15 @@ export function parseArgs(argv: string[]): BackfillArgs {
       index += 1;
       return next;
     };
-    if (arg === '--apply') modes.add('apply');
+    if (arg === '--apply') args.apply = true;
     else if (arg === '--rollback') modes.add('rollback');
     else if (arg === '--account') args.accountId = value();
     else if (arg === '--plan') args.planFile = value();
     else if (arg === '--out') args.outDir = value();
     else throw new Error(`Unknown option ${arg}.\n${USAGE}`);
   }
-  if (modes.size > 1) throw new Error(`Choose --apply or --rollback, not both.\n${USAGE}`);
-  args.mode = [...modes][0] ?? 'plan';
+  // --apply alone writes a plan; --rollback writes only with --apply beside it.
+  args.mode = modes.has('rollback') ? 'rollback' : args.apply ? 'apply' : 'plan';
   if (args.mode === 'plan' && !args.accountId) throw new Error(`A plan run needs --account.\n${USAGE}`);
   if (args.mode !== 'plan' && !args.planFile) throw new Error(`--${args.mode} needs --plan <file>.\n${USAGE}`);
   return args;
@@ -68,6 +72,12 @@ export function parseArgs(argv: string[]): BackfillArgs {
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   dotenv.config({ path: '.env.local' });
+
+  announceDatabase(args.apply);
+  if (args.mode === 'rollback' && !args.apply) {
+    console.log(`Would undo what was applied from ${args.planFile}. Add --apply to do it.`);
+    return;
+  }
 
   // Imported after dotenv so the app's env module reads .env.local.
   const { createServiceSupabaseClient } = await import('@/lib/supabase/service');

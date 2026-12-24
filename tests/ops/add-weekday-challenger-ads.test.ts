@@ -1563,7 +1563,7 @@ describe('reach', () => {
 
 describe('parseArgs', () => {
   it('defaults to a dry run', () => {
-    expect(parseArgs([])).toEqual({ mode: 'dry-run', confirmed: [], stateDir: null, help: false });
+    expect(parseArgs([])).toEqual({ mode: 'dry-run', apply: false, confirmed: [], stateDir: null, help: false });
     expect(parseArgs(['--dry-run']).mode).toBe('dry-run');
   });
 
@@ -1572,11 +1572,15 @@ describe('parseArgs', () => {
     expect(parseArgs(['--activate']).mode).toBe('activate');
     expect(parseArgs(['--pause']).mode).toBe('pause');
     expect(parseArgs(['--status']).mode).toBe('status');
+    expect(parseArgs(['--activate']).apply).toBe(false);
+    expect(parseArgs(['--activate', '--apply'])).toMatchObject({ mode: 'activate', apply: true });
+    expect(parseArgs(['--apply', '--pause'])).toMatchObject({ mode: 'pause', apply: true });
   });
 
   it('reads confirmations, the state directory and help', () => {
     expect(parseArgs(['--apply', '--confirmed', 'owner-go-ahead,claims', '--state-dir', '/somewhere/else', '--confirmed', 'previews'])).toEqual({
       mode: 'apply',
+      apply: true,
       confirmed: ['owner-go-ahead,claims', 'previews'],
       stateDir: '/somewhere/else',
       help: false,
@@ -1586,7 +1590,8 @@ describe('parseArgs', () => {
 
   it('refuses two modes at once, so a slip cannot turn a dry run into a write', () => {
     expect(() => parseArgs(['--dry-run', '--apply'])).toThrow(/Choose one mode only/);
-    expect(() => parseArgs(['--apply', '--activate'])).toThrow(/Choose one mode only/);
+    expect(() => parseArgs(['--activate', '--pause'])).toThrow(/Choose one mode only/);
+    expect(() => parseArgs(['--status', '--apply'])).toThrow(/Choose one mode only/);
   });
 
   it('refuses anything it does not know, and an option without its value', () => {
