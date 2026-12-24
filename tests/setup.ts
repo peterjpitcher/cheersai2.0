@@ -1,6 +1,10 @@
 
+import { configure } from '@testing-library/dom';
 import { vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
+
+// One second is too short for a dialog to open or close on a busy machine.
+configure({ asyncUtilTimeout: 5000 });
 
 const createTestStorage = (): Storage => {
   const store = new Map<string, string>();

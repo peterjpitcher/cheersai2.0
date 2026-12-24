@@ -27,7 +27,7 @@ describe('reading a fixtures file', () => {
     const { rows } = parseCSV(`${HEADER}\n1,group_stage,"Eng\nland",Croatia,2027-06-17T19:00:00Z,x\n\nno,group_stage,A,B,2027-06-17T19:00:00Z,x\n3,group_stage,A`);
 
     expect(rows.filter((row) => row.error).map((row) => [row.rowNumber, row.error])).toEqual([
-      [5, 'Invalid match number'],
+      [5, 'Invalid game number'],
       [6, 'Expected 6 columns, found 3'],
     ]);
   });

@@ -178,7 +178,10 @@ describe('after an action throws', () => {
     library.unhideMediaAssets.mockImplementation(thrown);
     render(<HiddenMediaPanel />);
     press('Show hidden media');
-    fireEvent.click(await screen.findByRole('button', { name: /^(show|unhide|restore)\b(?!.*hidden media)/i }));
+    const showAgain = await screen.findByRole('button', { name: /^(show|unhide|restore)\b(?!.*hidden media)/i });
+    // The list can draw a moment before the button is ready to press.
+    await waitFor(() => expect((showAgain as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(showAgain);
     await redrawn();
   });
 
