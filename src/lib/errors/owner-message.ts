@@ -7,7 +7,15 @@
  * detail. Matched by name, not instanceof, so a test that mocks the module
  * defining one of them still works.
  */
-const OWNER_READABLE_ERRORS = new Set(['EntitlementError', 'OwnerRequiredError', 'FeatureUnavailableError']);
+const OWNER_READABLE_ERRORS = new Set(['EntitlementError', 'OwnerRequiredError', 'FeatureUnavailableError', 'OwnerError', 'LinkInBioInputError']);
+
+/** A failure with a message written for owners, so it may be shown as it is. */
+export class OwnerError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'OwnerError';
+  }
+}
 
 export function ownerMessage(error: unknown, fallback: string): string {
   return error instanceof Error && OWNER_READABLE_ERRORS.has(error.name) ? error.message : fallback;

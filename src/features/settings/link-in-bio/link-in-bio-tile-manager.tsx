@@ -135,7 +135,11 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
   const handleSubmit = form.handleSubmit((values) => {
     startTransition(async () => {
       try {
-        await upsertLinkInBioTileSettings(values);
+        const result = await upsertLinkInBioTileSettings(values);
+        if (result.error !== undefined) {
+          toast.error("Could not save tile", { description: result.error });
+          return;
+        }
         router.refresh();
         resetForm();
         toast.success(values.id ? "Tile updated" : "Tile created");
@@ -155,7 +159,11 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
   const handleDelete = (tileId: string) => {
     startTransition(async () => {
       try {
-        await removeLinkInBioTile(tileId);
+        const result = await removeLinkInBioTile(tileId);
+        if (result.error !== undefined) {
+          toast.error("Could not delete tile", { description: result.error });
+          return;
+        }
         router.refresh();
         if (activeTileId === tileId) {
           resetForm();
@@ -192,7 +200,11 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
 
     startTransition(async () => {
       try {
-        await reorderLinkInBioTilesSettings({ tileIds: reordered.map((tile) => tile.id) });
+        const result = await reorderLinkInBioTilesSettings({ tileIds: reordered.map((tile) => tile.id) });
+        if (result.error !== undefined) {
+          toast.error("Could not reorder tiles", { description: result.error });
+          return;
+        }
         router.refresh();
         toast.success("Tile order updated");
       } catch {

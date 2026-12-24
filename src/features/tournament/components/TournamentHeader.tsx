@@ -6,6 +6,7 @@ import type { Tournament, TournamentFixture } from '@/types/tournament';
 import { bulkGenerateAction } from '@/app/actions/tournament';
 import { PreconditionWarning } from './PreconditionWarning';
 import { TournamentSettingsModal } from './TournamentSettingsModal';
+import { callFailed } from '@/hooks/use-action';
 
 interface TournamentHeaderProps {
   tournament: Tournament;
@@ -57,6 +58,8 @@ export function TournamentHeader({
           errorMessage: res.error ?? 'Generation failed',
         });
       }
+    } catch (err) {
+      setResult({ generated: 0, failed: 0, errorMessage: callFailed(err) });
     } finally {
       setGenerating(false);
     }

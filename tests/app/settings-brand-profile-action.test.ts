@@ -69,7 +69,7 @@ describe("updateBrandProfile business fields", () => {
   it("rejects an over-long business type without writing", async () => {
     const { updateBrandProfile } = await import("@/app/(app)/settings/actions");
 
-    await expect(updateBrandProfile({ ...baseForm, businessType: "a".repeat(61) })).rejects.toThrow();
+    await expect(updateBrandProfile({ ...baseForm, businessType: "a".repeat(61) })).resolves.toMatchObject({ success: false, error: expect.any(String) });
     expect(upsertMock).not.toHaveBeenCalled();
   });
 });

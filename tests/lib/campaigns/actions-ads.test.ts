@@ -358,13 +358,8 @@ describe("getAdAccountSetupStatus", () => {
 
     expect(result.connected).toBe(false);
     expect(result.setupComplete).toBe(false);
-    expect(consoleErrorSpy).toHaveBeenCalledWith(
-      "[ads] failed to load Meta Ads setup status",
-      {
-        accountId: "account-uuid-1",
-        error: dbError,
-      },
-    );
+    expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("[ads] failed to load Meta Ads setup status"));
+    expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("conversions_api_access_token"));
     expect(fromQueue).toHaveLength(0);
 
     consoleErrorSpy.mockRestore();
@@ -422,10 +417,8 @@ describe("getAdAccountSetupStatus", () => {
 
     expect(result.connected).toBe(false);
     expect(result.conversionsApiConfigured).toBe(false);
-    expect(consoleErrorSpy).toHaveBeenCalledWith(
-      "[ads] failed to load Meta Ads tokens for setup status",
-      { accountId: "account-uuid-1", error: "token could not be decrypted" },
-    );
+    expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("[ads] failed to load Meta Ads tokens for setup status"));
+    expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("token could not be decrypted"));
     consoleErrorSpy.mockRestore();
   });
 });

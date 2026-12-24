@@ -9,6 +9,10 @@ import {
 import { isSchemaMissingError } from "@/lib/supabase/errors";
 import { META_PLATFORMS } from '@/lib/platforms/registry';
 import type { MetaPlatform } from '@/lib/platforms/registry';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('connections');
 
 export interface ConnectionSummary {
   provider: MetaPlatform;
@@ -158,7 +162,7 @@ async function readLastPublished(
 
   if (error) {
     // The rest of the card is still right, so only this line says it failed.
-    console.error(`[connections] last publish time for ${provider} could not be read`, error);
+    logger.error(`last publish time for ${provider} could not be read`, toLoggableError(error));
     return { lastPublishedUnknown: true };
   }
   return { lastPublishedAt: data?.[0]?.updated_at ?? undefined };

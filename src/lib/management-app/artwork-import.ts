@@ -46,6 +46,11 @@ import {
   type ArtworkRendition,
   type ValidatedArtworkSource,
 } from "@/lib/management-app/artwork-image";
+import { mustRead } from "@/lib/supabase/read";
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('artwork-import');
 
 /** A management-app upload session replaces variants one at a time. */
 const MIXED_KIT_TOLERANCE_MS = 10 * 60 * 1000;
@@ -200,7 +205,7 @@ export async function importEventArtwork(
   stageMs.reserve = Date.now() - reserveStart;
 
   if (reserveError) {
-    console.error("[artwork-import] reserve failed", { eventId, error: reserveError.message });
+    logger.error("reserve failed", toLoggableError(reserveError), { eventId });
     return fail("failed", "db_failed", "Event artwork could not be imported. Add media in the next step.");
   }
 
@@ -301,7 +306,7 @@ export async function importEventArtwork(
           rendition,
         );
       } catch (error) {
-        console.error("[artwork-import] render failed", { eventId, rendition, error });
+        logger.error("render failed", toLoggableError(error), { eventId, rendition });
         return abandon("transform_failed", "Event artwork could not be prepared. Add media in the next step.");
       }
     }
@@ -328,7 +333,7 @@ export async function importEventArtwork(
       });
 
       if (error) {
-        console.error("[artwork-import] upload failed", { eventId, path, error: error.message });
+        logger.error("upload failed", toLoggableError(error), { eventId, path });
         return abandon("upload_failed", "Event artwork could not be saved. Add media in the next step.");
       }
 
@@ -371,7 +376,7 @@ export async function importEventArtwork(
     stageMs.db = Date.now() - dbStart;
 
     if (finaliseError) {
-      console.error("[artwork-import] finalise failed", { eventId, error: finaliseError.message });
+      logger.error("finalise failed", toLoggableError(finaliseError), { eventId });
       return abandon("db_failed", "Event artwork could not be saved. Add media in the next step.");
     }
 
@@ -395,7 +400,7 @@ export async function importEventArtwork(
       bytesOut,
     };
   } catch (error) {
-    console.error("[artwork-import] unexpected failure", { eventId, error });
+    logger.error("unexpected failure", toLoggableError(error), { eventId });
     return abandon("unexpected", "Event artwork could not be imported. Add media in the next step.");
   }
 }
@@ -433,12 +438,15 @@ async function findReusableAsset(
   accountId: string,
   sourceKey: string,
 ): Promise<MediaAssetSummary | null> {
-  const { data } = await supabase
-    .from("media_assets")
-    .select("id, processed_status, hidden_at, storage_path, derived_variants")
-    .eq("account_id", accountId)
-    .eq("source_key", sourceKey)
-    .maybeSingle();
+  const data = await mustRead(
+    supabase
+      .from("media_assets")
+      .select("id, processed_status, hidden_at, storage_path, derived_variants")
+      .eq("account_id", accountId)
+      .eq("source_key", sourceKey)
+      .maybeSingle(),
+    "the imported artwork",
+  );
 
   if (!data) return null;
 
@@ -476,10 +484,7 @@ async function findReusableAsset(
     .eq("account_id", accountId);
 
   if (error) {
-    console.error("[artwork-import] failed to release a stale source key", {
-      assetId: row.id,
-      error: error.message,
-    });
+    logger.error("failed to release a stale source key", toLoggableError(error), { assetId: row.id });
   }
 
   return null;
@@ -512,11 +517,7 @@ async function cleanUpFailedImport(
   if (uploadedPaths.length > 0) {
     const { error } = await supabase.storage.from(MEDIA_BUCKET).remove(uploadedPaths);
     if (error) {
-      console.error("[artwork-import] cleanup_failed: orphaned storage objects", {
-        assetId,
-        paths: uploadedPaths,
-        error: error.message,
-      });
+      logger.error("cleanup_failed: orphaned storage objects", toLoggableError(error), { assetId, paths: uploadedPaths });
     }
   }
 
@@ -526,10 +527,7 @@ async function cleanUpFailedImport(
   });
 
   if (releaseError) {
-    console.error("[artwork-import] cleanup_failed: reservation not released", {
-      assetId,
-      error: releaseError.message,
-    });
+    logger.error("cleanup_failed: reservation not released", toLoggableError(releaseError), { assetId });
   }
 }
 

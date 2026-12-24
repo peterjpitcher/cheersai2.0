@@ -1,7 +1,9 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState, useTransition } from 'react';
+
+import { useAction } from '@/hooks/use-action';
+import { useState } from 'react';
 
 import type { AdminBrand, AdminUser } from '@/lib/admin/data';
 import {
@@ -45,7 +47,7 @@ function Feedback({ error, ok }: { error?: string; ok?: string }) {
 
 function CreateBrandForm() {
   const router = useRouter();
-  const [isPending, start] = useTransition();
+  const { pending: isPending, run: start } = useAction();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [timezone, setTimezone] = useState('Europe/London');
@@ -85,7 +87,7 @@ function CreateBrandForm() {
 
 function InviteForm({ brands }: { brands: AdminBrand[] }) {
   const router = useRouter();
-  const [isPending, start] = useTransition();
+  const { pending: isPending, run: start } = useAction();
   const [email, setEmail] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
@@ -155,7 +157,7 @@ function formatUkDate(iso: string | null): string {
 
 function BillingCard({ brands }: { brands: AdminBrand[] }) {
   const router = useRouter();
-  const [isPending, start] = useTransition();
+  const { pending: isPending, run: start } = useAction();
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
   const active = brands.filter((b) => !b.archivedAt);
 
@@ -253,7 +255,7 @@ function BillingCard({ brands }: { brands: AdminBrand[] }) {
 
 function OffboardingCard({ brands }: { brands: AdminBrand[] }) {
   const router = useRouter();
-  const [isPending, start] = useTransition();
+  const { pending: isPending, run: start } = useAction();
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
   const [accountId, setAccountId] = useState('');
   const [typedName, setTypedName] = useState('');
@@ -366,7 +368,7 @@ function OffboardingCard({ brands }: { brands: AdminBrand[] }) {
 
 function BrandFeaturesCard({ brands }: { brands: AdminBrand[] }) {
   const router = useRouter();
-  const [isPending, start] = useTransition();
+  const { pending: isPending, run: start } = useAction();
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
   const active = brands.filter((b) => !b.archivedAt);
   const features = Object.keys(FEATURE_LABELS) as BrandFeature[];
@@ -426,7 +428,7 @@ function BrandFeaturesCard({ brands }: { brands: AdminBrand[] }) {
 
 function BookingKeysCard({ brands, ingestEndpoint }: { brands: AdminBrand[]; ingestEndpoint: string }) {
   const router = useRouter();
-  const [isPending, start] = useTransition();
+  const { pending: isPending, run: start } = useAction();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<{ accountId: string; key: string } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -564,7 +566,7 @@ function BookingKeysCard({ brands, ingestEndpoint }: { brands: AdminBrand[]; ing
 
 function UserRow({ user, brands }: { user: AdminUser; brands: AdminBrand[] }) {
   const router = useRouter();
-  const [isPending, start] = useTransition();
+  const { pending: isPending, run: start } = useAction();
   const [assignTo, setAssignTo] = useState('');
   const [linkMsg, setLinkMsg] = useState<{ error?: string; ok?: string }>({});
   const brandName = (id: string) => brands.find((b) => b.accountId === id)?.name ?? id;

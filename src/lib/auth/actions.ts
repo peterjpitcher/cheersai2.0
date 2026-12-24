@@ -23,6 +23,10 @@ import { sendEmail } from '@/lib/email/resend';
 import { CONTACT } from '@/lib/legal/company';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('auth');
 
 const emailSchema = z.string().email('Please enter a valid email address');
 const passwordSchema = z.string().min(1, 'Password is required');
@@ -309,13 +313,13 @@ export async function setPassword(
 
     const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
     if (error) {
-      console.error('[auth] setPassword error:', error.message);
+      logger.error('setPassword error', toLoggableError(error.message));
       return { error: 'Could not save your password. Please try again.' };
     }
     // An invited owner whose brand has not set up billing goes to Billing next (spec §4.4).
     return { success: true, next: await destinationAfterPasswordSet() };
   } catch (error) {
-    console.error('[auth] setPassword unexpected error:', error);
+    logger.error('setPassword unexpected error', toLoggableError(error));
     return { error: 'Could not save your password. Please try again.' };
   }
 }

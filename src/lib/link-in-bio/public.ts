@@ -37,6 +37,7 @@ import type {
   PublicLinkInBioTile,
   PublicWebsiteEvent,
 } from "./types";
+import { toLoggableError } from "@/lib/logging/to-error";
 
 interface LinkInBioProfileRow {
   account_id: string;
@@ -590,9 +591,8 @@ async function fetchWebsiteEvents(
     .maybeSingle<{ management_import_enabled: boolean | null }>();
   if (brandError) {
     if (!isSchemaMissingError(brandError)) {
-      logger.warn("could not read the management import switch; showing no events", {
+      logger.error("could not read the management import switch; showing no events", toLoggableError(brandError), {
         accountId,
-        error: brandError.message,
       });
     }
     return null;
@@ -612,7 +612,7 @@ async function fetchWebsiteEvents(
 
   if (error) {
     if (!isSchemaMissingError(error)) {
-      console.error("[link-in-bio] failed to load management connection", error);
+      logger.error("failed to load management connection", toLoggableError(error), { accountId });
     }
     return null;
   }
@@ -642,7 +642,7 @@ async function fetchWebsiteEvents(
     try {
       detail = await getManagementEventDetail(config, item.id, { fallbackSlug: item.slug ?? undefined });
     } catch (error) {
-      console.error("[link-in-bio] failed to load management event detail", { eventId: item.id, error });
+      logger.error("failed to load management event detail", toLoggableError(error), { eventId: item.id });
     }
 
     return shapePublicWebsiteEvent(item, detail, timezone, websiteBaseUrl);

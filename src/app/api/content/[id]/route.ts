@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { getPlannerContentDetail } from '@/lib/planner/data';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('api');
 
 function isNextRedirectError(error: unknown): error is { digest: string } {
   if (!error || typeof error !== 'object') return false;
@@ -30,7 +34,7 @@ export async function GET(
     if (isNextRedirectError(error)) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    console.error('[api] content detail fetch failed', error);
+    logger.error('content detail fetch failed', toLoggableError(error));
     return NextResponse.json(
       { error: 'Failed to load content' },
       { status: 500 },

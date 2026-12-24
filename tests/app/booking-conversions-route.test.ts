@@ -103,6 +103,15 @@ describe('POST /api/booking-conversions', () => {
     expect(mocks.upsert).not.toHaveBeenCalled();
   });
 
+  it('answers 503, so the sender tries again, when the key cannot be checked', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.maybeSingle.mockResolvedValue({ data: null, error: { message: 'connection reset' } });
+    const response = await POST(makeRequest(validPayload, 'brand-key'));
+
+    expect(response.status).toBe(503);
+    expect(mocks.upsert).not.toHaveBeenCalled();
+  });
+
   it('rejects invalid payloads', async () => {
     const response = await POST(makeRequest({ bookingType: 'event' }));
 

@@ -16,6 +16,10 @@
 import { DateTime } from "luxon";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { toDayKey } from "@/lib/scheduling/spread";
+import { createLogger } from "@/lib/logging";
+import { toLoggableError } from "@/lib/logging/to-error";
+
+const logger = createLogger("deconflict");
 
 const DEFAULT_TZ = "Europe/London";
 
@@ -185,7 +189,7 @@ async function buildOccupancyMap(
 
     if (error) {
       // Non-fatal: if the query fails, proceed without existing data
-      console.warn("[deconflict] Failed to fetch existing content_items:", error.message);
+      logger.error("could not read existing posts; spreading without them", toLoggableError(error), { accountId });
       return occupancy;
     }
 
@@ -195,9 +199,9 @@ async function buildOccupancyMap(
         occupancy.set(key, (occupancy.get(key) ?? 0) + 1);
       }
     }
-  } catch {
+  } catch (error) {
     // Non-fatal
-    console.warn("[deconflict] Exception fetching content_items, proceeding without occupancy data");
+    logger.error("could not read existing posts; spreading without them", toLoggableError(error), { accountId });
   }
 
   return occupancy;

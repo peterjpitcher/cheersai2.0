@@ -5,6 +5,7 @@ import { X, Loader2, Upload, AlertCircle } from 'lucide-react';
 import type { TournamentFixture, TournamentSport } from '@/types/tournament';
 import { fixtureCreateSchema } from '@/lib/tournament/validation';
 import { importFixtures } from '@/app/actions/tournament';
+import { callFailed } from '@/hooks/use-action';
 
 interface ParsedRow {
   importKey?: string | null;
@@ -144,6 +145,8 @@ export function ImportFixturesModal({ open, onClose, tournamentId, sport, existi
       if (res.errors.length === 0) {
         setTimeout(onClose, 1500);
       }
+    } catch (err) {
+      setError(callFailed(err));
     } finally {
       setImporting(false);
     }

@@ -136,7 +136,11 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
   const onSubmit = form.handleSubmit((values) => {
     startTransition(async () => {
       try {
-        await updateLinkInBioProfileSettings(values);
+        const result = await updateLinkInBioProfileSettings(values);
+        if (result.error !== undefined) {
+          toast.error("Could not save link-in-bio profile", { description: result.error });
+          return;
+        }
         reset(values);
         router.refresh();
         toast.success("Link-in-bio profile saved");

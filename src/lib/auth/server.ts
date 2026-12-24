@@ -5,8 +5,12 @@ import { AuthDependencyError } from '@/lib/auth/errors';
 import { isSuperAdmin, loadBrands, NO_FEATURES, resolveActiveBrand } from '@/lib/auth/membership';
 import type { AppUser, AuthContext } from '@/lib/auth/types';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
+
+const logger = createLogger('auth');
 
 /**
  * Get the current authenticated user (with their brands + active brand), or
@@ -16,9 +20,10 @@ import { createServiceSupabaseClient } from '@/lib/supabase/service';
  * See RESEARCH.md Pitfall 2 -- getSession() does not re-validate the JWT.
  *
  * Error taxonomy (multi-brand): a NULL return means "not authenticated". A
- * dependency failure (membership/account/admin query error) is THROWN as
- * AuthDependencyError so it surfaces as a service error, rather than silently
- * logging an authenticated user out.
+ * dependency failure (the sign-in service or a membership, account or admin
+ * query) is THROWN as AuthDependencyError so it surfaces as a service error,
+ * rather than silently logging an authenticated user out. Neither ever returns a
+ * user who has not been checked.
  */
 export async function getCurrentUser(): Promise<AppUser | null> {
   try {
@@ -29,12 +34,11 @@ export async function getCurrentUser(): Promise<AppUser | null> {
     } = await supabase.auth.getUser();
 
     if (authError) {
-      // session_not_found / refresh_token_not_found -- user is not authenticated
+      // No session, or one the service has rejected: not signed in.
       if (isSessionError(authError)) {
         return null;
       }
-      console.error('[auth] getCurrentUser error:', authError.message);
-      return null;
+      throw new AuthDependencyError('sign-in check failed', authError);
     }
 
     if (!user) {
@@ -68,13 +72,10 @@ export async function getCurrentUser(): Promise<AppUser | null> {
     if (error instanceof Error && error.message.includes('Dynamic server usage')) {
       throw error;
     }
-    // A genuine dependency failure must surface as an error, not a logout.
-    if (error instanceof AuthDependencyError) {
-      console.error('[auth] getCurrentUser dependency error:', error.message, error.cause);
-      throw error;
-    }
-    console.error('[auth] getCurrentUser unexpected error:', error);
-    return null;
+    // A failure must surface as an error, not a logout.
+    const failure = error instanceof AuthDependencyError ? error : new AuthDependencyError('sign-in check failed', error);
+    logger.error('could not check who is signed in', toLoggableError(failure.cause ?? failure), { reason: failure.message });
+    throw failure;
   }
 }
 
@@ -126,8 +127,11 @@ function isSessionError(
   if (error.code === 'refresh_token_not_found') return true;
   if (error.code === 'session_not_found') return true;
 
+  // Any other refusal of the session itself. A rate limit (429), a server fault
+  // or no answer at all says nothing about whether the person is signed in.
+  if (error.status !== undefined && error.status >= 400 && error.status < 500) return error.status !== 429;
+
   const message = (error.message ?? '').toLowerCase();
-  if (error.status === 400 && message.includes('session missing')) return true;
   if (message.includes('invalid refresh token')) return true;
   if (message.includes('refresh token not found')) return true;
 

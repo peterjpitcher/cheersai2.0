@@ -1,6 +1,9 @@
 import { Resend } from "resend";
 
 import { env } from "@/env";
+import { createLogger } from '@/lib/logging';
+
+const logger = createLogger('sendEmail');
 
 /**
  * Send a transactional email via Resend.
@@ -26,9 +29,7 @@ export async function sendEmail(options: {
     if (options.required) {
       throw new Error('Email is not configured (RESEND_API_KEY or RESEND_FROM missing).');
     }
-    console.warn(
-      "[sendEmail] Skipping — RESEND_API_KEY or RESEND_FROM is not configured.",
-    );
+    logger.warn("Skipping: RESEND_API_KEY or RESEND_FROM is not configured.");
     return;
   }
 

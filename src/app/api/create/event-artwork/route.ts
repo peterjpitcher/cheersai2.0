@@ -24,6 +24,9 @@ import { createServiceSupabaseClient } from "@/lib/supabase/service";
 import { getManagementConnectionConfig } from "@/lib/management-app/data";
 import { getManagementEventDetail, ManagementApiError } from "@/lib/management-app/client";
 import { importEventArtwork } from "@/lib/management-app/artwork-import";
+import { createLogger } from '@/lib/logging';
+
+const logger = createLogger('create-event-artwork');
 
 export const runtime = "nodejs";
 
@@ -124,7 +127,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     // One line per import. Enough to tell a provisioning gap from a slow host
     // from a genuine no-artwork event, without carrying anything sensitive: no
     // keys, no cookies, no signed URLs.
-    console.info("[create/event-artwork]", {
+    logger.info("", {
       correlationId,
       accountId,
       eventId: resolvedEventId,
@@ -152,7 +155,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       (error instanceof ManagementApiError &&
         (error.code === "UNAUTHORIZED" || error.code === "FORBIDDEN"));
 
-    console.error("[create/event-artwork] failed", {
+    logger.error("failed", undefined, {
       correlationId,
       accountId,
       errorClass: isConnectionProblem ? "unavailable_connection" : "unexpected",

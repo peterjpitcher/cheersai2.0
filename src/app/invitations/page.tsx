@@ -10,6 +10,10 @@ import { CONTACT } from '@/lib/legal/company';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { INVITATIONS_PATH, listPendingInvitationsForUser } from '@/lib/team/invitations';
 import { formatUkLongDate } from '@/lib/utils/date';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('invitations');
 
 export const metadata: Metadata = {
   title: 'Invitations',
@@ -38,7 +42,7 @@ export default async function InvitationsPage() {
       expiresOn: formatUkLongDate(invitation.expiresAt),
     }));
   } catch (error) {
-    console.error('[invitations] could not load invitations', error);
+    logger.error('could not load invitations', toLoggableError(error));
   }
 
   return (

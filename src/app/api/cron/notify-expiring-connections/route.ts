@@ -7,6 +7,10 @@ import { isEmailEnabledForCategory } from "@/lib/notifications/routing";
 import { tryCreateServiceSupabaseClient } from "@/lib/supabase/service";
 import { verifyCronAuth } from "@/lib/security/cron-auth";
 import { PLATFORM_LABELS } from '@/lib/platforms/registry';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('notify-expiring-connections');
 
 export const dynamic = "force-dynamic";
 
@@ -136,7 +140,7 @@ async function notifyExpiringConnections(): Promise<{
       .select("id, metadata")
       .in("id", rows.map((c) => c.id));
     if (detailsError) {
-      console.warn(`[notify-expiring-connections] ${label} metadata lookup failed:`, detailsError.message);
+      logger.warn(`${label} metadata lookup failed`, { detail: detailsError.message });
     }
     const refreshExpiry = new Map(
       ((details ?? []) as Array<{ id: string; metadata: { refreshTokenExpiresAt?: unknown } | null }>).map((row) => [
@@ -146,7 +150,7 @@ async function notifyExpiringConnections(): Promise<{
     );
     if (tokensError || brandsError) {
       // Warn rather than stay silent when either lookup fails.
-      console.warn(`[notify-expiring-connections] ${label} lookups failed:`, (tokensError ?? brandsError)?.message);
+      logger.warn(`${label} lookups failed`, { detail: (tokensError ?? brandsError)?.message });
       continue;
     }
     const renewable = new Set((tokens ?? []).map((row) => (row as { social_connection_id: string }).social_connection_id));
@@ -197,10 +201,7 @@ async function notifyExpiringConnections(): Promise<{
         // Nothing was recorded, so this is a failure, not "already notified".
         // Report it, and still send the email below so the owner hears.
         errors++;
-        console.error(
-          `[notify-expiring-connections] Failed to record notification for connection ${connection.id}:`,
-          notification.error,
-        );
+        logger.error(`Failed to record notification for connection ${connection.id}`, toLoggableError(notification.error));
       } else if (notification.status === "duplicate") {
         // Already notified within 24h — skip
         skipped++;
@@ -222,10 +223,7 @@ async function notifyExpiringConnections(): Promise<{
         .maybeSingle<PostingDefaultsRow>();
 
       if (pdError) {
-        console.warn(
-          `[notify-expiring-connections] Could not read posting_defaults for account ${connection.account_id}:`,
-          pdError.message,
-        );
+        logger.warn(`Could not read posting_defaults for account ${connection.account_id}`, { detail: pdError.message });
         continue;
       }
 
@@ -241,10 +239,7 @@ async function notifyExpiringConnections(): Promise<{
         .single<AccountRow>();
 
       if (accountError || !account?.email) {
-        console.warn(
-          `[notify-expiring-connections] Could not find email for account ${connection.account_id}:`,
-          accountError?.message,
-        );
+        logger.warn(`Could not find email for account ${connection.account_id}`, { detail: accountError?.message });
         continue;
       }
 
@@ -271,10 +266,7 @@ async function notifyExpiringConnections(): Promise<{
       emailed++;
     } catch (err) {
       // Isolate per-connection errors so one failure doesn't abort the rest
-      console.error(
-        `[notify-expiring-connections] Unexpected error processing connection ${connection.id}:`,
-        err instanceof Error ? err.message : String(err),
-      );
+      logger.error(`Unexpected error processing connection ${connection.id}`, toLoggableError(err instanceof Error ? err.message : String(err)));
       errors++;
     }
   }

@@ -24,6 +24,10 @@ import type {
   UpdateLinkInBioProfileInput,
   UpsertLinkInBioTileInput,
 } from '@/lib/link-in-bio/types';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('link-in-bio');
 
 /** A refused save carries its own message for the owner; anything else gets the general one. */
 function saveError(error: unknown, fallback: string): { error: string } {
@@ -35,7 +39,7 @@ export async function getProfileWithTiles(): Promise<LinkInBioProfileWithTiles> 
     return await getLinkInBioProfileWithTiles();
   } catch (error) {
     unstable_rethrow(error);
-    console.error('[link-in-bio] getProfileWithTiles error:', error);
+    logger.error('getProfileWithTiles error', toLoggableError(error));
     return { profile: null, tiles: [] };
   }
 }
@@ -52,7 +56,7 @@ export async function saveProfile(
     return { success: true };
   } catch (error) {
     unstable_rethrow(error);
-    console.error('[link-in-bio] saveProfile error:', error);
+    logger.error('saveProfile error', toLoggableError(error));
     return saveError(error, 'Failed to save profile');
   }
 }
@@ -66,7 +70,7 @@ export async function publishPage(
     return { success: true };
   } catch (error) {
     unstable_rethrow(error);
-    console.error('[link-in-bio] publishPage error:', error);
+    logger.error('publishPage error', toLoggableError(error));
     return saveError(error, 'Failed to publish page');
   }
 }
@@ -80,7 +84,7 @@ export async function unpublishPage(
     return { success: true };
   } catch (error) {
     unstable_rethrow(error);
-    console.error('[link-in-bio] unpublishPage error:', error);
+    logger.error('unpublishPage error', toLoggableError(error));
     return saveError(error, 'Failed to unpublish page');
   }
 }
@@ -107,7 +111,7 @@ export async function checkSlugAvailability(
     return { available: !data };
   } catch (error) {
     unstable_rethrow(error);
-    console.error('[link-in-bio] checkSlugAvailability error:', error);
+    logger.error('checkSlugAvailability error', toLoggableError(error));
     return { available: false };
   }
 }
@@ -128,7 +132,7 @@ export async function saveTile(
     return { success: true };
   } catch (error) {
     unstable_rethrow(error);
-    console.error('[link-in-bio] saveTile error:', error);
+    logger.error('saveTile error', toLoggableError(error));
     return saveError(error, 'Failed to save tile');
   }
 }
@@ -145,7 +149,7 @@ export async function deleteTile(
     return { success: true };
   } catch (error) {
     unstable_rethrow(error);
-    console.error('[link-in-bio] deleteTile error:', error);
+    logger.error('deleteTile error', toLoggableError(error));
     return { error: 'Failed to delete tile' };
   }
 }
@@ -162,7 +166,7 @@ export async function reorderTiles(
     return { success: true };
   } catch (error) {
     unstable_rethrow(error);
-    console.error('[link-in-bio] reorderTiles error:', error);
+    logger.error('reorderTiles error', toLoggableError(error));
     return { error: 'Failed to reorder tiles' };
   }
 }

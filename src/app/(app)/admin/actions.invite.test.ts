@@ -30,7 +30,12 @@ const mockSendEmail = vi.fn();
 vi.mock('@/lib/email/resend', () => ({ sendEmail: (...args: unknown[]) => mockSendEmail(...args) }));
 
 const mockLogAdminEvent = vi.fn();
-vi.mock('@/lib/admin/audit', () => ({ logAdminEvent: (...args: unknown[]) => mockLogAdminEvent(...args) }));
+vi.mock('@/lib/admin/audit', () => ({ recordAdminEvent: async (...a: unknown[]) => {
+    // The real one never throws (src/lib/admin/audit.ts).
+    try {
+      await mockLogAdminEvent(...a);
+    } catch {}
+  } }));
 
 vi.mock('@/lib/logging', () => ({ createLogger: () => ({ error: vi.fn(), info: vi.fn(), warn: vi.fn() }) }));
 vi.mock('@/env', () => ({ env: { client: { NEXT_PUBLIC_SITE_URL: 'https://cheers.orangejelly.co.uk' }, server: {} } }));

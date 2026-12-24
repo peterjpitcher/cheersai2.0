@@ -5,6 +5,10 @@ import { redirect } from 'next/navigation';
 import { reportAuthFailure } from '@/lib/auth/alerts';
 import { parseConfirmLinkParams, SUPABASE_OTP_TYPE } from '@/lib/auth/confirm-link';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('auth');
 
 /**
  * A used, expired or wrong token (Supabase answers 4xx, usually 403
@@ -34,7 +38,7 @@ export async function confirmEmailLink(formData: FormData): Promise<void> {
     const supabase = await createServerSupabaseClient();
     const { error } = await supabase.auth.verifyOtp({ token_hash: params.tokenHash, type: SUPABASE_OTP_TYPE[params.type] });
     if (error && isLinkProblem(error)) {
-      console.error('[auth] confirm link refused:', error.status, error.message);
+      logger.error('confirm link refused', toLoggableError(error.message), { detail: error.status });
       outcome = 'link_problem';
     } else if (error) {
       await reportAuthFailure('email_link', new Error(`verifyOtp: ${error.code ?? error.status ?? ''} ${error.message}`));

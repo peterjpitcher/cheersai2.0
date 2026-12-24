@@ -470,7 +470,7 @@ export async function updateConnectionMetadata(input: unknown) {
   });
 
   if (notificationError) {
-    console.error("[connections] failed to insert metadata notification", notificationError);
+    logger.error("failed to insert metadata notification", toLoggableError(notificationError));
   }
 
   revalidatePath("/connections");

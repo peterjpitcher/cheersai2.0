@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 
 import { validateMediaFile } from '@/lib/media/upload';
+import { actionFailure } from '@/lib/actions/result';
 import { assertEditable } from '@/lib/content/assert-editable';
 import { MEDIA_BUCKET } from '@/lib/constants';
 import { normaliseTags } from '@/lib/library/tags';
@@ -79,7 +80,7 @@ export async function uploadMediaAction(
       });
 
     if (uploadError) {
-      return { error: `Upload failed: ${uploadError.message}` };
+      return { error: actionFailure(uploadError, 'upload a picture', 'Could not upload the picture. Please try again.').error };
     }
 
     // Insert record into media_assets table
@@ -103,10 +104,7 @@ export async function uploadMediaAction(
       .single();
 
     if (insertError) {
-      if (isSchemaMissingError(insertError)) {
-        return { error: 'Database schema not ready. Please run migrations.' };
-      }
-      return { error: insertError.message };
+      return { error: actionFailure(insertError, 'upload a picture', 'Could not upload the picture. Please try again.').error };
     }
 
     revalidatePath('/library');
@@ -115,7 +113,7 @@ export async function uploadMediaAction(
     return { data: mapMediaRow(data as Record<string, unknown>) };
   } catch (err) {
     unstable_rethrow(err);
-    return { error: err instanceof Error ? err.message : String(err) };
+    return { error: actionFailure(err, 'upload a picture', 'Could not upload the picture. Please try again.').error };
   }
 }
 
@@ -143,7 +141,7 @@ export async function updateMediaTags(
       .eq('account_id', accountId);
 
     if (error) {
-      return { error: error.message };
+      return { error: actionFailure(error, 'save picture tags', 'Could not save the tags. Please try again.').error };
     }
 
     revalidatePath('/library');
@@ -152,7 +150,7 @@ export async function updateMediaTags(
     return { success: true };
   } catch (err) {
     unstable_rethrow(err);
-    return { error: err instanceof Error ? err.message : String(err) };
+    return { error: actionFailure(err, 'save picture tags', 'Could not save the tags. Please try again.').error };
   }
 }
 

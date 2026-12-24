@@ -110,13 +110,13 @@ describe('saving a page', () => {
 
   it('applies the same rules on the Settings path', async () => {
     const form = { slug: 'brand-a', theme: {} };
-    await expect(updateLinkInBioProfileSettings({ ...form, logoUrl: OTHER_LOGO })).rejects.toThrow(BAD_LOGO);
-    await expect(updateLinkInBioProfileSettings({ ...form, heroMediaId: ASSET_B })).rejects.toThrow(NOT_YOURS);
-    await expect(upsertLinkInBioTileSettings({ ...tile, mediaAssetId: ASSET_B })).rejects.toThrow(NOT_YOURS);
-    await expect(upsertLinkInBioTileSettings({ ...tile, id: TILE_A, mediaAssetId: ASSET_B })).rejects.toThrow(NOT_YOURS);
+    await expect(updateLinkInBioProfileSettings({ ...form, logoUrl: OTHER_LOGO })).resolves.toEqual({ success: false, error: BAD_LOGO });
+    await expect(updateLinkInBioProfileSettings({ ...form, heroMediaId: ASSET_B })).resolves.toEqual({ success: false, error: NOT_YOURS });
+    await expect(upsertLinkInBioTileSettings({ ...tile, mediaAssetId: ASSET_B })).resolves.toEqual({ success: false, error: NOT_YOURS });
+    await expect(upsertLinkInBioTileSettings({ ...tile, id: TILE_A, mediaAssetId: ASSET_B })).resolves.toEqual({ success: false, error: NOT_YOURS });
     expect(db.writes).toEqual([]);
 
-    await expect(updateLinkInBioProfileSettings({ ...form, logoUrl: OWN_LOGO })).resolves.toBeUndefined();
+    await expect(updateLinkInBioProfileSettings({ ...form, logoUrl: OWN_LOGO })).resolves.toEqual({ success: true });
     expect(db.writes).toHaveLength(1);
   });
 });

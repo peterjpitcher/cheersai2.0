@@ -18,9 +18,25 @@ import { BILLING_TRIAL_DAYS, billingPlanOptions, getBillingOverview } from "@/li
 import { getSelfServeSignupSwitch } from "@/lib/signup/switch";
 import { VenueDataSection } from "@/features/settings/venue-data-section";
 import { isBrandOwnerMember } from "@/lib/settings/owner-access";
+import { PanelError } from "@/components/layout/route-states";
+import { createLogger } from "@/lib/logging";
+import { toLoggableError } from "@/lib/logging/to-error";
+import type { Settled } from "@/lib/supabase/read";
+
+const logger = createLogger("settings");
 
 interface SettingsPageProps {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}
+
+async function readPanel<T>(panel: string, read: () => Promise<T>): Promise<Settled<T>> {
+  try {
+    return { ok: true, value: await read() };
+  } catch (error) {
+    unstable_rethrow(error);
+    logger.error(`${panel} could not be loaded`, toLoggableError(error));
+    return { ok: false };
+  }
 }
 
 function readCheckoutReturn(value: string | string[] | undefined): CheckoutReturn {
@@ -32,23 +48,27 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
   // owners see or change its connection.
   const { features, role, supabase, accountId, user } = await requireAuthContext();
   const params = searchParams ? await searchParams : {};
+  // Each panel reads on its own, so one failure shows a note in that panel and
+  // leaves the rest of the page (Billing above all) working.
   const [settings, managementConnection, linkInBioData, mediaAssets, team, invitations, billing, signupSwitch, linkPageStats] = await Promise.all([
-    getOwnerSettings(),
-    features.managementImport && role === "owner" ? getManagementConnectionSummary() : Promise.resolve(null),
-    getLinkInBioProfileWithTiles(),
-    listMediaAssets({ excludeTags: ["Tournament"], includeSystemAssets: true }),
-    listTeam(),
+    readPanel("settings", () => getOwnerSettings()),
+    features.managementImport && role === "owner"
+      ? readPanel("management app connection", () => getManagementConnectionSummary())
+      : Promise.resolve(null),
+    readPanel("link in bio", () => getLinkInBioProfileWithTiles()),
+    readPanel("media library", () => listMediaAssets({ excludeTags: ["Tournament"], includeSystemAssets: true })),
+    readPanel("team", () => listTeam()),
     // Owners only. A failed read shows a note in the Team section, not a broken page.
     role === "owner"
       ? listTeamInvitations().catch((error: unknown) => {
           unstable_rethrow(error);
-          console.error("[settings] team invitations lookup failed", error);
+          logger.error("team invitations lookup failed", toLoggableError(error));
           return null;
         })
       : Promise.resolve([]),
     // A billing lookup failure shows an error in the Billing section, not a broken page.
     getBillingOverview(supabase, accountId).catch((error: unknown) => {
-      console.error("[settings] billing overview failed", error);
+      logger.error("billing overview failed", toLoggableError(error));
       return null;
     }),
     // Never throws: unreadable counts as off.
@@ -68,7 +88,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
     role === "owner" &&
     signupSwitch === "open" &&
     (await isBrandOwnerMember(supabase, accountId, user.id).catch((error: unknown) => {
-      console.error("[settings] owner membership lookup failed", error);
+      logger.error("owner membership lookup failed", toLoggableError(error));
       return false;
     }));
 
@@ -126,7 +146,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
             Control tone, key phrases, and platform signatures that guide AI outputs.
           </p>
         </div>
-        <BrandVoiceForm data={settings.brand} />
+        {settings.ok ? <BrandVoiceForm data={settings.value.brand} /> : <PanelError what="Your brand voice" />}
       </section>
 
       <section
@@ -143,7 +163,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
             Define scheduling rules, banner defaults, and email alerts for issues.
           </p>
         </div>
-        <PostingDefaultsForm data={settings.posting} />
+        {settings.ok ? <PostingDefaultsForm data={settings.value.posting} /> : <PanelError what="Your posting defaults" />}
       </section>
 
       <section
@@ -161,7 +181,11 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
             Owners manage billing, people and connections. Members create and schedule posts.
           </p>
         </div>
-        <TeamSection members={team} invitations={invitations} canManage={role === "owner"} />
+        {team.ok ? (
+          <TeamSection members={team.value} invitations={invitations} canManage={role === "owner"} />
+        ) : (
+          <PanelError what="Your team" />
+        )}
       </section>
 
       {managementConnection ? (
@@ -179,7 +203,11 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
             Configure the API credentials used to import event and promotion inputs into Create.
           </p>
         </div>
-        <ManagementConnectionForm data={managementConnection} />
+        {managementConnection.ok ? (
+          <ManagementConnectionForm data={managementConnection.value} />
+        ) : (
+          <PanelError what="The management app connection" />
+        )}
       </section>
       ) : null}
 
@@ -191,12 +219,17 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
           boxShadow: "var(--sh-sm)",
         }}
       >
-        <LinkInBioSettingsSection
-          profile={linkInBioData.profile}
-          tiles={linkInBioData.tiles}
-          mediaAssets={mediaAssets}
-          stats={linkPageStats}
-        />
+        {mediaAssets.ok ? null : <PanelError what="Your pictures" />}
+        {linkInBioData.ok ? (
+          <LinkInBioSettingsSection
+            profile={linkInBioData.value.profile}
+            tiles={linkInBioData.value.tiles}
+            mediaAssets={mediaAssets.ok ? mediaAssets.value : []}
+            stats={linkPageStats}
+          />
+        ) : (
+          <PanelError what="Your link in bio page" />
+        )}
       </div>
 
       {billingFirst ? null : billingSection}

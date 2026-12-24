@@ -81,7 +81,11 @@ export function PostingDefaultsForm({ data }: PostingDefaultsFormProps) {
   const onSubmit = form.handleSubmit((values) => {
     startTransition(async () => {
       try {
-        await updatePostingDefaults(values);
+        const result = await updatePostingDefaults(values);
+        if (result.error !== undefined) {
+          toast.error("Could not save posting defaults", { description: result.error });
+          return;
+        }
         reset(values);
         router.refresh();
         toast.success("Posting defaults saved");

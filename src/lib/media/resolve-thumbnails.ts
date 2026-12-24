@@ -11,6 +11,10 @@ import { resolvePreviewCandidates, type PreviewPlacement } from '@/lib/library/d
 import { isSchemaMissingError } from '@/lib/supabase/errors';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { tryCreateServiceSupabaseClient } from '@/lib/supabase/service';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('thumbnails');
 
 // ---------------------------------------------------------------------------
 // Types
@@ -126,7 +130,10 @@ export async function resolveThumbnails(
       .from(MEDIA_BUCKET)
       .createSignedUrls([...uniquePaths], 600);
 
-    if (signError || !signedData) return new Map();
+    if (signError || !signedData) {
+      logger.error('could not sign preview pictures', toLoggableError(signError ?? new Error('no data')));
+      return new Map();
+    }
 
     const urlByPath = new Map<string, string>();
     for (const entry of signedData) {
@@ -205,8 +212,9 @@ async function resolveContentPlacements(
         row.placement === 'story' || row.content_type === 'story' ? 'story' : 'feed',
       );
     }
-  } catch {
+  } catch (error) {
     // Placement is an enhancement for choosing a preview path; default to feed.
+    logger.warn('could not read post placements for previews', { error: toLoggableError(error).message });
   }
 
   return placements;
@@ -241,8 +249,9 @@ async function resolveMediaIds(
         }
       }
     }
-  } catch {
-    // v2 table may not exist — continue to v1 fallback
+  } catch (error) {
+    // v2 table may not exist: continue to the v1 fallback.
+    logger.warn('could not read post attachments for previews', { error: toLoggableError(error).message });
   }
 
   if (!unresolved.size) return mediaIdByContent;
@@ -263,8 +272,9 @@ async function resolveMediaIds(
         }
       }
     }
-  } catch {
-    // content_variants may not exist — that's fine
+  } catch (error) {
+    // content_variants may not exist, which is fine.
+    logger.warn('could not read post wording for previews', { error: toLoggableError(error).message });
   }
 
   return mediaIdByContent;

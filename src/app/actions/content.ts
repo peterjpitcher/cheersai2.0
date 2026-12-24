@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 import { DateTime } from 'luxon';
 
+import { actionFailure } from '@/lib/actions/result';
 import { requireAuthContext } from '@/lib/auth/server';
 import { assertEditable, claimForEdit, EDIT_REFUSALS, readPublishJobs } from '@/lib/content/assert-editable';
 import { getPublishReadinessIssues } from '@/lib/publishing/preflight';
@@ -271,7 +272,7 @@ export async function getScheduledContentAction(
     return { data: items };
   } catch (err) {
     unstable_rethrow(err);
-    return { error: err instanceof Error ? err.message : String(err) };
+    return { error: actionFailure(err, 'change a post', 'Could not do that. Please try again.').error };
   }
 }
 
@@ -335,7 +336,7 @@ export async function scheduleContent(
     return { success: true };
   } catch (err) {
     unstable_rethrow(err);
-    return { error: err instanceof Error ? err.message : String(err) };
+    return { error: actionFailure(err, 'change a post', 'Could not do that. Please try again.').error };
   }
 }
 
@@ -363,7 +364,7 @@ export async function approveForQueue(
     return { success: true };
   } catch (err) {
     unstable_rethrow(err);
-    return { error: err instanceof Error ? err.message : String(err) };
+    return { error: actionFailure(err, 'change a post', 'Could not do that. Please try again.').error };
   }
 }
 
@@ -498,7 +499,7 @@ export async function getCalendarItemsAction(
         .createSignedUrls(paths, 600);
 
       if (signError) {
-        console.error('[getCalendarItemsAction] failed to sign calendar media previews:', signError.message);
+        logger.error('failed to sign calendar media previews', toLoggableError(signError.message));
       } else {
         for (const entry of signedPreviews ?? []) {
           if (entry?.path && entry.signedUrl && !entry.error) {
@@ -550,7 +551,7 @@ export async function getCalendarItemsAction(
     return { data: items };
   } catch (err) {
     unstable_rethrow(err);
-    return { error: err instanceof Error ? err.message : String(err) };
+    return { error: actionFailure(err, 'change a post', 'Could not do that. Please try again.').error };
   }
 }
 
@@ -763,10 +764,7 @@ export async function createScheduledBatch(
         },
       });
     } catch (auditErr) {
-      console.error(
-        '[createScheduledBatch] audit log failed (non-fatal):',
-        auditErr instanceof Error ? auditErr.message : auditErr,
-      );
+      logger.error('audit log failed (non-fatal)', toLoggableError(auditErr instanceof Error ? auditErr.message : auditErr));
     }
 
     revalidatePath('/planner');

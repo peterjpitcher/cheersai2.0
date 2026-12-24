@@ -18,6 +18,10 @@ import type {
 } from "./types";
 import { assertValidInput, LinkInBioInputError, profileSchema, tileSchema } from "./validation";
 import { requireEntitledContext } from "@/lib/billing/entitlement-server";
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('link-in-bio');
 
 interface LinkInBioProfileRow {
   account_id: string;
@@ -160,7 +164,7 @@ async function assertOwnMedia(supabase: EntitledSupabase, accountId: string, ass
     .maybeSingle<{ id: string }>();
 
   if (error) {
-    console.error("[link-in-bio] could not check media ownership:", error);
+    logger.error("could not check media ownership", toLoggableError(error));
     throw new LinkInBioInputError("We could not check that image just now, so nothing was saved. Please try again.");
   }
   if (!data) {

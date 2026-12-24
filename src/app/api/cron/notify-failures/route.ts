@@ -9,6 +9,10 @@ import { tryCreateServiceSupabaseClient } from "@/lib/supabase/service";
 import { verifyCronAuth } from "@/lib/security/cron-auth";
 
 import { isUnconfirmedJob } from "../../../../../supabase/functions/_shared/publish-unconfirmed";
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('notify-failures');
 
 export const dynamic = "force-dynamic";
 
@@ -108,7 +112,7 @@ async function notifyFailures(): Promise<{
       // when it is re-armed (approving a draft, rescheduling, Publish now), so
       // an email about an earlier failure must not hide a later one: only an
       // email sent at or after the job's latest failure counts.
-      const { data: existing } = await service
+      const { data: existing, error: existingError } = await service
         .from("notifications")
         .select("id")
         .in("category", [NOTIFICATION_CATEGORY, IMMEDIATE_NOTIFICATION_CATEGORY])
@@ -117,6 +121,13 @@ async function notifyFailures(): Promise<{
         .gte("created_at", job.updated_at)
         .limit(1)
         .maybeSingle<NotificationRow>();
+
+      // Not knowing whether this was emailed: leave it for the next run rather than email twice.
+      if (existingError) {
+        logger.error(`Could not check earlier emails for job ${job.id}`, toLoggableError(existingError.message));
+        errors++;
+        continue;
+      }
 
       if (existing) {
         skipped++;
@@ -131,7 +142,7 @@ async function notifyFailures(): Promise<{
         .single<ContentItemRow>();
 
       if (ciError || !contentItem) {
-        console.warn(`[notify-failures] Could not find content item ${job.content_item_id}:`, ciError?.message);
+        logger.warn(`Could not find content item ${job.content_item_id}`, { detail: ciError?.message });
         skipped++;
         continue;
       }
@@ -144,7 +155,7 @@ async function notifyFailures(): Promise<{
         .maybeSingle<PostingDefaultsRow>();
 
       if (pdError) {
-        console.warn(`[notify-failures] Could not read posting_defaults for account ${contentItem.account_id}:`, pdError.message);
+        logger.warn(`Could not read posting_defaults for account ${contentItem.account_id}`, { detail: pdError.message });
         skipped++;
         continue;
       }
@@ -165,7 +176,7 @@ async function notifyFailures(): Promise<{
         .single<AccountRow>();
 
       if (accountError || !account?.email) {
-        console.warn(`[notify-failures] Could not find email for account ${contentItem.account_id}:`, accountError?.message);
+        logger.warn(`Could not find email for account ${contentItem.account_id}`, { detail: accountError?.message });
         skipped++;
         continue;
       }
@@ -220,7 +231,7 @@ ${failureText ? `<p>${escapeHtml(failureText)}</p>` : ""}
       if (sentRecordError) {
         // Without the record the next run emails the owner again.
         errors++;
-        console.error(`[notify-failures] Failed to record sent email for job ${job.id}:`, sentRecordError.message);
+        logger.error(`Failed to record sent email for job ${job.id}`, toLoggableError(sentRecordError.message));
       }
 
       // The worker has already raised the in-app question for an unconfirmed send.
@@ -243,13 +254,13 @@ ${failureText ? `<p>${escapeHtml(failureText)}</p>` : ""}
       if (notification.status === "failed") {
         // The email has gone, but the in-app alert is missing: report it.
         errors++;
-        console.error(`[notify-failures] Failed to insert notification record for job ${job.id}:`, notification.error);
+        logger.error(`Failed to insert notification record for job ${job.id}`, toLoggableError(notification.error));
       }
 
       emailed++;
     } catch (err) {
       // Isolate per-job errors so one failure doesn't abort the rest
-      console.error(`[notify-failures] Unexpected error processing job ${job.id}:`, err instanceof Error ? err.message : String(err));
+      logger.error(`Unexpected error processing job ${job.id}`, toLoggableError(err instanceof Error ? err.message : String(err)));
       errors++;
     }
   }
@@ -298,7 +309,7 @@ async function handle(request: Request): Promise<NextResponse> {
     return NextResponse.json({ ...result.body, operatorAlert }, { status: result.status });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    console.error("[notify-failures] Operator alert failed:", message);
+    logger.error("Operator alert failed", toLoggableError(message));
     return NextResponse.json({ ...result.body, operatorAlert: { error: message } }, { status: 500 });
   }
 }

@@ -13,6 +13,10 @@ import { decideVenueAccess, readVenueSignupState, type VenueAccess } from '@/lib
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { INVITATIONS_PATH, listPendingInvitationsForUser } from '@/lib/team/invitations';
 import { cn } from '@/lib/utils';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('no-access');
 
 /** The page's main action, in the homepage's call-to-action colours. */
 const PRIMARY_LINK = cn(buttonVariants({ variant: 'cta', size: 'xl' }), 'w-full');
@@ -51,7 +55,7 @@ export default async function NoAccessPage() {
   try {
     invitationCount = (await listPendingInvitationsForUser(createServiceSupabaseClient(), user.id)).length;
   } catch (error) {
-    console.error('[no-access] team invitations lookup failed', error);
+    logger.error('team invitations lookup failed', toLoggableError(error));
   }
 
   let access: VenueAccess | null = null;
@@ -59,7 +63,7 @@ export default async function NoAccessPage() {
     try {
       access = decideVenueAccess(await readVenueSignupState(createServiceSupabaseClient(), user.id));
     } catch (error) {
-      console.error('[no-access] venue sign-up lookup failed; not offering a trial', error);
+      logger.error('venue sign-up lookup failed; not offering a trial', toLoggableError(error));
     }
   }
   const canStartVenue = access === 'form' && invitationCount === 0;

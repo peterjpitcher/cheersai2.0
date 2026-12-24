@@ -3,7 +3,10 @@
 import { revalidatePath } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 
+import { actionFailure } from '@/lib/actions/result';
 import { requireFeatureContext } from '@/lib/auth/features';
+import { OwnerError } from '@/lib/errors/owner-message';
+import { mustRead } from '@/lib/supabase/read';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { MEDIA_BUCKET } from '@/lib/constants';
 import {
@@ -78,12 +81,15 @@ async function buildConnectionsMap(
   const supabase = createServiceSupabaseClient();
   const connections: Record<string, boolean> = {};
   for (const platform of platforms) {
-    const { data: conn } = await supabase
-      .from('social_connections')
-      .select('id')
-      .eq('account_id', accountId)
-      .eq('provider', platform)
-      .limit(1);
+    const conn = await mustRead(
+      supabase
+        .from('social_connections')
+        .select('id')
+        .eq('account_id', accountId)
+        .eq('provider', platform)
+        .limit(1),
+      'the connections for this tournament',
+    );
     connections[platform] = (conn?.length ?? 0) > 0;
   }
   return connections;
@@ -124,7 +130,7 @@ export async function createTournament(
       if (error.code === '23505') {
         return { success: false, error: 'A tournament with this slug already exists.' };
       }
-      return { success: false, error: error.message };
+      return actionFailure(error, 'tournament action createTournament', 'Could not create the tournament. Please try again.');
     }
 
     revalidatePath('/tournaments');
@@ -132,7 +138,7 @@ export async function createTournament(
     return { success: true, tournamentId: data.id };
   } catch (err) {
     unstable_rethrow(err);
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return actionFailure(err, 'tournament action createTournament', 'Could not create the tournament. Please try again.');
   }
 }
 
@@ -171,7 +177,7 @@ export async function updateTournament(
       if (error.code === '23505') {
         return { success: false, error: 'A tournament with this slug already exists.' };
       }
-      return { success: false, error: error.message };
+      return actionFailure(error, 'tournament action updateTournament', 'Could not save the tournament. Please try again.');
     }
 
     revalidatePath(`/tournaments/${tournamentId}`);
@@ -180,7 +186,7 @@ export async function updateTournament(
     return { success: true };
   } catch (err) {
     unstable_rethrow(err);
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return actionFailure(err, 'tournament action updateTournament', 'Could not save the tournament. Please try again.');
   }
 }
 
@@ -204,7 +210,7 @@ export async function updateTournamentStatus(
       .eq('id', tournamentId)
       .eq('account_id', accountId);
 
-    if (error) return { success: false, error: error.message };
+    if (error) return actionFailure(error, 'tournament action updateTournamentStatus', 'Could not change the tournament status. Please try again.');
 
     revalidatePath(`/tournaments/${tournamentId}`);
     revalidatePath('/tournaments');
@@ -212,7 +218,7 @@ export async function updateTournamentStatus(
     return { success: true };
   } catch (err) {
     unstable_rethrow(err);
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return actionFailure(err, 'tournament action updateTournamentStatus', 'Could not change the tournament status. Please try again.');
   }
 }
 
@@ -259,7 +265,7 @@ export async function createFixture(
       if (error.code === '23505') {
         return { success: false, error: 'A fixture with this match number already exists in this tournament.' };
       }
-      return { success: false, error: error.message };
+      return actionFailure(error, 'tournament action createFixture', 'Could not add the fixture. Please try again.');
     }
 
     revalidatePath(`/tournaments/${tournamentId}`);
@@ -267,7 +273,7 @@ export async function createFixture(
     return { success: true, fixtureId: data.id };
   } catch (err) {
     unstable_rethrow(err);
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return actionFailure(err, 'tournament action createFixture', 'Could not add the fixture. Please try again.');
   }
 }
 
@@ -309,7 +315,7 @@ export async function deleteFixture(
       .eq('id', fixtureId)
       .eq('tournament_id', tournamentId);
 
-    if (error) return { success: false, error: error.message };
+    if (error) return actionFailure(error, 'tournament action deleteFixture', 'Could not delete the fixture. Please try again.');
 
     revalidatePath(`/tournaments/${tournamentId}`);
 
@@ -320,14 +326,14 @@ export async function deleteFixture(
         if (sameDay) await regenerateMatchDay(tournament, sameDay);
       } catch (err) {
         unstable_rethrow(err);
-        return { success: false, error: `Game deleted, but that day's round-up could not be rebuilt: ${err instanceof Error ? err.message : String(err)} Use Generate on another game that day.` };
+        return { success: false, error: `Game deleted, but that day's round-up could not be rebuilt: ${actionFailure(err, 'tournament action deleteFixture', 'something went wrong.').error} Use Generate on another game that day.` };
       }
     }
 
     return { success: true };
   } catch (err) {
     unstable_rethrow(err);
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return actionFailure(err, 'tournament action deleteFixture', 'Could not delete the fixture. Please try again.');
   }
 }
 
@@ -387,7 +393,7 @@ export async function updateFixture(
       if (error.code === '23505') {
         return { success: false, error: 'A fixture with this match number already exists in this tournament.' };
       }
-      return { success: false, error: error.message };
+      return actionFailure(error, 'tournament action updateFixture', 'Could not save the fixture. Please try again.');
     }
 
     revalidatePath(`/tournaments/${tournamentId}`);
@@ -395,7 +401,7 @@ export async function updateFixture(
     return { success: true };
   } catch (err) {
     unstable_rethrow(err);
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return actionFailure(err, 'tournament action updateFixture', 'Could not save the fixture. Please try again.');
   }
 }
 
@@ -460,7 +466,7 @@ export async function saveAndGenerateFixture(
       if (saveError.code === '23505') {
         return { success: false, error: 'A fixture with this match number already exists in this tournament.' };
       }
-      return { success: false, error: saveError.message };
+      return actionFailure(saveError, 'tournament action saveAndGenerateFixture', 'Could not do that. Please try again.');
     }
 
     }
@@ -505,7 +511,7 @@ export async function saveAndGenerateFixture(
     return { success: true };
   } catch (err) {
     unstable_rethrow(err);
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return actionFailure(err, 'tournament action saveAndGenerateFixture', 'Could not do that. Please try again.');
   }
 }
 
@@ -595,7 +601,7 @@ export async function bulkGenerateAction(
     tournamentDebugError('action.bulk-generate.unhandled-error', err, {
       tournamentId: redactId(tournamentId),
     });
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return actionFailure(err, 'tournament action bulkGenerateAction', 'Could not do that. Please try again.');
   }
 }
 
@@ -623,7 +629,7 @@ export async function publishNowFixture(
       .eq('account_id', accountId)
       .is('deleted_at', null);
 
-    if (fetchError) return { success: false, error: fetchError.message };
+    if (fetchError) return actionFailure(fetchError, 'tournament action publishNowFixture', 'Could not do that. Please try again.');
 
     // A match-day round-up that lists this fixture is its post too.
     const fixtureItems = (allItems ?? []).filter((item: Record<string, unknown>) =>
@@ -678,7 +684,7 @@ export async function publishNowFixture(
         .limit(1)
         .maybeSingle<{ id: string }>();
 
-      if (variantError) return { success: false, error: variantError.message };
+      if (variantError) return actionFailure(variantError, 'tournament action publishNowFixture', 'Could not do that. Please try again.');
       if (!variantRow?.id) {
         return { success: false, error: 'Variant missing for content item' };
       }
@@ -689,7 +695,7 @@ export async function publishNowFixture(
         .eq('content_item_id', itemId)
         .order('created_at', { ascending: false });
 
-      if (existingJobsError) return { success: false, error: existingJobsError.message };
+      if (existingJobsError) return actionFailure(existingJobsError, 'tournament action publishNowFixture', 'Could not do that. Please try again.');
       // Sending again before the owner has answered could post it twice.
       if ((existingJobs ?? []).some(isUnconfirmedJob)) {
         return { success: false, error: EDIT_REFUSALS.unconfirmed };
@@ -723,7 +729,7 @@ export async function publishNowFixture(
         .is('deleted_at', null)
         .select('id');
 
-      if (contentUpdateError) return { success: false, error: contentUpdateError.message };
+      if (contentUpdateError) return actionFailure(contentUpdateError, 'tournament action publishNowFixture', 'Could not do that. Please try again.');
       // It moved on since it was read (being sent, sent or deleted): leave it.
       if (!queuedRows?.length) continue;
 
@@ -789,7 +795,7 @@ export async function publishNowFixture(
         },
       });
 
-      if (invokeError) return { success: false, error: invokeError.message };
+      if (invokeError) return actionFailure(invokeError, 'tournament action publishNowFixture', 'Could not do that. Please try again.');
     }
 
     if (enqueuedCount === 0) {
@@ -801,7 +807,7 @@ export async function publishNowFixture(
     return { success: true, enqueuedCount };
   } catch (err) {
     unstable_rethrow(err);
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return actionFailure(err, 'tournament action publishNowFixture', 'Could not do that. Please try again.');
   }
 }
 
@@ -837,7 +843,7 @@ export async function toggleFixtureShowing(
           if (saved) await regenerateMatchDay(tournament, saved);
         } catch (err) {
           unstable_rethrow(err);
-          return { success: false, error: `Game hidden, but that day's round-up could not be rebuilt: ${err instanceof Error ? err.message : String(err)} Use Generate on another game that day.` };
+          return { success: false, error: `Game hidden, but that day's round-up could not be rebuilt: ${actionFailure(err, 'tournament action toggleFixtureShowing', 'something went wrong.').error} Use Generate on another game that day.` };
         }
       }
       return { success: true };
@@ -848,18 +854,22 @@ export async function toggleFixtureShowing(
       .eq('id', fixtureId)
       .eq('tournament_id', tournamentId);
 
-    if (toggleError) return { success: false, error: toggleError.message };
+    if (toggleError) return actionFailure(toggleError, 'tournament action toggleFixtureShowing', 'Could not change that game. Please try again.');
 
     // When turning off: delete unpublished content and reset content_generated if no published remain
     if (!showing && fixture.contentGenerated) {
       await deleteFixtureContentItems(supabase, fixtureId, accountId, true /* onlyUnpublished */);
 
       // Check if any published content remains
-      const { data: remainingItems } = await supabase
-        .from('content_items')
-        .select('id, prompt_context')
-        .eq('account_id', accountId)
-        .is('deleted_at', null);
+      // A failed read must not read as "nothing posted", which clears the flag.
+      const remainingItems = await mustRead(
+        supabase
+          .from('content_items')
+          .select('id, prompt_context')
+          .eq('account_id', accountId)
+          .is('deleted_at', null),
+        'the posts left for this game',
+      );
 
       const publishedRemain = (remainingItems ?? []).some((item: Record<string, unknown>) =>
         coversFixture(item.prompt_context, fixtureId));
@@ -877,7 +887,7 @@ export async function toggleFixtureShowing(
     return { success: true };
   } catch (err) {
     unstable_rethrow(err);
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return actionFailure(err, 'tournament action toggleFixtureShowing', 'Could not change that game. Please try again.');
   }
 }
 
@@ -908,14 +918,14 @@ export async function deleteTournament(
       .eq('id', tournamentId)
       .eq('account_id', accountId);
 
-    if (error) return { success: false, error: error.message };
+    if (error) return actionFailure(error, 'tournament action deleteTournament', 'Could not delete the tournament. Please try again.');
 
     revalidatePath('/tournaments');
 
     return { success: true };
   } catch (err) {
     unstable_rethrow(err);
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return actionFailure(err, 'tournament action deleteTournament', 'Could not delete the tournament. Please try again.');
   }
 }
 
@@ -947,10 +957,13 @@ export async function getFixturePreview(
     if (!contentItems.length) return { success: true, items: [] };
 
     const itemIds = contentItems.map((i) => i.id as string);
-    const { data: variants } = await supabase
-      .from('content_variants')
-      .select('content_item_id, body, media_ids')
-      .in('content_item_id', itemIds);
+    const variants = await mustRead(
+      supabase
+        .from('content_variants')
+        .select('content_item_id, body, media_ids')
+        .in('content_item_id', itemIds),
+      'the post wording',
+    );
 
     const allMediaIds = new Set<string>();
     const itemMediaMap = new Map<string, string[]>();
@@ -970,17 +983,21 @@ export async function getFixturePreview(
 
     const urlMap = new Map<string, string>();
     if (allMediaIds.size) {
-      const { data: assets } = await supabase
-        .from('media_assets')
-        .select('id, storage_path')
-        .eq('account_id', accountId)
-        .in('id', [...allMediaIds]);
+      const assets = await mustRead(
+        supabase
+          .from('media_assets')
+          .select('id, storage_path')
+          .eq('account_id', accountId)
+          .in('id', [...allMediaIds]),
+        'the post pictures',
+      );
 
       const paths = (assets ?? []).map((a) => (a as Record<string, unknown>).storage_path as string);
       if (paths.length) {
-        const { data: signed } = await supabase.storage
-          .from(MEDIA_BUCKET)
-          .createSignedUrls(paths, 3600);
+        const signed = await mustRead(
+          supabase.storage.from(MEDIA_BUCKET).createSignedUrls(paths, 3600),
+          'the post pictures',
+        );
 
         if (signed) {
           for (let i = 0; i < (assets ?? []).length; i++) {
@@ -1031,7 +1048,7 @@ export async function getFixturePreview(
     return { success: true, items };
   } catch (err) {
     unstable_rethrow(err);
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return actionFailure(err, 'tournament action getFixturePreview', 'Could not load the preview. Please try again.');
   }
 }
 
@@ -1083,12 +1100,12 @@ export async function importFixtures(
       try {
         const parsed = fixtureCreateSchema.parse(row);
         if (tournament.sport === 'rugby_union') {
-          if (!parsed.importKey) throw new Error('Rugby imports require a stable import_key.');
+          if (!parsed.importKey) throw new OwnerError('Rugby imports require a stable import_key.');
           const existing = (await getFixturesByTournament(supabase, tournamentId)).find(f => f.importKey === parsed.importKey);
           const result = existing
             ? await updateFixture(tournamentId, existing.id, { ...existing, ...parsed, teamsConfirmed: parsed.teamsConfirmed === true, showing: false, screeningDecision: 'unconfirmed', contentRevision: existing.contentRevision })
             : await createFixture(tournamentId, { ...parsed, showing: false, screeningDecision: 'unconfirmed' });
-          if (!result.success) throw new Error(result.error);
+          if (!result.success) throw new OwnerError(result.error ?? 'This row could not be saved.');
           imported++;
           continue;
         }
@@ -1113,13 +1130,13 @@ export async function importFixtures(
           );
 
         if (upsertError) {
-          errors.push({ row: i + 1, error: upsertError.message });
+          errors.push({ row: i + 1, error: actionFailure(upsertError, 'tournament action importFixtures', 'This row could not be saved.').error });
         } else {
           imported++;
         }
       } catch (err) {
         unstable_rethrow(err);
-        errors.push({ row: i + 1, error: err instanceof Error ? err.message : String(err) });
+        errors.push({ row: i + 1, error: actionFailure(err, 'tournament action importFixtures', 'This row could not be saved.').error });
       }
     }
 
@@ -1128,7 +1145,7 @@ export async function importFixtures(
     return { success: true, imported, skipped, errors };
   } catch (err) {
     unstable_rethrow(err);
-    return { success: false, imported: 0, skipped: 0, errors: [{ row: 0, error: err instanceof Error ? err.message : String(err) }] };
+    return { success: false, imported: 0, skipped: 0, errors: [{ row: 0, error: actionFailure(err, 'tournament action importFixtures', 'Could not import the fixtures. Please try again.').error }] };
   }
 }
 
@@ -1155,13 +1172,13 @@ export async function regenerateFeedApiKey(
       .eq('id', tournamentId)
       .eq('account_id', accountId);
 
-    if (error) return { success: false, error: error.message };
+    if (error) return actionFailure(error, 'tournament action regenerateFeedApiKey', 'Could not create the feed key. Please try again.');
 
     revalidatePath(`/tournaments/${tournamentId}`);
     return { success: true, apiKey };
   } catch (err) {
     unstable_rethrow(err);
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return actionFailure(err, 'tournament action regenerateFeedApiKey', 'Could not create the feed key. Please try again.');
   }
 }
 
@@ -1185,13 +1202,13 @@ export async function disableFeedApiKey(
       .eq('id', tournamentId)
       .eq('account_id', accountId);
 
-    if (error) return { success: false, error: error.message };
+    if (error) return actionFailure(error, 'tournament action disableFeedApiKey', 'Could not turn off the feed key. Please try again.');
 
     revalidatePath(`/tournaments/${tournamentId}`);
     return { success: true };
   } catch (err) {
     unstable_rethrow(err);
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return actionFailure(err, 'tournament action disableFeedApiKey', 'Could not turn off the feed key. Please try again.');
   }
 }
 
@@ -1199,12 +1216,12 @@ export async function getFixtureScreeningPreview(tournamentId: string, input: un
   try {
     const { supabase, accountId } = await requireFeatureContext('tournaments');
     const tournament = await getTournamentById(supabase, tournamentId, accountId);
-    if (!tournament) throw new Error('Tournament not found');
+    if (!tournament) return { success: false, error: 'Tournament not found' };
     const parsed = fixtureCreateSchema.parse(input);
     const [result] = await projectTournamentFixtures(supabase, tournament, [{ ...parsed, id: '', tournamentId, teamsConfirmed: parsed.teamsConfirmed ?? false, bookingUrl: parsed.bookingUrl || null } as TournamentFixture]);
     return { success: true, screening: result.screening };
   } catch (error) {
     unstable_rethrow(error);
-    return { success: false, error: error instanceof Error ? error.message : 'Preview unavailable' };
+    return actionFailure(error, 'tournament action getFixtureScreeningPreview', 'Could not load the preview. Please try again.');
   }
 }

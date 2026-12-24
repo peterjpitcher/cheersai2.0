@@ -1,6 +1,10 @@
 import { getBrandEntitlement } from '@/lib/billing/entitlement-server';
 import { getCurrentUser } from '@/lib/auth/server';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('auth');
 
 /** Where an owner of a brand that has not set up billing goes to start it. */
 export const BILLING_SETUP_PATH = '/settings#billing';
@@ -22,7 +26,7 @@ export async function destinationAfterPasswordSet(): Promise<string> {
     const state = await getBrandEntitlement(createServiceSupabaseClient(), user.activeAccountId);
     return state === 'incomplete' ? BILLING_SETUP_PATH : DEFAULT_AFTER_PASSWORD_PATH;
   } catch (error) {
-    console.error('[auth] could not work out the page after setting a password', error);
+    logger.error('could not work out the page after setting a password', toLoggableError(error));
     return DEFAULT_AFTER_PASSWORD_PATH;
   }
 }

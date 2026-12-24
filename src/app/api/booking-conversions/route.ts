@@ -5,6 +5,10 @@ import { clientIpFromHeaders, consumeAuthRateLimit } from '@/lib/auth/rate-limit
 import { forwardBookingConversionToMetaCapi } from '@/lib/meta/conversions-api';
 import { hashIngestSecret, validateSecret } from '@/lib/security/signing';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('booking-conversions');
 
 export const dynamic = 'force-dynamic';
 
@@ -125,7 +129,7 @@ async function refuseKey(request: Request) {
       );
     }
   } catch (error) {
-    console.error('[booking-conversions] Failed-key limiter unavailable', error);
+    logger.error('Failed-key limiter unavailable', toLoggableError(error));
   }
   return jsonNoStore({ error: 'Unauthorized' }, { status: 401 });
 }
@@ -159,7 +163,7 @@ export async function POST(request: Request) {
       .maybeSingle<{ id: string }>();
     // A failed lookup is our fault, not a wrong key: the sender should try again.
     if (lookupError) {
-      console.error('[booking-conversions] Ingest key lookup failed', lookupError);
+      logger.error('Ingest key lookup failed', toLoggableError(lookupError));
       return jsonNoStore({ error: 'Could not check the booking key. Please try again.' }, { status: 503 });
     }
     if (brand) accountId = brand.id;
@@ -253,7 +257,7 @@ export async function POST(request: Request) {
     });
 
   if (error) {
-    console.error('[booking-conversions] Failed to store conversion', error);
+    logger.error('Failed to store conversion', toLoggableError(error));
     return jsonNoStore({ error: 'Could not store booking conversion.' }, { status: 500 });
   }
 
@@ -267,7 +271,7 @@ export async function POST(request: Request) {
       .eq('booking_id', parsedPayload.bookingId)
       .is('capi_status', null);
     if (skipError) {
-      console.error('[booking-conversions] Failed to record no-consent skip', skipError);
+      logger.error('Failed to record no-consent skip', toLoggableError(skipError));
     }
   }
 
@@ -317,7 +321,7 @@ export async function POST(request: Request) {
         // has capi_status NULL, so match NULL-or-not-sent (a bare .neq would skip NULL rows).
         .or('capi_status.is.null,capi_status.neq.sent');
     } catch (statusError) {
-      console.error('[booking-conversions] Failed to update CAPI status', statusError);
+      logger.error('Failed to update CAPI status', toLoggableError(statusError));
     }
   }
 

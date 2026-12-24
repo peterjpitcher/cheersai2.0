@@ -109,7 +109,12 @@ const mockSendEmail = vi.fn();
 vi.mock('@/lib/email/resend', () => ({ sendEmail: (...a: unknown[]) => mockSendEmail(...a) }));
 
 const mockAudit = vi.fn();
-vi.mock('@/lib/admin/audit', () => ({ logAdminEvent: (...a: unknown[]) => mockAudit(...a) }));
+vi.mock('@/lib/admin/audit', () => ({ recordAdminEvent: async (...a: unknown[]) => {
+    // The real one never throws (src/lib/admin/audit.ts).
+    try {
+      await mockAudit(...a);
+    } catch {}
+  } }));
 
 const mockReportAuthFailure = vi.fn();
 vi.mock('@/lib/auth/alerts', () => ({ reportAuthFailure: (...a: unknown[]) => mockReportAuthFailure(...a) }));

@@ -23,6 +23,9 @@
  */
 
 import { env } from "@/env";
+import { createLogger } from '@/lib/logging';
+
+const logger = createLogger('artwork');
 
 export const ARTWORK_MAX_BYTES = 12 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 15_000;
@@ -67,7 +70,7 @@ export function allowedArtworkOrigins(): Set<string> {
           try {
             return new URL(entry).origin;
           } catch {
-            console.error("[artwork] ignoring unparseable allowed origin", { entry });
+            logger.error("ignoring unparseable allowed origin", undefined, { entry });
             return "";
           }
         })

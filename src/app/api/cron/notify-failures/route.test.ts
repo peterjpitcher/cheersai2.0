@@ -407,10 +407,7 @@ describe('notify-failures cron route', () => {
       // Two failed writes: the sent-email record and the in-app alert.
       expect(await res.json()).toMatchObject({ processed: 1, emailed: 1, skipped: 0, errors: 2 });
       expect(sendEmail).toHaveBeenCalledOnce();
-      expect(consoleError).toHaveBeenCalledWith(
-        expect.stringContaining(`Failed to insert notification record for job ${JOB_ID}`),
-        'connection to database lost',
-      );
+      expect(consoleError).toHaveBeenCalledWith(expect.stringContaining(`Failed to insert notification record for job ${JOB_ID}`));
     });
 
     it('fails the run when the email cannot be sent', async () => {

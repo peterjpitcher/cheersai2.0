@@ -70,7 +70,11 @@ export function BrandVoiceForm({ data }: BrandVoiceFormProps) {
   const onSubmit = form.handleSubmit((values) => {
     startTransition(async () => {
       try {
-        await updateBrandProfile(values);
+        const result = await updateBrandProfile(values);
+        if (result.error !== undefined) {
+          toast.error("Could not save brand voice", { description: result.error });
+          return;
+        }
         reset(values);
         router.refresh();
         toast.success("Brand voice saved");

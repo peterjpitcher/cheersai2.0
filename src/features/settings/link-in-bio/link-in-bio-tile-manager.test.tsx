@@ -18,7 +18,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/app/(app)/settings/actions", () => ({
   removeLinkInBioTile: vi.fn(),
   reorderLinkInBioTilesSettings: vi.fn(),
-  upsertLinkInBioTileSettings: vi.fn(),
+  upsertLinkInBioTileSettings: vi.fn(async () => ({ success: true })),
 }));
 
 vi.mock("@/app/(app)/library/actions", () => ({

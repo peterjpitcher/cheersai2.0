@@ -5,6 +5,8 @@
  * deletion (unlike audit_log, whose account_id is NOT NULL and cascades). Used
  * for super-admin actions such as creating brands and granting/revoking access.
  */
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 
 export type AdminAction =
@@ -65,4 +67,19 @@ export async function logAdminEvent(params: AdminAuditParams): Promise<void> {
       result: params.result ?? 'success',
     })
     .throwOnError();
+}
+
+const logger = createLogger('admin-audit');
+
+/**
+ * The audit line for a change that has already been saved. A failed write is
+ * logged and reported, never thrown: the person must not be told their finished
+ * change failed, and then make it twice.
+ */
+export async function recordAdminEvent(params: AdminAuditParams): Promise<void> {
+  try {
+    await logAdminEvent(params);
+  } catch (error) {
+    logger.error('admin audit write failed', toLoggableError(error), { action: params.action, targetAccountId: params.targetAccountId });
+  }
 }
