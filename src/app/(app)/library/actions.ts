@@ -7,6 +7,7 @@ import { unstable_rethrow } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL } from "@/lib/media/upload";
 import { buildMediaFileName, generateMediaNameAndTags, MAX_MEDIA_TAGS } from "@/lib/ai/media-tagging";
 import { requireAuthContext } from "@/lib/auth/server";
 import { MEDIA_BUCKET } from "@/lib/constants";
@@ -83,7 +84,11 @@ export async function requestMediaUpload(input: RequestUploadInput) {
   const { accountId, features } = await requireEntitledContext('create');
   const supabase = createServiceSupabaseClient();
 
-  await ensureBucketExists(supabase);
+  // The browser checks first and shows the message; the bucket enforces the size on the file itself.
+  // A browser can report no type for a file, which is treated as an image.
+  if (input.size > MAX_UPLOAD_BYTES || (input.mimeType && !input.mimeType.startsWith("image/"))) {
+    throw new Error(`Only images up to ${MAX_UPLOAD_LABEL} can be uploaded.`);
+  }
 
   const assetId = crypto.randomUUID();
   const safeFileName = sanitiseFileName(input.fileName, assetId);
@@ -152,8 +157,8 @@ const finaliseUploadSchema = z.object({
   assetId: z.string().uuid(),
   fileName: z.string().min(1).max(512),
   // A browser can report no type for a file, which is treated as an image.
-  mimeType: z.string().max(255).regex(/^$|^(image|video)\//),
-  size: z.number().int().nonnegative().max(1024 * 1024 * 1024),
+  mimeType: z.string().max(255).regex(/^$|^image\//),
+  size: z.number().int().nonnegative().max(MAX_UPLOAD_BYTES),
   storagePath: z.string().min(1).max(1024),
   // Only which sizes were uploaded is taken from this. The paths are built here.
   derivedVariants: z.record(z.string().max(32), z.string().max(1024)).optional(),
@@ -556,7 +561,8 @@ interface DeleteMediaAssetInput {
 type DeleteMediaAssetResult =
   | { status: "deleted" }
   | { status: "not_found" }
-  | { status: "in_use"; reason: "campaign" | "content" };
+  | { status: "in_use"; reason: "campaign" | "content" }
+  | { status: "check_failed" };
 
 type DeleteMediaAssetAttempt = DeleteMediaAssetResult & { assetId: string; fileName?: string };
 
@@ -1182,6 +1188,11 @@ async function performBulkDeletion({
         summary.deleted.push({ assetId: result.assetId, fileName: result.fileName });
       } else if (result.status === "in_use") {
         summary.inUse.push({ assetId: result.assetId, reason: result.reason, fileName: result.fileName });
+      } else if (result.status === "check_failed") {
+        summary.errors.push({
+          assetId,
+          message: "We could not check whether this image is in use, so it was not deleted. Please try again.",
+        });
       } else {
         summary.notFound.push(result.assetId);
       }
@@ -1228,7 +1239,7 @@ async function deleteAssetRecord({
 
   const fileName = assetRow.file_name ?? undefined;
 
-  const { data: campaignRef } = await supabase
+  const { data: campaignRef, error: campaignError } = await supabase
     .from("campaigns")
     .select("id")
     .eq("account_id", accountId)
@@ -1236,11 +1247,16 @@ async function deleteAssetRecord({
     .limit(1)
     .maybeSingle();
 
+  if (campaignError) {
+    console.error(`[library] in use check failed for ${assetId}`, campaignError);
+    return { status: "check_failed", assetId, fileName };
+  }
+
   if (campaignRef) {
     return { status: "in_use", reason: "campaign", assetId, fileName };
   }
 
-  const { data: variantRef } = await supabase
+  const { data: variantRef, error: variantError } = await supabase
     .from("content_variants")
     .select("id, content_items!inner(account_id, status)")
     .eq("content_items.account_id", accountId)
@@ -1248,6 +1264,11 @@ async function deleteAssetRecord({
     .contains("media_ids", [assetId])
     .limit(1)
     .maybeSingle();
+
+  if (variantError) {
+    console.error(`[library] in use check failed for ${assetId}`, variantError);
+    return { status: "check_failed", assetId, fileName };
+  }
 
   if (variantRef) {
     return { status: "in_use", reason: "content", assetId, fileName };
@@ -1284,33 +1305,6 @@ async function deleteAssetRecord({
     .throwOnError();
 
   return { status: "deleted", assetId, fileName };
-}
-
-async function ensureBucketExists(supabase = createServiceSupabaseClient()) {
-  const { data: bucket } = await supabase.storage.getBucket(MEDIA_BUCKET);
-  const fileSizeLimit = 5 * 1024 * 1024;
-
-  if (bucket) {
-    const { error: updateError } = await supabase.storage.updateBucket(MEDIA_BUCKET, {
-      public: false,
-      fileSizeLimit,
-      allowedMimeTypes: ["image/*", "video/*"],
-    });
-    if (updateError) {
-      throw updateError;
-    }
-    return;
-  }
-
-  const { error } = await supabase.storage.createBucket(MEDIA_BUCKET, {
-    public: false,
-    fileSizeLimit,
-    allowedMimeTypes: ["image/*", "video/*"],
-  });
-
-  if (error) {
-    throw error;
-  }
 }
 
 function sanitiseFileName(fileName: string, fallbackId: string) {

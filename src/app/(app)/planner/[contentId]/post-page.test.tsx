@@ -11,6 +11,9 @@ const getPlannerContentDetail = vi.hoisted(() => vi.fn());
 const getGooglePostSection = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/planner/data", () => ({ getPlannerContentDetail }));
+vi.mock("@/lib/auth/server", () => ({
+  getCurrentUser: vi.fn().mockResolvedValue({ businessName: "The Test Arms" }),
+}));
 vi.mock("@/lib/google-posts/post-section", () => ({ getGooglePostSection }));
 vi.mock("@/features/planner/google-version-section", () => ({
   GoogleVersionSection: ({ section }: { section: { kind: string } }) => (
@@ -193,5 +196,33 @@ describe("planner post page Google section", () => {
     await renderPage(makeDetail(), { kind, version: null });
 
     expect(screen.getByRole("region", { name: "Google" })).toHaveTextContent(`Google section: ${kind}`);
+  });
+});
+
+describe("planner post page preview", () => {
+  const inTheFuture = "2099-01-01T12:00:00.000Z";
+
+  it("names the brand and the kind of post", async () => {
+    await renderPage(makeDetail({ contentType: "event" }));
+
+    expect(screen.getByText("The Test Arms")).toBeInTheDocument();
+    expect(screen.getByText(/Event post/)).toBeInTheDocument();
+    const page = document.body.textContent ?? "";
+    expect(page).not.toContain("Your Venue");
+    expect(page).not.toContain("Instant post");
+  });
+
+  it("calls a story a story, whatever its content type", async () => {
+    await renderPage(makeDetail({ contentType: "instant_post", placement: "story" }));
+    expect(document.body.textContent).not.toContain("Instant post");
+  });
+
+  it("counts down only for a scheduled post", async () => {
+    await renderPage(makeDetail({ status: "scheduled", scheduledFor: inTheFuture }));
+    expect(document.body.textContent).toContain("Will go out in");
+    cleanup();
+
+    await renderPage(makeDetail({ status: "draft", scheduledFor: inTheFuture }));
+    expect(document.body.textContent).not.toContain("Will go out in");
   });
 });

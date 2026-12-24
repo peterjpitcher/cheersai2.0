@@ -67,6 +67,15 @@ describe('BottomNav', () => {
     }
   });
 
+  it('should include Analytics and Link in bio in the overflow menu', () => {
+    render(<BottomNav />);
+    fireEvent.click(getMoreButton());
+
+    const menu = within(screen.getByRole('menu'));
+    expect(menu.getByRole('menuitem', { name: 'Analytics' })).toHaveAttribute('href', '/analytics');
+    expect(menu.getByRole('menuitem', { name: 'Link in bio' })).toHaveAttribute('href', '/link-in-bio');
+  });
+
   it('should include Settings in the overflow menu', () => {
     render(<BottomNav />);
     fireEvent.click(getMoreButton());

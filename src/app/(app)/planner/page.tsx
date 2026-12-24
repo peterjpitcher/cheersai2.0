@@ -3,6 +3,9 @@ import { unstable_rethrow } from 'next/navigation';
 import { DateTime } from 'luxon';
 
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+import type { ContentItem } from '@/types/content';
 import { getContentForCalendar, getContentByAccount } from '@/lib/content/queries';
 import { resolveThumbnails } from '@/lib/media/resolve-thumbnails';
 import { loadGoogleTiles } from '@/lib/google-posts/planner-tiles';
@@ -34,7 +37,11 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
   const viewParam = typeof params.view === 'string' ? params.view : undefined;
   const showImagesParam = params.show_images !== 'false';
   const rawStatusParam = typeof params.status === 'string' ? params.status : undefined;
-  const statusParam = rawStatusParam ? (STATUS_QUERY_ALIASES[rawStatusParam] ?? rawStatusParam) : undefined;
+  // An address naming no known status filters nothing.
+  const statusParam =
+    rawStatusParam && Object.hasOwn(STATUS_QUERY_ALIASES, rawStatusParam)
+      ? STATUS_QUERY_ALIASES[rawStatusParam]
+      : undefined;
   const failedFilterActive = statusParam === 'failed';
 
   // Resolve the active brand here, before any query. The (app) layout's auth
@@ -201,11 +208,24 @@ async function PlannerCalendarLoader({
   const startDate = calendarStart.toISO()!;
   const endDate = calendarEnd.toISO()!;
 
-  // Fetch scheduled items and recurring campaigns in parallel
-  const [calendarItems, recurringItems] = await Promise.all([
-    getContentForCalendar(accountId, startDate, endDate),
-    getContentByAccount(accountId, { status: ['scheduled', 'approved', 'draft'] }),
-  ]);
+  // Fetch scheduled items and recurring campaigns in parallel. A failed read
+  // says so rather than showing an empty calendar.
+  let calendarItems: ContentItem[];
+  let recurringItems: ContentItem[];
+  try {
+    [calendarItems, recurringItems] = await Promise.all([
+      getContentForCalendar(accountId, startDate, endDate),
+      getContentByAccount(accountId, { status: ['scheduled', 'approved', 'draft'] }),
+    ]);
+  } catch (error) {
+    unstable_rethrow(error);
+    createLogger('planner').error('Planner posts could not be loaded', toLoggableError(error), { accountId });
+    return (
+      <p role="alert" className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--c-claret)', color: 'var(--c-claret)' }}>
+        Your posts could not be loaded. Refresh the page to try again.
+      </p>
+    );
+  }
 
   // Resolve thumbnails for all content items via signed Storage URLs
   const allContentIds = [

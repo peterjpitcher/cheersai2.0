@@ -2,7 +2,9 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { AuthProvider } from "@/components/providers/auth-provider";
 import { PlannerShell } from "@/features/planner/planner-shell";
+import type { AppUser } from "@/lib/auth/types";
 
 const navigation = vi.hoisted(() => ({
   push: vi.fn(),
@@ -42,6 +44,27 @@ describe("<PlannerShell />", () => {
     cleanup();
     vi.clearAllMocks();
     navigation.params = new URLSearchParams("status=failed");
+  });
+
+  it("names the brand in the heading", () => {
+    render(
+      <AuthProvider value={{ businessName: "The Test Arms" } as unknown as AppUser}>
+        <PlannerShell
+          items={[]}
+          materialisedSlots={[]}
+          initialView="cal"
+          initialShowImages
+          dayLine="Sunday 24 May"
+          displayMonth="May"
+          scheduledCount={0}
+          needAttentionCount={0}
+          accountId="acc-1"
+          initialEvents={[]}
+        />
+      </AuthProvider>,
+    );
+
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("May at The Test Arms");
   });
 
   it("updates the displayed month immediately when calendar navigation changes month", () => {

@@ -123,6 +123,30 @@ describe('PlannerPage brand resolution', () => {
     expect(mocks.getSetupProgress).toHaveBeenCalledWith(expect.anything(), ACCOUNT_ID);
     expect(mocks.getCurrentUser).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['posted', 'posted'],
+    ['published', 'posted'],
+    ['approved', 'scheduled'],
+    ['nonsense', undefined],
+    ['constructor', undefined],
+  ])('reads ?status=%s as %s', async (status, expected) => {
+    mocks.requireAuthContext.mockResolvedValue({ accountId: ACCOUNT_ID, role: 'owner' });
+
+    const page = await PlannerPage({ searchParams: Promise.resolve({ status }) });
+
+    expect(findComponent(page, 'PlannerCalendarLoader')!.props.initialStatus).toBe(expected);
+  });
+
+  it('says the posts could not be loaded when the read fails', async () => {
+    mocks.requireAuthContext.mockResolvedValue({ accountId: ACCOUNT_ID, role: 'owner' });
+    mocks.getContentForCalendar.mockRejectedValue(new Error('connection lost'));
+
+    const loader = findComponent(await PlannerPage({}), 'PlannerCalendarLoader');
+    const render = loader!.type as (props: Record<string, unknown>) => Promise<AnyElement>;
+
+    expect(renderToStaticMarkup(await render(loader!.props))).toContain('Your posts could not be loaded');
+  });
 });
 
 describe('PlannerPage attention lookups', () => {

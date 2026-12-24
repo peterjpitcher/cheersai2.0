@@ -16,6 +16,7 @@ import { PlannerMediaSwapButton } from "@/features/planner/planner-media-swap-bu
 import { CancelPostButton, PublishNowButton, RetrySendButton } from "@/features/planner/planner-post-actions";
 import { formatPlatformLabel } from "@/features/planner/utils";
 import { getPlannerContentDetail } from "@/lib/planner/data";
+import { getCurrentUser } from "@/lib/auth/server";
 import { getGooglePostSection } from "@/lib/google-posts/post-section";
 import { listMediaAssets } from "@/lib/library/data";
 import { getOwnerSettings } from "@/lib/settings/data";
@@ -23,6 +24,7 @@ import { canTransition } from "@/lib/publishing/state-machine";
 import { publishFailureText } from "@/lib/publishing/failure-messages";
 import { DEFAULT_TIMEZONE } from "@/lib/constants";
 import { Status } from "@/components/ui/status";
+import type { ContentType } from "@/types/content";
 import type { DesignStatus } from "@/components/ui/status";
 import { PlatformDot } from "@/components/ui/platform-dot";
 import { Button } from "@/components/ui/button";
@@ -68,6 +70,14 @@ function relativeCountdown(dt: DateTime): string {
   if (diff.minutes >= 1) return `${Math.floor(diff.minutes)}m`;
   return "imminently";
 }
+
+const CONTENT_TYPE_LABELS: Record<ContentType, string> = {
+  instant_post: "Instant post",
+  story: "Story",
+  event: "Event post",
+  promotion: "Promotion",
+  weekly_recurring: "Weekly post",
+};
 
 /* ------------------------------------------------------------------ */
 /*  Page                                                               */
@@ -122,11 +132,18 @@ export default async function PlannerContentPage({
   });
   const providerResponse = detail.providerResponse ? JSON.stringify(detail.providerResponse, null, 2) : null;
   const lastAttemptedLabel = detail.lastAttemptedAt ? formatUkDateTime(detail.lastAttemptedAt) : null;
-  const countdown = scheduledLocal && scheduledLocal > DateTime.now() ? relativeCountdown(scheduledLocal) : null;
+  // Only a scheduled post is going to go out by itself.
+  const countdown =
+    detail.status === "scheduled" && scheduledLocal && scheduledLocal > DateTime.now()
+      ? relativeCountdown(scheduledLocal)
+      : null;
   const words = wordCount(detail.body);
   const heroImage = detail.media.length > 0 ? detail.media[0] : null;
-  const campaignName = detail.campaign?.name ?? "Instant post";
-  const venueName = campaignName !== "Instant post" ? campaignName : "Your Venue";
+  // Placement first: a story made without a content type is stored as an instant post.
+  const typeLabel =
+    detail.placement === "story" ? "Story" : detail.contentType ? CONTENT_TYPE_LABELS[detail.contentType] : "Post";
+  const heading = detail.campaign?.name ?? typeLabel;
+  const venueName = (await getCurrentUser())?.businessName ?? "Your brand";
   const isEditable = ["draft", "scheduled", "queued", "failed"].includes(detail.status);
   // Only a post the state machine lets move to queued (scheduled or failed) can
   // be sent now: drafts need approval first, and a published post never resends.
@@ -165,9 +182,9 @@ export default async function PlannerContentPage({
           </span>
           <Status status={designStatus} size="sm" />
         </div>
-        <h1 className="text-[19px] font-semibold leading-snug">{campaignName}</h1>
+        <h1 className="text-[19px] font-semibold leading-snug">{heading}</h1>
         <p className="text-[13px]" style={{ color: "var(--c-ink-3)" }}>
-          {detail.placement === "story" ? "Story" : "Instant post"}
+          {typeLabel}
           {countdown && (
             <>
               {" · Will go out in "}
@@ -380,10 +397,6 @@ export default async function PlannerContentPage({
           <p className="text-[14px] font-medium mt-2" style={{ color: "var(--c-ink)" }}>
             {scheduleSummary}
           </p>
-          <p className="text-[12px] mt-0.5" style={{ color: "var(--c-ink-3)" }}>
-            {ownerTimezoneLabel}
-          </p>
-
           <div className="mt-3">
             <PlannerContentScheduleForm
               contentId={detail.id}
@@ -449,7 +462,7 @@ export default async function PlannerContentPage({
               ariaLabel="Swap media"
               buttonVariant="ghost"
               buttonSize="sm"
-              title={campaignName}
+              title={heading}
               initialMediaLibrary={mediaLibrary}
             />
           </div>

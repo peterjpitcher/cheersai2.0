@@ -33,9 +33,9 @@ interface AnalyticsSnapshotRow {
   snapshot_date: string;
   publish_jobs: {
     content_item_id: string | null;
-    scheduled_for: string | null;
     content_items: {
       content_type: string | null;
+      scheduled_for: string | null;
     } | null;
   } | null;
 }
@@ -58,7 +58,7 @@ function mapSnapshotToPostAnalytics(row: AnalyticsSnapshotRow): PostAnalytics {
     snapshotDate: row.snapshot_date,
     contentItemId: row.publish_jobs?.content_item_id ?? null,
     contentType: row.publish_jobs?.content_items?.content_type ?? null,
-    scheduledFor: row.publish_jobs?.scheduled_for ?? null,
+    scheduledFor: row.publish_jobs?.content_items?.scheduled_for ?? null,
   };
 }
 
@@ -79,7 +79,7 @@ export async function getPostAnalytics(
   const { data, error } = await supabase
     .from('analytics_snapshots')
     .select(
-      'publish_job_id, platform, impressions, reach, engagement_count, engagement_rate, clicks, shares, comments, snapshot_date, publish_jobs(content_item_id, scheduled_for, content_items(content_type))',
+      'publish_job_id, platform, impressions, reach, engagement_count, engagement_rate, clicks, shares, comments, snapshot_date, publish_jobs(content_item_id, content_items(content_type, scheduled_for))',
     )
     .eq('account_id', accountId)
     .gte('snapshot_date', dateRange.start)
@@ -87,8 +87,7 @@ export async function getPostAnalytics(
     .returns<AnalyticsSnapshotRow[]>();
 
   if (error || !data) {
-    console.error('[analytics] Failed to fetch post analytics:', error?.message);
-    return [];
+    throw new Error(`Failed to fetch post analytics: ${error?.message ?? 'no data returned'}`);
   }
 
   return data.map(mapSnapshotToPostAnalytics);
@@ -118,7 +117,7 @@ export async function getEngagementByContentType(
 
 /**
  * Get top 5 best-performing day-of-week + hour slots for an account.
- * Uses all-time data from publish_jobs with status='posted' joined to analytics_snapshots.
+ * Uses all-time analytics_snapshots, timed from each post's content item.
  */
 export async function getBestDayTimeSlots(accountId: string): Promise<BestTimeSlot[]> {
   const supabase = createServiceSupabaseClient();
@@ -126,27 +125,22 @@ export async function getBestDayTimeSlots(accountId: string): Promise<BestTimeSl
   const { data, error } = await supabase
     .from('analytics_snapshots')
     .select(
-      'engagement_rate, publish_jobs(scheduled_for)',
+      'engagement_rate, publish_jobs(content_items(scheduled_for))',
     )
     .eq('account_id', accountId)
     .returns<Array<{
       engagement_rate: number | null;
-      publish_jobs: { scheduled_for: string | null } | null;
+      publish_jobs: { content_items: { scheduled_for: string | null } | null } | null;
     }>>();
 
   if (error || !data) {
-    console.error('[analytics] Failed to fetch best time slots:', error?.message);
-    return [];
+    throw new Error(`Failed to fetch best time slots: ${error?.message ?? 'no data returned'}`);
   }
 
-  const items = data
-    .filter((row): row is typeof row & { publish_jobs: { scheduled_for: string } } =>
-      row.publish_jobs?.scheduled_for !== null && row.publish_jobs?.scheduled_for !== undefined,
-    )
-    .map(row => ({
-      scheduledFor: row.publish_jobs.scheduled_for,
-      engagementRate: row.engagement_rate,
-    }));
+  const items = data.flatMap((row) => {
+    const scheduledFor = row.publish_jobs?.content_items?.scheduled_for;
+    return scheduledFor ? [{ scheduledFor, engagementRate: row.engagement_rate }] : [];
+  });
 
   return computeBestTimeSlots(items);
 }

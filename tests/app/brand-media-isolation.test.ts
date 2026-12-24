@@ -162,7 +162,7 @@ describe('finalising an upload', () => {
       from: () => ({ createSignedUploadUrl: async () => ({ data: { signedUrl: 'https://upload.test' }, error: null }) }),
     });
 
-    const issued = await requestMediaUpload({ fileName: 'Sunday...menu.jpg', mimeType: 'video/mp4', size: 10 });
+    const issued = await requestMediaUpload({ fileName: 'Sunday...menu.jpg', mimeType: 'image/jpeg', size: 10 });
 
     expect(issued.storagePath).not.toContain('..');
   });

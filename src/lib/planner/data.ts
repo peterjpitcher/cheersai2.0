@@ -1,3 +1,4 @@
+import type { ContentType } from "@/types/content";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DateTime } from "luxon";
 import { requireAuthContext } from "@/lib/auth/server";
@@ -174,6 +175,7 @@ export interface PlannerOverview {
 
 export interface PlannerContentDetail {
   id: string;
+  contentType?: ContentType;
   platform: CreatablePlatform | null;
   placement: ContentPlacement;
   status: PlannerItem["status"];
@@ -244,6 +246,7 @@ type ContentDetailVariantRow = {
 };
 
 type ContentDetailRow = {
+  content_type?: ContentType | null;
   id: string;
   platform: string | null;
   placement: ContentPlacement;
@@ -811,7 +814,7 @@ export async function getPlannerContentDetail(contentId: string): Promise<Planne
     const { data, error } = await supabase
       .from("content_items")
       .select(
-        "id, platform, placement, scheduled_for, status, auto_generated, prompt_context, campaigns(id, name, campaign_type, metadata), content_variants(body, media_ids, banner_enabled, banner_text_override, banner_position, banner_bg, banner_text_colour), publish_jobs(last_error, status, attempt, updated_at, placement, provider_response)"
+        "id, content_type, platform, placement, scheduled_for, status, auto_generated, prompt_context, campaigns(id, name, campaign_type, metadata), content_variants(body, media_ids, banner_enabled, banner_text_override, banner_position, banner_bg, banner_text_colour), publish_jobs(last_error, status, attempt, updated_at, placement, provider_response)"
       )
       .eq("id", contentId)
       .eq("account_id", accountId)
@@ -899,6 +902,7 @@ export async function getPlannerContentDetail(contentId: string): Promise<Planne
 
     return {
       id: data.id,
+      contentType: data.content_type ?? undefined,
       platform: normalisePlatform(data.platform),
       placement: data.placement,
       status: data.status as PlannerItem["status"],

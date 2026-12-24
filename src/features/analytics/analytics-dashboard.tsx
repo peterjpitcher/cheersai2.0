@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react';
 import { DateTime } from 'luxon';
 
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { describeEmptyReason, hasPostResults, reconnectNote, summarisePostResults } from '@/lib/analytics/aggregations';
@@ -36,6 +37,18 @@ const RANGE_OPTIONS: Array<{ label: string; value: RangePreset }> = [
   { label: '30 days', value: '30d' },
   { label: '90 days', value: '90d' },
 ];
+
+/** A failed read says so, so it never looks like there is nothing to show. */
+function LoadError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex flex-col items-start gap-3 rounded-xl border p-4 text-sm" style={{ borderColor: 'var(--c-claret)' }}>
+      <p>Your results could not be loaded.</p>
+      <Button variant="secondary" size="md" className="max-md:min-h-11" type="button" onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Dashboard component
@@ -82,7 +95,7 @@ export function AnalyticsDashboard() {
             key={opt.value}
             type="button"
             onClick={() => setRangePreset(opt.value)}
-            className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+            className={`max-md:min-h-11 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
               rangePreset === opt.value
                 ? 'bg-primary text-primary-foreground'
                 : 'bg-muted text-muted-foreground hover:bg-accent hover:text-foreground'
@@ -95,7 +108,7 @@ export function AnalyticsDashboard() {
 
       {/* Tabbed views */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="flex-wrap">
+        <TabsList className="h-auto flex-wrap max-md:[&_button]:min-h-11">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="platform">By Platform</TabsTrigger>
           <TabsTrigger value="content-type">By Content Type</TabsTrigger>
@@ -104,7 +117,11 @@ export function AnalyticsDashboard() {
 
         {/* Overview tab */}
         <TabsContent value="overview">
-          {overviewEmptyReason ? (
+          {postsQuery.isError ? (
+            <LoadError onRetry={() => void postsQuery.refetch()} />
+          ) : postsQuery.isLoading ? (
+            <p role="status" className="p-4 text-sm text-muted-foreground">Loading your results...</p>
+          ) : overviewEmptyReason ? (
             <EmptyAnalyticsState reason={overviewEmptyReason} />
           ) : (
             <div className="flex flex-col gap-6">
@@ -127,7 +144,9 @@ export function AnalyticsDashboard() {
 
         {/* By Platform tab */}
         <TabsContent value="platform">
-          {(platformQuery.data?.length ?? 0) === 0 && !platformQuery.isLoading ? (
+          {platformQuery.isError ? (
+            <LoadError onRetry={() => void platformQuery.refetch()} />
+          ) : (platformQuery.data?.length ?? 0) === 0 && !platformQuery.isLoading ? (
             <EmptyAnalyticsState
               reason={describeEmptyReason({
                 publishJobCount: postsQuery.data?.length ?? 0,
@@ -151,7 +170,9 @@ export function AnalyticsDashboard() {
 
         {/* By Content Type tab */}
         <TabsContent value="content-type">
-          {(contentTypeQuery.data?.length ?? 0) === 0 && !contentTypeQuery.isLoading ? (
+          {contentTypeQuery.isError ? (
+            <LoadError onRetry={() => void contentTypeQuery.refetch()} />
+          ) : (contentTypeQuery.data?.length ?? 0) === 0 && !contentTypeQuery.isLoading ? (
             <EmptyAnalyticsState
               reason={describeEmptyReason({
                 publishJobCount: postsQuery.data?.length ?? 0,
@@ -181,7 +202,9 @@ export function AnalyticsDashboard() {
 
         {/* Best Times tab */}
         <TabsContent value="best-times">
-          {(bestTimesQuery.data?.length ?? 0) === 0 && !bestTimesQuery.isLoading ? (
+          {bestTimesQuery.isError ? (
+            <LoadError onRetry={() => void bestTimesQuery.refetch()} />
+          ) : (bestTimesQuery.data?.length ?? 0) === 0 && !bestTimesQuery.isLoading ? (
             <EmptyAnalyticsState
               reason={describeEmptyReason({
                 publishJobCount: postsQuery.data?.length ?? 0,

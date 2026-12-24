@@ -37,7 +37,7 @@ export function StatusDrawer({ feed }: StatusDrawerProps) {
         onClick={() => setOpen(true)}
         aria-expanded={open}
         aria-controls={drawerId}
-        className="flex items-center gap-2 rounded-full border border-[var(--c-ink)] bg-[var(--c-ink)] px-4 py-2 text-xs font-semibold uppercase tracking-wide text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--c-ink)]/40 hover:bg-[var(--c-ink)]/90"
+        className="flex items-center gap-2 rounded-full max-md:min-h-11 border border-[var(--c-ink)] bg-[var(--c-ink)] px-4 py-2 text-xs font-semibold uppercase tracking-wide text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--c-ink)]/40 hover:bg-[var(--c-ink)]/90"
       >
         <BellRing className="h-4 w-4" />
         Live activity

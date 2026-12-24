@@ -257,6 +257,24 @@ describe('planEventPostRewrites', () => {
     expect(plan.events[0]).toMatchObject({ eventName: 'Snowball Showdown Cash Bingo', tone: 'community_focused' });
   });
 
+  it('skips a slot whose pictures cannot be read, and carries on', async () => {
+    const { db } = setup([item(7, { scheduled_for: '2026-11-17T08:00:00+00:00' }, { media_ids: ['m1'] })]);
+    const broken = {
+      from: (table: string) =>
+        table === 'media_assets'
+          ? { select: () => ({ in: () => ({ eq: async () => ({ data: null, error: { message: 'connection lost' } }) }) }) }
+          : (db as unknown as { from: (name: string) => unknown }).from(table),
+    } as unknown as SupabaseClient;
+
+    const plan = await planEventPostRewrites(
+      { db: broken, write: writer(draft('Ten games and a \u00a3180 snowball.')), findEvent: async () => detail, now: () => NOW, model: 'gpt-test' },
+      { accountId: ACCOUNT },
+    );
+
+    expect(plan.slots).toHaveLength(1);
+    expect(plan.skipped.map((post) => post.reason).join(' ')).toContain('connection lost');
+  });
+
   it('writes a campaign in order, giving each post a job and the earlier openings', async () => {
     const { db } = setup([
       item(7, { scheduled_for: '2026-11-17T08:00:00+00:00' }),

@@ -131,10 +131,12 @@ export async function ConnectionCards({ canDisconnect, canChangePage = false, ch
                 <dt>Access token</dt>
                 <dd className="text-right">{connection.hasAccessToken ? "Stored" : "Missing"}</dd>
               </div>
-              {connection.lastSyncedAt ? (
+              {connection.lastPublishedAt || connection.lastPublishedUnknown ? (
                 <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
                   <dt>Last published</dt>
-                  <dd className="text-right">{formatUkDateTime(connection.lastSyncedAt)}</dd>
+                  <dd className="text-right">
+                    {connection.lastPublishedAt ? formatUkDateTime(connection.lastPublishedAt) : "Could not load"}
+                  </dd>
                 </div>
               ) : null}
               <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">

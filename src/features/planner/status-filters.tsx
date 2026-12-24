@@ -1,19 +1,11 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import type { ContentStatus } from '@/types/content';
 import type { CreatablePlatform } from '@/lib/platforms/registry';
 import { useAuth } from '@/components/providers/auth-provider';
 import { PLATFORM_LABELS, creatablePlatformsForBrand } from '@/lib/platforms/registry';
 import { ToggleChip } from '@/components/ui/toggle-chip';
-
-/** Status filter options shown in the filter bar */
-const STATUS_OPTIONS: Array<{ value: ContentStatus; label: string }> = [
-  { value: 'draft', label: 'Draft' },
-  { value: 'scheduled', label: 'Scheduled' },
-  { value: 'published', label: 'Published' },
-  { value: 'failed', label: 'Failed' },
-];
+import { STATUS_FILTER_OPTIONS, type PlannerStatusFilterValue } from '@/features/planner/status-filter-options';
 
 /** Chip colour per platform the filter can offer. */
 const PLATFORM_TONES: Record<CreatablePlatform, 'fb' | 'ig' | 'li' | 'pin'> = {
@@ -24,15 +16,15 @@ const PLATFORM_TONES: Record<CreatablePlatform, 'fb' | 'ig' | 'li' | 'pin'> = {
 };
 
 interface StatusFiltersProps {
-  onStatusChange?: (statuses: ContentStatus[]) => void;
+  onStatusChange?: (statuses: PlannerStatusFilterValue[]) => void;
   onPlatformChange?: (platforms: CreatablePlatform[]) => void;
-  initialStatuses?: ContentStatus[];
+  initialStatuses?: PlannerStatusFilterValue[];
   initialPlatforms?: CreatablePlatform[];
 }
 
 /**
  * Horizontal filter bar for the planner calendar.
- * Provides status toggles (Draft, Scheduled, Published, Failed)
+ * Provides status toggles (Draft, Scheduled, Posted, Failed)
  * and platform toggles (those the brand may use) using ToggleChip components.
  */
 export function StatusFilters({
@@ -42,7 +34,7 @@ export function StatusFilters({
   initialPlatforms = [],
 }: StatusFiltersProps): React.JSX.Element {
   const platformOptions = creatablePlatformsForBrand(useAuth()?.features);
-  const [activeStatuses, setActiveStatuses] = useState<Set<ContentStatus>>(
+  const [activeStatuses, setActiveStatuses] = useState<Set<PlannerStatusFilterValue>>(
     new Set(initialStatuses),
   );
   const [activePlatforms, setActivePlatforms] = useState<Set<CreatablePlatform>>(
@@ -50,7 +42,7 @@ export function StatusFilters({
   );
 
   const toggleStatus = useCallback(
-    (status: ContentStatus) => {
+    (status: PlannerStatusFilterValue) => {
       const next = new Set(activeStatuses);
       if (next.has(status)) {
         next.delete(status);
@@ -80,15 +72,16 @@ export function StatusFilters({
   return (
     <div className="flex flex-wrap items-center gap-3">
       {/* Status toggles */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <span className="eyebrow">
           Status:
         </span>
-        {STATUS_OPTIONS.map(({ value, label }) => (
+        {STATUS_FILTER_OPTIONS.map(({ value, label }) => (
           <ToggleChip
             key={value}
             active={activeStatuses.has(value)}
             onClick={() => toggleStatus(value)}
+            className="max-md:min-h-11"
           >
             {label}
           </ToggleChip>
@@ -102,7 +95,7 @@ export function StatusFilters({
       />
 
       {/* Platform toggles */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <span className="eyebrow">
           Platform:
         </span>
@@ -112,6 +105,7 @@ export function StatusFilters({
             active={activePlatforms.has(value)}
             onClick={() => togglePlatform(value)}
             tone={PLATFORM_TONES[value]}
+            className="max-md:min-h-11"
           >
             {PLATFORM_LABELS[value]}
           </ToggleChip>

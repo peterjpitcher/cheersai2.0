@@ -88,9 +88,9 @@ describe('getPostAnalytics', () => {
           snapshot_date: '2026-05-10',
           publish_jobs: {
             content_item_id: 'ci-1',
-            scheduled_for: '2026-05-10T12:00:00Z',
             content_items: {
               content_type: 'instant_post',
+              scheduled_for: '2026-05-10T12:00:00Z',
             },
           },
         },
@@ -111,7 +111,7 @@ describe('getPostAnalytics', () => {
     });
   });
 
-  it('should return empty array on query error', async () => {
+  it('should throw on a query error', async () => {
     const chain = buildChain();
     mockFrom.mockReturnValue(chain);
     mockReturns.mockResolvedValue({
@@ -119,8 +119,7 @@ describe('getPostAnalytics', () => {
       error: { message: 'Some error' },
     });
 
-    const result = await getPostAnalytics(ACCOUNT_ID, DATE_RANGE);
-    expect(result).toEqual([]);
+    await expect(getPostAnalytics(ACCOUNT_ID, DATE_RANGE)).rejects.toThrow('Some error');
   });
 });
 
@@ -147,8 +146,7 @@ describe('getEngagementByPlatform', () => {
           snapshot_date: '2026-05-10',
           publish_jobs: {
             content_item_id: 'ci-1',
-            scheduled_for: '2026-05-10T12:00:00Z',
-            content_items: { content_type: 'instant_post' },
+            content_items: { content_type: 'instant_post', scheduled_for: '2026-05-10T12:00:00Z' },
           },
         },
       ],
@@ -184,8 +182,7 @@ describe('getEngagementByContentType', () => {
           snapshot_date: '2026-05-12',
           publish_jobs: {
             content_item_id: 'ci-2',
-            scheduled_for: '2026-05-12T14:00:00Z',
-            content_items: { content_type: 'event' },
+            content_items: { content_type: 'event', scheduled_for: '2026-05-12T14:00:00Z' },
           },
         },
       ],

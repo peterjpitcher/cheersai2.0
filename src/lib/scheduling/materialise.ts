@@ -1,5 +1,6 @@
 import { DateTime } from "luxon";
 
+import { getDisplayTitle } from "@/lib/content/display-helpers";
 import type { ContentItem } from "@/types/content";
 
 /**
@@ -66,7 +67,7 @@ export function materialiseRecurring(
           sourceId: item.id,
           scheduledAt: target.toJSDate(),
           contentType: 'weekly_recurring',
-          title: item.title,
+          title: getDisplayTitle(item),
           status: item.status,
           thumbnailUrl: thumbnails?.get(item.id) ?? item.thumbnailUrl ?? null,
           placement: 'feed',

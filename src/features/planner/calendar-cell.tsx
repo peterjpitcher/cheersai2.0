@@ -8,13 +8,11 @@ import { MediaFrameImage, resolveMediaPlacement, type MediaPlacement } from '@/c
 import { PlatformDot } from '@/components/ui/platform-dot';
 import { Status, type DesignStatus } from '@/components/ui/status';
 import type { ContentItem } from '@/types/content';
-import type { CreatablePlatform } from '@/lib/platforms/registry';
 import type { MaterialisedSlot } from '@/lib/scheduling/materialise';
 import type { Conflict } from '@/lib/scheduling/conflicts';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
-import { getDisplayTitle } from '@/lib/content/display-helpers';
+import { getDisplayTitle, getPostPlatforms } from '@/lib/content/display-helpers';
 import { isGoogleTile, type ChannelKey } from '@/lib/google-posts/tile';
-import { isCreatablePlatform } from '@/lib/platforms/registry';
 
 /** Unified display item that can be either a ContentItem or a MaterialisedSlot */
 export type CalendarDisplayItem = ContentItem | MaterialisedSlot;
@@ -30,7 +28,7 @@ function getItemId(item: CalendarDisplayItem): string {
 function getItemChannels(item: CalendarDisplayItem): ChannelKey[] {
   // A Google post's tile (see src/lib/google-posts/tile.ts) is not a content item and has no platform.
   if (isGoogleTile(item)) return ['google'];
-  return getItemPlatforms(item);
+  return getPostPlatforms(item);
 }
 
 function getItemTitle(item: CalendarDisplayItem): string {
@@ -59,16 +57,6 @@ function getItemPlacement(item: CalendarDisplayItem): MediaPlacement {
     placement: item.placement,
     contentType: item.contentType,
   });
-}
-
-function getItemPlatforms(item: CalendarDisplayItem): CreatablePlatform[] {
-  if (isMaterialised(item)) return isCreatablePlatform(item.platform) ? [item.platform] : [];
-  if (item.platform) return isCreatablePlatform(item.platform) ? [item.platform] : [];
-
-  const draft = item.bodyDraft as Record<string, unknown> | null;
-  const platforms = draft?.platforms;
-  if (!Array.isArray(platforms)) return [];
-  return platforms.filter(isCreatablePlatform);
 }
 
 /** Map ContentStatus to DesignStatus for the Status chip */

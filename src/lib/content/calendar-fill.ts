@@ -1130,10 +1130,11 @@ export async function planCalendarFill(deps: CalendarFillDeps, options: Calendar
     mediaIds: string[],
     extra: { campaign?: CampaignSlotPlan; modifier?: string },
   ): Promise<{ result: WriteCopyResult | null; failure: string }> => {
-    const media = mediaIds.length ? await loadMediaMetadata(db, accountId, mediaIds) : [];
     let failure = '';
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       try {
+        // Read inside the attempt: a failure loses this post only, not the whole run.
+        const media = mediaIds.length ? await loadMediaMetadata(db, accountId, mediaIds) : [];
         const result = await write({ brief, brand, accountId, scheduledAt, slotLabel, media, ...extra });
         log(`Wrote ${label}`);
         return { result, failure: '' };

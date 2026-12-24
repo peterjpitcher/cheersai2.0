@@ -47,7 +47,7 @@ function TopRailSignOutButton() {
 
 /**
  * 52px sticky top navigation header.
- * Desktop: brand wordmark + 7 nav items + notification bell + venue chip.
+ * Desktop: brand wordmark + nav items (scrolls when narrow) + notification bell + venue chip.
  * Mobile (< 640px): brand wordmark + right-side actions only (nav hidden, BottomNav handles it).
  */
 export function TopRail({ notificationCount = 0, signOutAction }: TopRailProps) {
@@ -62,14 +62,14 @@ export function TopRail({ notificationCount = 0, signOutAction }: TopRailProps) 
       style={{ borderBottomColor: 'var(--c-line)' }}
     >
       {/* Left: Brand + Nav */}
-      <div className="flex items-center gap-6">
+      <div className="flex min-w-0 items-center gap-6">
         {/* Brand wordmark */}
-        <Link href="/planner" className="flex items-center">
+        <Link href="/planner" className="flex shrink-0 items-center">
           <Image src="/brand/cheers-logo-horizontal-480.png" alt="Cheers by Orange Jelly" width={105} height={36} priority />
         </Link>
 
         {/* Desktop nav items -- hidden on mobile */}
-        <nav className="hidden items-center gap-1 sm:flex" aria-label="Main navigation">
+        <nav className="hidden min-w-0 items-center gap-1 overflow-x-auto whitespace-nowrap py-2 sm:flex" aria-label="Main navigation">
           {navItems.map((item) => {
             const active = isNavActive(item.href, pathname);
 

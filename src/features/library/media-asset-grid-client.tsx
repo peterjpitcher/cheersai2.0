@@ -1,6 +1,7 @@
 "use client";
 
 import clsx from "clsx";
+import { MAX_UPLOAD_LABEL, UPLOAD_ACCEPT, UPLOAD_HINT, validateMediaFile } from "@/lib/media/upload";
 import { EyeOff, Loader2, Plus, Trash2 } from "lucide-react";
 import { useCallback, useMemo, useRef, useState, useTransition, type DragEvent } from "react";
 
@@ -168,6 +169,14 @@ export function MediaAssetGridClient({
         { id: tempId, name: file.name, status: "uploading" },
         ...prev,
       ]);
+
+      const problem = validateMediaFile(file);
+      if (problem) {
+        setUploading((prev) =>
+          prev.map((item) => (item.id === tempId ? { ...item, status: "error", error: problem.message } : item)),
+        );
+        continue;
+      }
 
       try {
         const { assetId, uploadUrl, storagePath, derivativeUploadUrls, mediaType } = await requestMediaUpload({
@@ -608,6 +617,56 @@ export function MediaAssetGridClient({
   /*  Render                                                             */
   /* ------------------------------------------------------------------ */
 
+  // A real button, so it can be reached by touch and keyboard. Rendered in the
+  // first tag group, or on its own when there is nothing to show.
+  const uploadTile = (
+    <div>
+      <button
+        type="button"
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        onClick={() => fileInputRef.current?.click()}
+        className={clsx(
+          "group/upload flex h-full min-h-[220px] w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-[var(--r-lg)] border-[1.5px] border-dashed p-3 transition",
+          isDragging
+            ? "border-[var(--c-orange)] bg-[var(--c-orange-soft)]"
+            : "border-[var(--c-line-2)] bg-transparent hover:border-[var(--c-orange)] hover:bg-[var(--c-orange-soft)]",
+        )}
+      >
+        <Plus
+          className={clsx(
+            "h-5 w-5 transition",
+            isDragging
+              ? "text-[var(--c-orange)]"
+              : "text-[var(--c-ink-3)] group-hover/upload:text-[var(--c-orange)]",
+          )}
+          aria-hidden="true"
+        />
+        <span
+          className={clsx(
+            "text-[12px] transition",
+            isDragging
+              ? "text-[var(--c-orange)]"
+              : "text-[var(--c-ink-3)] group-hover/upload:text-[var(--c-orange)]",
+          )}
+        >
+          Upload images
+        </span>
+        <span className="text-[11px] text-[var(--c-ink-4)]">Up to {MAX_UPLOAD_LABEL} each</span>
+      </button>
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept={UPLOAD_ACCEPT}
+        className="hidden"
+        aria-label="Upload images"
+        onChange={(event) => void handleFiles(event.target.files)}
+      />
+    </div>
+  );
+
   return (
     <div className="space-y-6">
       {/* ---- Page header ---- */}
@@ -741,9 +800,14 @@ export function MediaAssetGridClient({
       )}
 
       {/* ---- Grid (grouped by tag) ---- */}
-      {filteredLibrary.length === 0 && library.length === 0 ? (
-        <div className="rounded-[var(--r-lg)] border-[1.5px] border-dashed border-[var(--c-line-2)] p-8 text-center text-[13px] text-[var(--c-ink-3)]">
-          Upload media to build your library. Once processed, derivatives (story, square, landscape) will appear here.
+      {filteredLibrary.length === 0 ? (
+        <div className="space-y-3 rounded-[var(--r-lg)] border-[1.5px] border-dashed border-[var(--c-line-2)] p-4 text-center text-[13px] text-[var(--c-ink-3)]">
+          <p>
+            {library.length === 0
+              ? `Upload images to build your library. ${UPLOAD_HINT}.`
+              : "Nothing matches these filters."}
+          </p>
+          {uploadTile}
         </div>
       ) : (
         <div className="space-y-8">
@@ -761,53 +825,11 @@ export function MediaAssetGridClient({
             const gridContent = (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
                 {/* Upload drop-zone tile (first group only) */}
-                {groupIndex === 0 && (
-                  <div
-                    onDragOver={handleDragOver}
-                    onDragLeave={handleDragLeave}
-                    onDrop={handleDrop}
-                    onClick={() => fileInputRef.current?.click()}
-                    className={clsx(
-                      "group/upload flex min-h-[220px] cursor-pointer flex-col items-center justify-center gap-2 rounded-[var(--r-lg)] border-[1.5px] border-dashed transition",
-                      isDragging
-                        ? "border-[var(--c-orange)] bg-[var(--c-orange-soft)]"
-                        : "border-[var(--c-line-2)] bg-transparent hover:border-[var(--c-orange)] hover:bg-[var(--c-orange-soft)]",
-                    )}
-                  >
-                    <Plus
-                      className={clsx(
-                        "h-5 w-5 transition",
-                        isDragging
-                          ? "text-[var(--c-orange)]"
-                          : "text-[var(--c-ink-3)] group-hover/upload:text-[var(--c-orange)]",
-                      )}
-                    />
-                    <span
-                      className={clsx(
-                        "text-[12px] transition",
-                        isDragging
-                          ? "text-[var(--c-orange)]"
-                          : "text-[var(--c-ink-3)] group-hover/upload:text-[var(--c-orange)]",
-                      )}
-                    >
-                      Drop or upload
-                    </span>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      multiple
-                      className="hidden"
-                      onChange={(event) => void handleFiles(event.target.files)}
-                    />
-                  </div>
-                )}
+                {groupIndex === 0 && uploadTile}
 
                 {items.map((asset) => {
                   const statusLabel = STATUS_LABEL[asset.processedStatus];
                   const isSelected = selectedIds.has(asset.id);
-                  // Usage count: count how many derived variants exist as a proxy
-                  const usageCount = Object.keys(asset.derivedVariants ?? {}).filter((key) => key !== "pin").length;
-
                   return (
                     <article
                       key={`${tag}-${asset.id}`}
@@ -832,13 +854,6 @@ export function MediaAssetGridClient({
                             disabled={isPending}
                           />
                         </div>
-
-                        {/* Usage pill */}
-                        {usageCount > 0 && (
-                          <span className="absolute right-1.5 top-1.5 z-10 rounded-full bg-[var(--c-orange)] px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                            Used {usageCount}
-                          </span>
-                        )}
 
                         {asset.previewUrl ? (
                           asset.mediaType === "video" ? (

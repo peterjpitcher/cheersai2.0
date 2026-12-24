@@ -9,7 +9,7 @@ import { DateTime } from 'luxon';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import type { ContentItem } from '@/types/content';
 import type { CreatablePlatform } from '@/lib/platforms/registry';
-import { isCreatablePlatform } from '@/lib/platforms/registry';
+import { getDisplayTitle, getPostPlatforms } from '@/lib/content/display-helpers';
 
 export interface Conflict {
   itemA: { id: string; title: string | null; scheduledAt: Date };
@@ -20,52 +20,45 @@ export interface Conflict {
 }
 
 const CONFLICT_WINDOW_MINUTES = 30;
-
-/**
- * Extract platforms from a content item's bodyDraft.
- * Falls back to empty array if bodyDraft is missing or malformed.
- */
-function extractPlatforms(item: ContentItem): CreatablePlatform[] {
-  const draft = item.bodyDraft as Record<string, unknown> | null;
-  if (!draft) return [];
-  const platforms = draft.platforms;
-  if (!Array.isArray(platforms)) return [];
-  return platforms.filter(isCreatablePlatform);
-}
+const FINISHED_STATUSES: ReadonlySet<string> = new Set(['posted', 'published', 'failed']);
 
 /**
  * Detect scheduling conflicts: items on the same platform within 30 minutes.
  *
- * Groups items by platform, sorts by scheduledAt, and checks adjacent pairs.
+ * Groups items by platform and placement (a feed post and its story are meant
+ * to go out together), sorts by scheduledAt, and checks adjacent pairs.
  * Returns a Conflict entry for each pair that violates the 30-minute window.
  */
 export function detectConflicts(items: ContentItem[]): Conflict[] {
-  // Filter to items that actually have a valid scheduledAt
+  // Filter to items with a valid scheduledAt that are still to go out: a clash
+  // between posts that have been sent, or have failed, cannot be acted on.
   const scheduled = items.filter(
     (item): item is ContentItem & { scheduledAt: Date } =>
+      !FINISHED_STATUSES.has(item.status) &&
       item.scheduledAt instanceof Date && !isNaN(item.scheduledAt.getTime()),
   );
 
   // Build a list of (item, platform) pairs for grouping
   const entries: Array<{ item: ContentItem & { scheduledAt: Date }; platform: CreatablePlatform }> = [];
   for (const item of scheduled) {
-    const platforms = extractPlatforms(item);
+    const platforms = getPostPlatforms(item);
     for (const platform of platforms) {
       entries.push({ item, platform });
     }
   }
 
-  // Group by platform
-  const byPlatform = new Map<CreatablePlatform, Array<ContentItem & { scheduledAt: Date }>>();
+  // Group by platform and placement
+  const groups = new Map<string, { platform: CreatablePlatform; group: Array<ContentItem & { scheduledAt: Date }> }>();
   for (const { item, platform } of entries) {
-    const group = byPlatform.get(platform) ?? [];
-    group.push(item);
-    byPlatform.set(platform, group);
+    const key = `${platform}:${item.placement ?? 'feed'}`;
+    const entry = groups.get(key) ?? { platform, group: [] };
+    entry.group.push(item);
+    groups.set(key, entry);
   }
 
   const conflicts: Conflict[] = [];
 
-  for (const [platform, group] of byPlatform) {
+  for (const { platform, group } of groups.values()) {
     // Sort by scheduledAt ascending using timezone-aware comparison
     const sorted = [...group].sort((a, b) => {
       const dtA = DateTime.fromJSDate(a.scheduledAt, { zone: DEFAULT_TIMEZONE });
@@ -86,7 +79,7 @@ export function detectConflicts(items: ContentItem[]): Conflict[] {
       if (gapMinutes < CONFLICT_WINDOW_MINUTES) {
         // Suggest moving itemB to 30 minutes after itemA
         const suggestedTime = dtA.plus({ minutes: CONFLICT_WINDOW_MINUTES });
-        const suggestion = `Move '${itemB.title ?? 'Untitled'}' to ${suggestedTime.toFormat('HH:mm')}`;
+        const suggestion = `Move '${getDisplayTitle(itemB)}' to ${suggestedTime.toFormat('HH:mm')}`;
 
         conflicts.push({
           itemA: { id: itemA.id, title: itemA.title, scheduledAt: itemA.scheduledAt },
