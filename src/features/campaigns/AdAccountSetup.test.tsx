@@ -12,13 +12,14 @@ const replaceMock = vi.hoisted(() => vi.fn());
 const refreshMock = vi.hoisted(() => vi.fn());
 const toastErrorMock = vi.hoisted(() => vi.fn());
 const toastSuccessMock = vi.hoisted(() => vi.fn());
+const url = vi.hoisted(() => ({ query: "ads_step=select_account" }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
     replace: replaceMock,
     refresh: refreshMock,
   }),
-  useSearchParams: () => new URLSearchParams("ads_step=select_account"),
+  useSearchParams: () => new URLSearchParams(url.query),
 }));
 
 vi.mock("@/app/(app)/connections/actions-ads", () => ({
@@ -218,3 +219,39 @@ describe("AdAccountSetup: reconnecting", () => {
   });
 });
 
+
+describe("AdAccountSetup: campaigns the app can no longer reach", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.restoreAllMocks();
+    url.query = "ads_step=select_account";
+  });
+
+  const setUp = { ...baseStatus, setupComplete: true };
+
+  it("lets an owner confirm they are stopped, then signs in again saying so", async () => {
+    url.query = "ads_error=confirm_stopped";
+    startAdsOAuthMock.mockResolvedValue({ url: "#meta" });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<AdAccountSetup initialStatus={setUp} canManage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "I have stopped them, carry on" }));
+
+    await waitFor(() => expect(startAdsOAuthMock).toHaveBeenCalledWith({ campaignsStopped: true }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Ads Manager"));
+  });
+
+  it("disconnects only after the same confirmation", async () => {
+    disconnectAdAccountMock
+      .mockResolvedValueOnce({ needsConfirmation: true, error: "Stop them in Ads Manager first." })
+      .mockResolvedValueOnce({ success: true });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<AdAccountSetup initialStatus={setUp} canManage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+
+    await waitFor(() => expect(disconnectAdAccountMock).toHaveBeenLastCalledWith({ campaignsStopped: true }));
+    expect(confirm).toHaveBeenLastCalledWith("Stop them in Ads Manager first.");
+  });
+});

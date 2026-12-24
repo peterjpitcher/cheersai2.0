@@ -38,6 +38,7 @@ vi.mock('@/lib/connections/token-exchange', async (importOriginal) => ({
   exchangeCodeForUserToken: (...args: unknown[]) => mockExchangeCodeForUserToken(...args),
   fetchManagedPages: (...args: unknown[]) => mockFetchManagedPages(...args),
   readPageTokenExpiry: (token: unknown) => mockReadPageTokenExpiry(token),
+  canPublishToInstagram: async () => true,
 }));
 
 const mockStoreEncryptedToken = vi.fn();
@@ -351,6 +352,20 @@ describe('completeOAuthConnect', () => {
     expect(mockStoreEncryptedToken).toHaveBeenCalledWith(row?.id, 'access', 'page-token-1');
     expect(db.rows('oauth_states')[0].used_at).not.toBeNull();
     expect(db.rejected).toEqual([]);
+  });
+
+  it.each([
+    ['facebook', page('1', { tasks: ['ADVERTISE'] }), CONNECT_FINISH_MESSAGES.noFacebookPostPermission],
+    ['instagram', withInstagram('1', { tasks: ['ADVERTISE'] }), CONNECT_FINISH_MESSAGES.noInstagramPostPermission],
+  ] as const)('connects nothing when the only %s Page cannot be posted to', async (provider, only, message) => {
+    seedState({ provider });
+    mockFetchManagedPages.mockResolvedValue([only]);
+
+    const result = await completeOAuthConnect(provider, 'code', 'valid-state');
+
+    expect(result).toEqual({ success: false, error: message });
+    expect(db.rows('social_connections')).toHaveLength(0);
+    expect(mockStoreEncryptedToken).not.toHaveBeenCalled();
   });
 
   it('refreshes a connected Instagram on the same Page from the Facebook sign-in', async () => {

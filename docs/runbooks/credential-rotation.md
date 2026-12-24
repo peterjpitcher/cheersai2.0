@@ -62,8 +62,22 @@ connection is marked anyway, finish the steps, reconnect it and retry the post.
    npm run ops:rotate-vault-key
    npm run ops:rotate-vault-key -- --apply
    ```
-   `failed` must be empty. A row listed there was already unreadable or could not be
-   written: run it again, and if it stays, that connection has to be reconnected.
+   Before the dry run, count the rows there are to move, in the SQL editor:
+   ```sql
+   select (select count(*) from public.token_vault)
+        + (select count(*) from public.meta_ad_account_tokens)
+        + (select count(*) from public.management_app_connections
+           where coalesce(api_key_encrypted, '') <> '') as expected;
+   ```
+   On both runs `changed` plus `current` must equal that number, and on the first apply
+   `changed` must be above 0. If not, stop: you are pointed at the wrong database or the
+   wrong version. The script refuses to start unless `TOKEN_VAULT_KEY_VERSION` is set,
+   every older version it finds has its `TOKEN_VAULT_KEY_V{N}`, and the keys differ.
+
+   `failed` must be empty. A row listed there could not be read with the key for its
+   version, or could not be written: run it again, and if it stays, that connection has
+   to be reconnected. `changedMeanwhile` must be empty too: a row listed there was
+   replaced while the script ran, so run it again.
 5. Immediately set the new key for the edge function. Supabase applies a new secret
    without a redeploy; watch the next post to confirm it.
    ```bash

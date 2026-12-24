@@ -70,9 +70,9 @@ describe('rotating the vault key', () => {
 
     // Step 4: dry run, then apply.
     const dryRun = await reencryptAll(db.client as never, { apply: false });
-    expect(dryRun).toEqual({ changed: 4, current: 0, failed: [] });
+    expect(dryRun).toEqual({ changed: 4, current: 0, failed: [], changedMeanwhile: [] });
     expect(read().every((row) => row.keyVersion === 1)).toBe(true);
-    expect(await reencryptAll(db.client as never, { apply: true })).toEqual({ changed: 4, current: 0, failed: [] });
+    expect(await reencryptAll(db.client as never, { apply: true })).toEqual({ changed: 4, current: 0, failed: [], changedMeanwhile: [] });
     expect(appReads(read())).toEqual(PLAIN);
 
     // Between the re-encrypt and step 5 the function, still on the old key, can read nothing.
@@ -82,7 +82,60 @@ describe('rotating the vault key', () => {
     expect(await functionReads(read(), NEW_KEY)).toEqual(PLAIN);
     appKeys({ key: NEW_KEY, version: '2' });
     expect(appReads(read())).toEqual(PLAIN);
-    expect(await reencryptAll(db.client as never, { apply: false })).toEqual({ changed: 0, current: 4, failed: [] });
+    expect(await reencryptAll(db.client as never, { apply: false })).toEqual({ changed: 0, current: 4, failed: [], changedMeanwhile: [] });
+  });
+
+  it.each([
+    ['the new version is not stated', { key: NEW_KEY, version: '', v1: OLD_KEY }, /TOKEN_VAULT_KEY_VERSION/],
+    ['an older version has no key', { key: NEW_KEY, version: '2' }, /TOKEN_VAULT_KEY_V1/],
+    ['the old and new keys are the same', { key: OLD_KEY, version: '2', v1: OLD_KEY }, /same/],
+  ])('refuses, writing nothing, when %s', async (_label, vars, message) => {
+    const { db, read } = world();
+    appKeys(vars);
+    const before = read();
+
+    await expect(reencryptAll(db.client as never, { apply: true })).rejects.toThrow(message);
+    expect(read()).toEqual(before);
+  });
+
+  it('lists a row already on the current version that the current key cannot read', async () => {
+    const { db } = world();
+    appKeys({ key: NEW_KEY, version: '1' });
+
+    const result = await reencryptAll(db.client as never, { apply: false });
+
+    expect(result.current).toBe(0);
+    expect(result.failed).toHaveLength(4);
+  });
+
+  it('leaves a row that changed while it was working, and says to run again', async () => {
+    const { db, tables } = world();
+    appKeys({ key: NEW_KEY, version: '2', v1: OLD_KEY });
+    const from = db.client.from.bind(db.client);
+    const meanwhile = {
+      from(table: string) {
+        const builder = from(table) as unknown as Record<string, (value: unknown) => unknown>;
+        const update = builder.update!;
+        builder.update = (value: unknown) => {
+          // A reconnect lands between the read and this write.
+          if (table === 'meta_ad_account_tokens') tables[table]![0]!.ciphertext = 'newer';
+          if (table === 'management_app_connections') tables[table]![0]!.api_key_encrypted = 'newer';
+          return update(value);
+        };
+        return builder;
+      },
+    };
+
+    const result = await reencryptAll(meanwhile as never, { apply: true });
+
+    expect(result).toEqual({
+      changed: 2,
+      current: 0,
+      failed: [],
+      changedMeanwhile: ['meta_ad_account_tokens a1', 'management_app_connections acc-1'],
+    });
+    expect(tables.meta_ad_account_tokens![0]).toMatchObject({ ciphertext: 'newer', key_version: 1 });
+    expect(tables.management_app_connections![0]!.api_key_encrypted).toBe('newer');
   });
 
   it('names a row it cannot read and leaves it as it was', async () => {
@@ -92,7 +145,7 @@ describe('rotating the vault key', () => {
 
     const result = await reencryptAll(db.client as never, { apply: true });
 
-    expect(result).toEqual({ changed: 3, current: 0, failed: ['token_vault v1'] });
+    expect(result).toEqual({ changed: 3, current: 0, failed: ['token_vault v1'], changedMeanwhile: [] });
     expect(tables.token_vault![0]!.key_version).toBe(1);
   });
 });

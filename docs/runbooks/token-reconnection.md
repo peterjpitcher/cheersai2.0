@@ -33,7 +33,8 @@
 1. Navigate to /connections
 2. Click "Reconnect" on the card ("Connect" if it was disconnected).
 3. Complete the sign-in. One Facebook sign-in also refreshes an Instagram account on the same Page.
-4. Leave every permission switched on. A sign-in without the posting permissions is refused and the old connection stays as it was.
+4. Leave every permission switched on. A sign-in without the posting permissions is refused. Facebook may have withdrawn the earlier
+   permission too, so posting may stop until you reconnect with everything switched on.
 5. Check the card says "Connected".
 6. Do not click "Change Page" unless the Page is wrong, and do not remove the app in Facebook's settings: that deletes every Meta token, including the paid-ads one.
 

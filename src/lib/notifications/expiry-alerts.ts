@@ -63,7 +63,10 @@ export function expiryEmail(expiry: ExpiringSignIn, displayName: string | null):
 
 type ExpiryNotice = NoticeRow & { account_id: string; resource_type: string | null };
 
-/** When the notice's sign-in runs out now, or null when it is gone. */
+/**
+ * When the notice's sign-in runs out now. Null when there is nothing to warn
+ * about: it is gone, already needs reconnecting, or holds no token.
+ */
 async function currentExpiry(
   db: SupabaseClient,
   notice: ExpiryNotice,
@@ -77,22 +80,39 @@ async function currentExpiry(
       .eq('id', notice.resource_id)
       .maybeSingle<{ token_expires_at: string | null }>();
     if (error) return { error: true };
-    return data ? { label: 'Meta Ads', ads: true, expiresAt: data.token_expires_at } : null;
+    if (!data) return null;
+    const { data: token, error: tokenError } = await db
+      .from('meta_ad_account_tokens')
+      .select('token_type')
+      .eq('account_id', notice.account_id)
+      .eq('token_type', 'access')
+      .maybeSingle();
+    if (tokenError) return { error: true };
+    return token ? { label: 'Meta Ads', ads: true, expiresAt: data.token_expires_at } : null;
   }
 
   const { data, error } = await db
     .from('social_connections')
-    .select('provider, token_expires_at, expires_at, metadata')
+    .select('provider, status, token_expires_at, expires_at, metadata')
     .eq('account_id', notice.account_id)
     .eq('id', notice.resource_id)
     .maybeSingle<{
       provider: string;
+      status: string;
       token_expires_at: string | null;
       expires_at: string | null;
       metadata: Record<string, unknown> | null;
     }>();
   if (error) return { error: true };
-  if (!data) return null;
+  if (!data || data.status === 'needs_action') return null;
+  const { data: token, error: tokenError } = await db
+    .from('token_vault')
+    .select('token_type')
+    .eq('social_connection_id', notice.resource_id)
+    .eq('token_type', 'access')
+    .maybeSingle();
+  if (tokenError) return { error: true };
+  if (!token) return null;
   // LinkedIn and Pinterest renew themselves until the refresh token runs out.
   const refresh = data.metadata?.refreshTokenExpiresAt;
   const refreshLeft = typeof refresh === 'string' ? Date.parse(refresh) - now : Number.NaN;

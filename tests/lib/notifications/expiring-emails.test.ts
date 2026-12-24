@@ -27,6 +27,8 @@ function world(extra: Record<string, Row[]> = {}) {
     notifications: [],
     social_connections: [{ id: 'c-pin', account_id: 'a1', provider: 'pinterest', status: 'active', token_expires_at: at(40), expires_at: null, metadata: { refreshTokenExpiresAt: at(3) }, access_token: null }],
     meta_ad_accounts: [{ id: 'ad-1', account_id: 'a1', token_expires_at: at(3) }],
+    token_vault: [{ social_connection_id: 'c-pin', token_type: 'access' }],
+    meta_ad_account_tokens: [{ account_id: 'a1', token_type: 'access' }],
     ...extra,
   });
 }
@@ -89,6 +91,22 @@ describe('expiring connection emails', () => {
 
     expect(sent()).toHaveLength(2);
     expect(sent()[1]!.subject).toBe('Reconnect your Meta Ads within 3 days');
+  });
+
+  it('says nothing about a connection that already needs reconnecting, or holds no token', async () => {
+    const db = world();
+    db.tables.social_connections![0]!.status = 'needs_action';
+    db.tables.meta_ad_account_tokens!.length = 0;
+    await raise(db, AD_ACCOUNT_RESOURCE, 'ad-1');
+    await raise(db, 'connection', 'c-pin');
+
+    await tellOwners(db.client as never);
+    db.tables.social_connections![0]!.status = 'active';
+    db.tables.token_vault!.length = 0;
+    await tellOwners(db.client as never);
+
+    // Other emails, about the broken connection itself, are not this one.
+    expect(sent().filter((email) => email.html.includes('runs out'))).toEqual([]);
   });
 
   it('waits until four days before', async () => {

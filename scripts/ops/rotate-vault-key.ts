@@ -18,7 +18,7 @@ async function main(): Promise<void> {
   const db = createClient(url, serviceRoleKey, { auth: { persistSession: false } });
   const result = await reencryptAll(db, { apply });
   console.log(JSON.stringify({ apply, ...result }));
-  process.exit(result.failed.length ? 1 : 0);
+  process.exit(result.failed.length || result.changedMeanwhile.length ? 1 : 0);
 }
 
 main().catch((error: unknown) => {

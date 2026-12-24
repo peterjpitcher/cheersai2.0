@@ -22,6 +22,9 @@ interface AdAccountSetupProps {
   canManage: boolean;
 }
 
+const STOPPED_CONFIRMATION =
+  "Have you stopped every campaign in Ads Manager? CheersAI cannot pause them, so anything still running carries on spending.";
+
 const DISCONNECT_CONFIRMATION =
   "Disconnect Meta Ads? CheersAI will delete its access to your ad account and your Conversions API token. " +
   "You won't be able to create or manage campaigns, and booking conversions stop reaching Meta, until you reconnect and re-enter the token.";
@@ -87,10 +90,10 @@ export function AdAccountSetup({ initialStatus, canManage }: AdAccountSetupProps
       });
   }, [isConnected, initialStatus.setupComplete, canManage]);
 
-  const handleConnectClick = () => {
+  const handleConnectClick = (campaignsStopped = false) => {
     startOAuthTransition(async () => {
       try {
-        const result = await startAdsOAuth();
+        const result = await (campaignsStopped ? startAdsOAuth({ campaignsStopped }) : startAdsOAuth());
         if (!result?.url) {
           toast.error("Could not open Facebook", { description: TRY_AGAIN });
           return;
@@ -131,7 +134,11 @@ export function AdAccountSetup({ initialStatus, canManage }: AdAccountSetupProps
 
     startDisconnectTransition(async () => {
       try {
-        const result = await disconnectAdAccount();
+        let result = await disconnectAdAccount();
+        if (result.needsConfirmation) {
+          if (!window.confirm(result.error)) return;
+          result = await disconnectAdAccount({ campaignsStopped: true });
+        }
         if (result.error) {
           toast.error("Could not disconnect Meta Ads", { description: result.error });
           return;
@@ -163,12 +170,28 @@ export function AdAccountSetup({ initialStatus, canManage }: AdAccountSetupProps
     canManage ? (
       <button
         type="button"
-        onClick={handleConnectClick}
+        onClick={() => handleConnectClick()}
         disabled={isPendingOAuth}
         className="min-h-11 shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60"
         style={{ backgroundColor: 'var(--c-orange)', color: 'white' }}
       >
         {isPendingOAuth ? "Redirecting…" : label}
+      </button>
+    ) : null;
+
+  // Neither the old sign-in nor the new one can reach the campaigns' ad account.
+  const stoppedButton =
+    canManage && adsError === "confirm_stopped" ? (
+      <button
+        type="button"
+        onClick={() => {
+          if (window.confirm(STOPPED_CONFIRMATION)) handleConnectClick(true);
+        }}
+        disabled={isPendingOAuth}
+        className="min-h-11 shrink-0 rounded-full border px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60"
+        style={{ borderColor: 'var(--c-claret)', color: 'var(--c-claret)', backgroundColor: 'var(--c-card)' }}
+      >
+        I have stopped them, carry on
       </button>
     ) : null;
 
@@ -205,6 +228,7 @@ export function AdAccountSetup({ initialStatus, canManage }: AdAccountSetupProps
           </p>
         </div>
         <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+          {stoppedButton}
           {connectButton("Reconnect")}
           {disconnectButton}
         </div>
@@ -280,6 +304,7 @@ export function AdAccountSetup({ initialStatus, canManage }: AdAccountSetupProps
         )}
 
         <div className="flex flex-col gap-2 sm:flex-row">
+          {stoppedButton}
           {connectButton("Reconnect")}
           {disconnectButton}
         </div>
@@ -288,5 +313,10 @@ export function AdAccountSetup({ initialStatus, canManage }: AdAccountSetupProps
   }
 
   // Not connected: show the connect button
-  return connectButton("Connect Meta Ads");
+  return (
+    <div className="flex flex-col gap-2 sm:flex-row">
+      {stoppedButton}
+      {connectButton("Connect Meta Ads")}
+    </div>
+  );
 }

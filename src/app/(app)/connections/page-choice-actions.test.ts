@@ -26,6 +26,7 @@ vi.mock('@/lib/connections/token-exchange', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/connections/token-exchange')>()),
   fetchManagedPages: (...args: unknown[]) => mockFetchManagedPages(...args),
   readPageTokenExpiry: async () => null,
+  canPublishToInstagram: async () => true,
 }));
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
@@ -227,7 +228,7 @@ describe('choosePageForConnection: Facebook and Instagram stay on one Page', () 
     expect(storedToken('instagram-conn')).toBe('page-token-2');
   });
 
-  it('leaves Instagram alone when it is already on the chosen Page, or not connected', async () => {
+  it('leaves Instagram as it was, and says so, when the sign-in did not allow posting to it', async () => {
     seedConnection('instagram', { pageId: '2', igBusinessId: 'ig-2' });
     const token = await pendingChoice([page('1'), withInstagram('2')], { instagramPageId: '2' });
     mockFetchManagedPages.mockResolvedValue([page('1'), withInstagram('2')]);
@@ -235,7 +236,7 @@ describe('choosePageForConnection: Facebook and Instagram stay on one Page', () 
 
     const result = await choosePageForConnection({ choice: token, pageId: '2' });
 
-    expect(result.notice).toBeUndefined();
+    expect(result.notice).toContain('Instagram was not refreshed');
     expect(connectionRow('instagram')).toEqual(before);
   });
 

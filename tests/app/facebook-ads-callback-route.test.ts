@@ -11,6 +11,10 @@ const mocks = vi.hoisted(() => ({
   existing: vi.fn(),
   update: vi.fn(),
   spending: vi.fn(),
+  storedOpens: vi.fn(),
+  tokenRow: vi.fn(),
+  restoreToken: vi.fn(),
+  deleteTokens: vi.fn(),
 }));
 
 // oauth_states is the in-memory table with production's constraints; the rest stays mocked.
@@ -39,6 +43,12 @@ vi.mock('@/lib/meta/graph', () => ({
 
 vi.mock('@/lib/meta/ad-account-tokens', () => ({
   storeMetaAdAccountToken: mocks.storeMetaAdAccountToken,
+  deleteMetaAdAccountTokens: mocks.deleteTokens,
+}));
+
+vi.mock('@/lib/connections/ads-account-access', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/connections/ads-account-access')>()),
+  storedTokenOpens: mocks.storedOpens,
 }));
 
 vi.mock('@/lib/supabase/service', () => ({
@@ -63,6 +73,10 @@ vi.mock('@/lib/supabase/service', () => ({
           update: mocks.update,
           select: () => ({ eq: () => ({ maybeSingle: async () => (await mocks.existing()) ?? { data: null, error: null } }) }),
         };
+      }
+      if (table === 'meta_ad_account_tokens') {
+        const read = { eq: () => read, maybeSingle: async () => (await mocks.tokenRow()) ?? { data: null, error: null } };
+        return { select: () => read, upsert: mocks.restoreToken };
       }
       throw new Error(`unexpected table ${table}`);
     },
@@ -329,6 +343,9 @@ describe('reconnecting Meta Ads', () => {
       return { eq: async () => ({ error: null }) };
     });
     mocks.spending.mockResolvedValue(0);
+    mocks.storedOpens.mockResolvedValue('yes');
+    mocks.tokenRow.mockResolvedValue({ data: { account_id: ACCOUNT, token_type: 'access', ciphertext: 'old' }, error: null });
+    mocks.restoreToken.mockResolvedValue({ error: null });
     canOpen = new Response(JSON.stringify({ id: 'act_555' }));
     longLived = new Response(JSON.stringify({ access_token: 'long-token', expires_in: 5184000 }));
     permissions = ['ads_management', 'ads_read'];
@@ -387,5 +404,47 @@ describe('reconnecting Meta Ads', () => {
     expect(mocks.storeMetaAdAccountToken).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
   });
-});
 
+  it('asks the owner to confirm the campaigns are stopped when the old sign-in cannot open the account either', async () => {
+    canOpen = denied();
+    mocks.spending.mockResolvedValue(1);
+    mocks.storedOpens.mockResolvedValue('no');
+
+    expect(await go()).toBe('https://cheers.test/connections?ads_error=confirm_stopped');
+    expect(mocks.storeMetaAdAccountToken).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('carries on once that has been confirmed', async () => {
+    canOpen = denied();
+    mocks.spending.mockResolvedValue(1);
+    mocks.storedOpens.mockResolvedValue('no');
+    db.tables.oauth_states![0]!.redirect_to = 'ads:campaigns-stopped';
+
+    expect(await go()).toBe('https://cheers.test/connections?ads_step=select_account');
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ setup_complete: false }));
+  });
+
+  it.each([
+    ['still can', 'wrong_ad_account', 'yes'],
+    ['cannot be checked', 'account_check_failed', 'unknown'],
+  ])('ignores a confirmation when the old sign-in %s open the account', async (_label, code, answer) => {
+    canOpen = denied();
+    mocks.spending.mockResolvedValue(1);
+    mocks.storedOpens.mockResolvedValue(answer);
+    db.tables.oauth_states![0]!.redirect_to = 'ads:campaigns-stopped';
+
+    expect(await go()).toBe(`https://cheers.test/connections?ads_error=${code}`);
+    expect(mocks.storeMetaAdAccountToken).not.toHaveBeenCalled();
+  });
+
+  it('puts the old token back when the connection cannot be updated after the new one is saved', async () => {
+    mocks.update.mockReturnValue({ eq: async () => ({ error: { message: 'timeout' } }) });
+
+    expect(await go()).toBe('https://cheers.test/connections?ads_error=db_error');
+    expect(mocks.restoreToken).toHaveBeenCalledWith(
+      expect.objectContaining({ ciphertext: 'old' }),
+      { onConflict: 'account_id,token_type' },
+    );
+  });
+});

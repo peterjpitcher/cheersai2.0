@@ -3,10 +3,12 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { env } from "@/env";
 import { getCurrentUser } from "@/lib/auth/server";
+import { adAccountOpens, storedTokenOpens } from "@/lib/connections/ads-account-access";
+import { ADS_CAMPAIGNS_STOPPED } from "@/lib/connections/ads-states";
 import { claimOAuthState } from "@/lib/connections/oauth-state";
 import { createLogger } from "@/lib/logging";
 import { toLoggableError } from "@/lib/logging/to-error";
-import { storeMetaAdAccountToken } from "@/lib/meta/ad-account-tokens";
+import { deleteMetaAdAccountTokens, storeMetaAdAccountToken } from "@/lib/meta/ad-account-tokens";
 import { getMetaGraphApiBase } from "@/lib/meta/graph";
 import { redactMetaAccessTokens } from "@/lib/meta/redact";
 import { countCampaignsThatCanSpend } from "@/lib/campaigns/live-spend";
@@ -17,9 +19,6 @@ const SITE_URL = env.client.NEXT_PUBLIC_SITE_URL.replace(/\/$/, "");
 const REDIRECT_URI = `${SITE_URL}/api/oauth/facebook-ads/callback`;
 
 const logger = createLogger("connections");
-
-/** Meta's "try again later" and rate-limit codes: not an answer about access. */
-const BUSY_CODES = new Set([1, 2, 4, 17, 341, 613, 80004]);
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const url = new URL(request.url);
@@ -38,12 +37,18 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   // choice (which carries an encrypted auth_code) is never a login check.
   const { data: oauthState, error: stateError } = await supabase
     .from("oauth_states")
-    .select("id, account_id, used_at, created_by")
+    .select("id, account_id, used_at, created_by, redirect_to")
     .eq("state", state)
     .eq("provider", "facebook")
     .is("auth_code", null)
     .gt("expires_at", new Date().toISOString())
-    .maybeSingle<{ id: string; account_id: string | null; used_at: string | null; created_by: string | null }>();
+    .maybeSingle<{
+      id: string;
+      account_id: string | null;
+      used_at: string | null;
+      created_by: string | null;
+      redirect_to: string | null;
+    }>();
 
   if (stateError || !oauthState) {
     logger.error("state lookup failed", toLoggableError(stateError));
@@ -181,18 +186,16 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     // A reconnect keeps the chosen ad account when the new sign-in can still open it.
     let keepAccount = false;
     if (existing?.meta_account_id) {
-      const params = new URLSearchParams({ fields: "id", access_token: accessToken });
-      const account = await metaGet(`${graphBase}/${existing.meta_account_id}?${params.toString()}`);
-      keepAccount = account.ok && typeof account.json?.id === "string";
-      if (!keepAccount) {
-        const errorCode = (account.json?.error as { code?: number } | undefined)?.code;
-        if (account.ok || account.status >= 500 || (errorCode !== undefined && BUSY_CODES.has(errorCode))) {
-          return adsError("account_check_failed");
-        }
-        // Without this account the app could not pause what is spending on it.
-        if ((await countCampaignsThatCanSpend(supabase, accountId)) > 0) {
-          return adsError("wrong_ad_account");
-        }
+      const opens = await adAccountOpens(existing.meta_account_id, accessToken);
+      keepAccount = opens === "yes";
+      if (opens === "unknown") return adsError("account_check_failed");
+      // Without this account the app could not pause what is spending on it.
+      if (!keepAccount && (await countCampaignsThatCanSpend(supabase, accountId)) > 0) {
+        const before = await storedTokenOpens(supabase, accountId, existing.meta_account_id);
+        if (before === "yes") return adsError("wrong_ad_account");
+        if (before === "unknown") return adsError("account_check_failed");
+        // Neither sign-in can reach it: only the owner can say it is safe.
+        if (oauthState.redirect_to !== ADS_CAMPAIGNS_STOPPED) return adsError("confirm_stopped");
       }
     }
 
@@ -214,6 +217,22 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       }
     }
 
+    // The saved token, as stored, to put back if the row cannot be updated.
+    let previous: Record<string, unknown> | null = null;
+    if (existing) {
+      const { data, error } = await supabase
+        .from("meta_ad_account_tokens")
+        .select("account_id, token_type, ciphertext, iv, tag, key_version")
+        .eq("account_id", accountId)
+        .eq("token_type", "access")
+        .maybeSingle<Record<string, unknown>>();
+      if (error) {
+        logger.error("could not read the saved Meta Ads token", toLoggableError(error), { accountId });
+        return adsError("db_error");
+      }
+      previous = data;
+    }
+
     try {
       await storeMetaAdAccountToken(supabase, accountId, "access", accessToken);
     } catch (storeError) {
@@ -228,6 +247,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         .eq("account_id", accountId);
       if (updateError) {
         logger.error("could not update the Meta Ads connection", toLoggableError(updateError), { accountId });
+        await restoreAdsToken(supabase, accountId, previous);
         return adsError("db_error");
       }
     }
@@ -236,6 +256,25 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   } catch (error) {
     logger.error("unexpected error", toLoggableError(error));
     return adsError("unexpected_error");
+  }
+}
+
+async function restoreAdsToken(
+  supabase: ReturnType<typeof createServiceSupabaseClient>,
+  accountId: string,
+  previous: Record<string, unknown> | null,
+): Promise<void> {
+  try {
+    if (!previous) {
+      await deleteMetaAdAccountTokens(supabase, [accountId], ["access"]);
+      return;
+    }
+    const { error } = await supabase
+      .from("meta_ad_account_tokens")
+      .upsert(previous, { onConflict: "account_id,token_type" });
+    if (error) throw new Error(error.message);
+  } catch (error) {
+    logger.error("could not put the previous Meta Ads token back", toLoggableError(error), { accountId });
   }
 }
 

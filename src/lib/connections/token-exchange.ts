@@ -41,6 +41,18 @@ const REQUIRED_PERMISSIONS: Record<Provider, Array<{ permissions: string[]; mess
 };
 
 /** A permission posting needs was not given. The message is owner-readable. */
+/** True when this token can read the Instagram account's posting limit, as the sender does before posting. */
+export async function canPublishToInstagram(igBusinessId: string, accessToken: string): Promise<boolean> {
+  try {
+    const params = new URLSearchParams({ fields: "config,quota_usage", access_token: accessToken });
+    const { ok } = await metaGet(`${GRAPH_BASE}/${igBusinessId}/content_publishing_limit?${params.toString()}`);
+    return ok;
+  } catch (error) {
+    logger.warn("Instagram posting limit could not be read", { reason: toLoggableError(error).message });
+    return false;
+  }
+}
+
 export class MissingPermissionError extends Error {
   constructor(message: string) {
     super(message);

@@ -86,6 +86,33 @@ describe('reconnecting', () => {
     expect(db.rows('token_vault')).toEqual([]);
   });
 
+  it('tries once more to put the old token back', async () => {
+    db.fail('social_connections', 'update', 1);
+    db.fail('token_vault', 'upsert', 1, { skip: 1 });
+
+    expect((await save('new-token', '2')).success).toBe(false);
+    expect(storedToken()).toBe('old-token');
+    expect(row().status).toBe('active');
+  });
+
+  it.each([
+    ['the same Page', '1', 'active'],
+    ['another Page', '2', 'needs_action'],
+  ])('when the old token cannot be put back, a reconnect to %s leaves it %s', async (_label, pageId, status) => {
+    db.fail('social_connections', 'update', 1);
+    db.fail('token_vault', 'upsert', 2, { skip: 1 });
+
+    expect((await save('new-token', pageId)).success).toBe(false);
+    expect(row().status).toBe(status);
+  });
+
+  it('keeps no token in the older plain column', async () => {
+    db.tables.social_connections![0]!.access_token = 'plain-old';
+
+    expect((await save('new-token')).success).toBe(true);
+    expect(row().access_token).toBeNull();
+  });
+
   it('stores the new one, clearing the older expiry column', async () => {
     db.tables.social_connections![0]!.expires_at = '2020-01-01T00:00:00.000Z';
 
@@ -100,27 +127,53 @@ describe('one Meta sign-in', () => {
   const page = { id: '1', name: 'Page 1', accessToken: 'fresh-token', tasks: ['CREATE_CONTENT'], instagram: { id: 'ig-1', username: 'pub', name: null } };
   const scopes = ['instagram_basic', 'instagram_content_publish'];
 
-  async function follow(grantedScopes: string[], pageId = '1') {
+  async function follow(grantedScopes: string[], pageId = '1', storedInstagram = 'ig-1') {
     await saveProviderConnection(db.client(), {
       accountId: ACCOUNT,
       provider: 'instagram',
-      exchange: { ...exchange('old-instagram', pageId), metadata: { pageId, igBusinessId: 'ig-1' } },
+      exchange: { ...exchange('old-instagram', pageId), metadata: { pageId, igBusinessId: storedInstagram } },
       scopes: [],
     });
     const connections = await loadBrandConnections(db.client(), ACCOUNT);
     return refreshInstagramFromFacebook(db.client(), { accountId: ACCOUNT, page, grantedScopes, metaUserId: null, connections });
   }
 
-  it('refreshes Instagram on the same Page', async () => {
+  const probe = vi.fn<(url: string) => Promise<Response>>();
+  beforeEach(() => {
+    probe.mockReset().mockResolvedValue(new Response(JSON.stringify({ data: [] })));
+    vi.stubGlobal('fetch', probe);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('refreshes Instagram on the same Page, once the new token has read its posting limit', async () => {
     expect(await follow(scopes)).toBe('refreshed');
     expect(storedToken('instagram')).toBe('fresh-token');
+    expect(probe.mock.calls[0]![0]).toContain('/ig-1/content_publishing_limit?');
+    expect(probe.mock.calls[0]![0]).toContain('access_token=fresh-token');
+  });
+
+  it('says nothing about an Instagram on another Page', async () => {
+    expect(await follow(scopes, '9')).toBe('skipped');
+    expect(storedToken('instagram')).toBe('old-instagram');
+  });
+
+  it('keeps the working token when posting to Instagram was not allowed', async () => {
+    expect(await follow([])).toBe('failed');
+    expect(storedToken('instagram')).toBe('old-instagram');
+  });
+
+  it('keeps the working token when the Page now has another Instagram account', async () => {
+    expect(await follow(scopes, '1', 'ig-other')).toBe('failed');
+    expect(storedToken('instagram')).toBe('old-instagram');
+    expect(row('instagram').metadata).toMatchObject({ igBusinessId: 'ig-other' });
   });
 
   it.each([
-    ['posting to Instagram was not allowed', [], '1'],
-    ['Instagram is on another Page', scopes, '9'],
-  ])('leaves Instagram alone when %s', async (_label, granted, pageId) => {
-    expect(await follow(granted as string[], pageId as string)).toBe('skipped');
+    ['refuses the read', async () => new Response(JSON.stringify({ error: { code: 10 } }), { status: 400 })],
+    ['cannot be reached', async () => Promise.reject(new Error('offline'))],
+  ])('keeps the working token when Meta %s', async (_label, answer) => {
+    probe.mockImplementation(answer);
+    expect(await follow(scopes)).toBe('failed');
     expect(storedToken('instagram')).toBe('old-instagram');
   });
 });

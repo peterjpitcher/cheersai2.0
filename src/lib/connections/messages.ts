@@ -29,11 +29,13 @@ const ADS_CONNECT_MESSAGES: Record<string, string> = {
   token_exchange_failed: "Facebook did not finish the sign-in. Please click Connect Meta Ads again.",
   token_missing: "Facebook did not finish the sign-in. Please click Connect Meta Ads again.",
   missing_permission:
-    "Facebook did not let CheersAI manage your ads, so nothing was changed. Please click Connect Meta Ads again and leave every option switched on.",
+    "Facebook did not let CheersAI manage your ads. Your campaigns may stop being managed until you click Connect Meta Ads again and leave every option switched on.",
   account_check_failed:
     "Facebook did not answer when we checked your ad account, so nothing was changed. Please try again shortly.",
   wrong_ad_account:
     "That Facebook profile cannot open the ad account your running campaigns use, so nothing was changed. Sign in with a profile that can, or pause the campaigns first.",
+  confirm_stopped:
+    "CheersAI can no longer reach the ad account your campaigns use, so nothing was changed. Stop them in Ads Manager, then confirm below to carry on.",
   db_error: "We could not save your Meta Ads connection. Please click Connect Meta Ads again.",
   unexpected_error: "We could not save your Meta Ads connection. Please click Connect Meta Ads again.",
 };
@@ -72,16 +74,16 @@ export const CONNECT_FINISH_MESSAGES = {
   switchedBrand:
     "You switched brand while Facebook was open, so nothing was changed. Switch back to the brand you started with and click Connect again.",
   missingPageList:
-    "Facebook did not let CheersAI see your Pages, so nothing was changed. Please click Connect again and leave every option switched on.",
+    "Facebook did not let CheersAI see your Pages. Posting may stop until you click Connect again and leave every option switched on.",
   missingPagePosting:
-    "Facebook did not let CheersAI post to your Page, so nothing was changed. Please click Connect again and leave every option switched on.",
+    "Facebook did not let CheersAI post to your Page. Posting may stop until you click Connect again and leave every option switched on.",
   missingInstagram:
-    "Facebook did not let CheersAI post to Instagram, so nothing was changed. Please click Connect again and leave every option switched on.",
+    "Facebook did not let CheersAI post to Instagram. Posting may stop until you click Connect again and leave every option switched on.",
 } as const;
 
 /** Notes added to a successful Page choice. */
 export const CONNECT_NOTICES = {
   instagramMoved: "Instagram moved to the same Page.",
   instagramDisconnected: "Instagram was disconnected, as that Page has no Instagram account CheersAI can post to.",
-  instagramRefreshFailed: "Instagram could not be refreshed at the same time. Check its card below.",
+  instagramRefreshFailed: "Instagram was not refreshed by this sign-in and is as it was. Check its card below.",
 } as const;

@@ -157,10 +157,10 @@ export async function saveProviderConnection(
 
   const { data: existing, error: lookupError } = await supabase
     .from("social_connections")
-    .select("id")
+    .select("id, metadata")
     .eq("account_id", accountId)
     .eq("provider", provider)
-    .maybeSingle<{ id: string }>();
+    .maybeSingle<{ id: string; metadata: Record<string, unknown> | null }>();
 
   if (lookupError) {
     logger.error("social_connections lookup failed", toLoggableError(lookupError), context);
@@ -179,21 +179,23 @@ export async function saveProviderConnection(
       return { success: false, error: CONNECTION_SAVE_MESSAGES.saveFailed };
     }
     const snapshot = (before ?? []) as VaultRow[];
+    const pageChanged = existing.metadata?.pageId !== metadata.pageId;
 
     if (!(await storeTokens(exchange, ref))) {
-      await restoreTokens(supabase, snapshot, exchange, ref);
+      await restoreTokens(supabase, snapshot, exchange, ref, pageChanged);
       return { success: false, error: CONNECTION_SAVE_MESSAGES.secureStoreFailed };
     }
 
     const { error: updateError } = await supabase
       .from("social_connections")
-      .update({ ...fields, status: activeStatus })
+      // The token is in the vault now, so the older plain column is emptied.
+      .update({ ...fields, status: activeStatus, access_token: null })
       .eq("id", existing.id)
       .eq("account_id", accountId);
 
     if (updateError) {
       logger.error("could not update the connection", toLoggableError(updateError), ref);
-      await restoreTokens(supabase, snapshot, exchange, ref);
+      await restoreTokens(supabase, snapshot, exchange, ref, pageChanged);
       return { success: false, error: CONNECTION_SAVE_MESSAGES.saveFailed };
     }
     return { success: true };
@@ -216,7 +218,7 @@ export async function saveProviderConnection(
 
   const { error: statusError } = await supabase
     .from("social_connections")
-    .update({ status: activeStatus })
+    .update({ status: activeStatus, access_token: null })
     .eq("id", connection.id)
     .eq("account_id", accountId);
 
@@ -252,28 +254,35 @@ async function storeTokens(exchange: ProviderTokenExchange, ref: ConnectionRef):
 /**
  * Puts the stored tokens back as they were before a failed reconnect: the old
  * ones restored, and any the reconnect added removed, so a disconnected
- * connection stays disconnected.
+ * connection stays disconnected. Each write is tried twice. If one still fails
+ * and the reconnect was to another Page, the connection is marked for
+ * reconnection, as its token no longer matches the Page it names.
  */
 async function restoreTokens(
   supabase: SupabaseClient,
   snapshot: VaultRow[],
   exchange: ProviderTokenExchange,
   ref: ConnectionRef,
+  pageChanged: boolean,
 ): Promise<void> {
   let error: { message: string } | null = null;
   for (const tokenType of exchange.refreshToken ? ["access", "refresh"] : ["access"]) {
     const previous = snapshot.find((row) => row.token_type === tokenType);
-    const written = previous
-      ? await supabase.from("token_vault").upsert(previous, { onConflict: "social_connection_id,token_type" })
-      : await supabase
-          .from("token_vault")
-          .delete()
-          .eq("social_connection_id", ref.connectionId)
-          .eq("token_type", tokenType);
+    const write = async () =>
+      previous
+        ? await supabase.from("token_vault").upsert(previous, { onConflict: "social_connection_id,token_type" })
+        : await supabase
+            .from("token_vault")
+            .delete()
+            .eq("social_connection_id", ref.connectionId)
+            .eq("token_type", tokenType);
+    let written = await write();
+    if (written.error) written = await write();
     error ??= written.error;
   }
   if (!error) return;
   logger.error("could not put the previous tokens back", toLoggableError(error), ref);
+  if (!pageChanged) return;
   const { error: markError } = await supabase
     .from("social_connections")
     .update({ status: "needs_action" })

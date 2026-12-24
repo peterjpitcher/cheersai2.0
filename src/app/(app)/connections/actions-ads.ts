@@ -18,6 +18,8 @@ import {
 } from "@/lib/meta/ad-account-tokens";
 import { createLogger } from "@/lib/logging";
 import { toLoggableError } from "@/lib/logging/to-error";
+import { storedTokenOpens } from "@/lib/connections/ads-account-access";
+import { ADS_CAMPAIGNS_STOPPED } from "@/lib/connections/ads-states";
 import { metaGet } from "@/lib/connections/token-exchange";
 import { getMetaGraphApiBase } from "@/lib/meta/graph";
 import { redactMetaAccessTokens } from "@/lib/meta/redact";
@@ -37,6 +39,9 @@ const ADS_MESSAGES = {
   accountsFailed: "Facebook did not send your ad accounts. Please try again, or reconnect Meta Ads.",
   selectFailed: "We could not save that ad account. Please try again.",
   accountNotReadable: "Facebook would not open that ad account, so it was not saved. Please try again, or reconnect Meta Ads.",
+  disconnectUnchecked: "Could not check your ad account, so Meta Ads is still connected. Please try again.",
+  confirmStopped:
+    "CheersAI can no longer reach your ad account, so it cannot pause your campaigns. Stop them in Ads Manager first, then confirm.",
   conversionSaveFailed: "We could not save the conversion settings. Please try again.",
   capiTokenSaveFailed: "We could not save the Conversions API token. Please try again.",
 } as const;
@@ -81,7 +86,7 @@ function normalizeMetaAccountId(value: string): string | null {
  * The state records the signed-in user (created_by): the callback refuses
  * anyone else. It expires after the column default of 10 minutes.
  */
-export async function startAdsOAuth(): Promise<{ url: string }> {
+export async function startAdsOAuth(options: { campaignsStopped?: boolean } = {}): Promise<{ url: string }> {
   const adsCtx = await requireFeatureContext('paidAds');
   assertOwner(adsCtx);
   const { accountId } = adsCtx;
@@ -94,6 +99,7 @@ export async function startAdsOAuth(): Promise<{ url: string }> {
     state,
     account_id: accountId,
     created_by: adsCtx.user.id,
+    ...(options?.campaignsStopped === true ? { redirect_to: ADS_CAMPAIGNS_STOPPED } : {}),
   });
 
   if (error) {
@@ -324,9 +330,13 @@ export async function getAdAccountSetupStatus(): Promise<AdAccountSetupStatus> {
  * The ad account id, pixel id and conversion settings stay for a reconnect.
  *
  * Refused while a campaign can still spend (see countCampaignsThatCanSpend),
- * because without the token the app could no longer pause it.
+ * because without the token the app could no longer pause it. When the saved
+ * sign-in can no longer open the ad account it cannot pause anything anyway, so
+ * the owner may carry on by confirming the campaigns are stopped in Ads Manager.
  */
-export async function disconnectAdAccount(): Promise<{ success?: boolean; error?: string }> {
+export async function disconnectAdAccount(
+  options: { campaignsStopped?: boolean } = {},
+): Promise<{ success?: boolean; error?: string; needsConfirmation?: boolean }> {
   const adsCtx = await requireFeatureContext('paidAds');
   assertOwner(adsCtx);
   const { accountId } = adsCtx;
@@ -341,9 +351,26 @@ export async function disconnectAdAccount(): Promise<{ success?: boolean; error?
   }
 
   if (runningCampaigns > 0) {
-    return {
-      error: "Pause your running campaigns in Campaigns first, so spend cannot carry on after CheersAI loses access.",
-    };
+    const { data: adAccount, error: adAccountError } = await supabase
+      .from("meta_ad_accounts")
+      .select("meta_account_id")
+      .eq("account_id", accountId)
+      .maybeSingle<{ meta_account_id: string | null }>();
+    if (adAccountError) {
+      logger.error("could not read the ad account before disconnect", toLoggableError(adAccountError), { accountId });
+      return { error: ADS_MESSAGES.disconnectUnchecked };
+    }
+    const opens = await storedTokenOpens(supabase, accountId, adAccount?.meta_account_id ?? "");
+    if (opens === "unknown") return { error: ADS_MESSAGES.disconnectUnchecked };
+    if (opens === "yes") {
+      return {
+        error: "Pause your running campaigns in Campaigns first, so spend cannot carry on after CheersAI loses access.",
+      };
+    }
+    if (options?.campaignsStopped !== true) {
+      return { needsConfirmation: true, error: ADS_MESSAGES.confirmStopped };
+    }
+    logger.warn("disconnecting Meta Ads on the owner's word that campaigns are stopped", { accountId });
   }
 
   try {

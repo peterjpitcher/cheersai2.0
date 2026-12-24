@@ -49,6 +49,11 @@ vi.mock("@/lib/meta/graph", () => ({
   getMetaGraphApiBase: () => "https://graph.facebook.com/v24.0",
 }));
 
+const storedTokenOpens = vi.hoisted(() => vi.fn<() => Promise<"yes" | "no" | "unknown">>());
+vi.mock("@/lib/connections/ads-account-access", () => ({
+  storedTokenOpens,
+}));
+
 vi.mock("@/lib/connections/oauth", () => ({
   buildFacebookAdsOAuthUrl: () => "https://facebook.test/oauth",
 }));
@@ -88,6 +93,10 @@ function query(table: string) {
     select: (_columns?: string, options?: { head?: boolean }) => {
       head = Boolean(options?.head);
       return q;
+    },
+    maybeSingle: async () => {
+      const result = run();
+      return { data: Array.isArray(result.data) ? (result.data[0] ?? null) : null, error: result.error };
     },
     update: (p: Row) => {
       op = "update";
@@ -170,6 +179,7 @@ describe("disconnectAdAccount", () => {
     vi.setSystemTime(new Date("2026-09-26T12:00:00Z"));
     requireAuthContextMock.mockResolvedValue(ownerContext());
     injectFailure = () => null;
+    storedTokenOpens.mockResolvedValue("yes");
     fromCalls = [];
     db = {
       meta_campaigns: [
@@ -236,6 +246,33 @@ describe("disconnectAdAccount", () => {
     expect(result.error).toMatch(/^Pause your running campaigns in Campaigns first/);
     expect(tokenIds()).toHaveLength(3);
     expect(adRow(BRAND)?.setup_complete).toBe(true);
+  });
+
+  it("asks for confirmation, rather than refusing for good, when the sign-in can no longer open the account", async () => {
+    db.meta_campaigns.push(campaign("running", BRAND, "ACTIVE", "2026-10-16"));
+    storedTokenOpens.mockResolvedValue("no");
+
+    const asked = await disconnectAdAccount();
+
+    expect(asked).toEqual({
+      needsConfirmation: true,
+      error: expect.stringContaining("Ads Manager"),
+    });
+    expect(tokenIds()).toHaveLength(3);
+
+    expect(await disconnectAdAccount({ campaignsStopped: true })).toEqual({ success: true });
+    expect(tokenIds()).toEqual(["tok-other"]);
+  });
+
+  it.each(["yes", "unknown"] as const)("ignores the confirmation while the answer about access is %s", async (answer) => {
+    db.meta_campaigns.push(campaign("running", BRAND, "ACTIVE", "2026-10-16"));
+    storedTokenOpens.mockResolvedValue(answer);
+
+    const result = await disconnectAdAccount({ campaignsStopped: true });
+
+    expect(result.success).toBeUndefined();
+    expect(result.error).toBeTruthy();
+    expect(tokenIds()).toHaveLength(3);
   });
 
   it("is not blocked by an ACTIVE campaign whose end date has passed, whatever Meta last reported", async () => {

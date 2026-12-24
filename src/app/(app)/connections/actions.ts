@@ -18,7 +18,7 @@ import { PINTEREST_CONNECT_MESSAGES } from "@/lib/connections/pinterest-messages
 import { refreshInstagramFromFacebook } from "@/lib/connections/instagram-follow";
 import { buildOAuthRedirectUrl } from "@/lib/connections/oauth";
 import { createPageChoice, PAGE_CHOICE_PATH, toPageChoiceOption } from "@/lib/connections/page-choice";
-import { resolvePageSelection, type ManagedPage } from "@/lib/connections/page-selection";
+import { canChoosePage, resolvePageSelection, type ManagedPage } from "@/lib/connections/page-selection";
 import {
   clearProviderTokens,
   linkedPageIdFor,
@@ -304,6 +304,12 @@ export async function completeOAuthConnect(
     // buildPageConnection throws owner-readable reasons (see its doc comment).
     const message = error instanceof Error ? error.message : FINISH_FAILED_ERROR;
     logger.warn("selected Page cannot be connected", { accountId, provider, message });
+    return { success: false, error: message };
+  }
+  if (!canChoosePage(provider, selection.page)) {
+    const message =
+      provider === "facebook" ? CONNECT_FINISH_MESSAGES.noFacebookPostPermission : CONNECT_FINISH_MESSAGES.noInstagramPostPermission;
+    logger.warn("selected Page does not allow posting", { accountId, provider });
     return { success: false, error: message };
   }
 
