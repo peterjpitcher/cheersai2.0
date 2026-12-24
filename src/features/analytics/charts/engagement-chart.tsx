@@ -45,7 +45,7 @@ function prepareData(posts: PostAnalytics[]): ChartDataPoint[] {
 
 /**
  * Bar chart showing engagement rate per post over time.
- * Tooltip shows impressions and engagement count.
+ * Tooltip shows views and engagement count.
  */
 export function EngagementChart({ data, loading }: EngagementChartProps) {
   if (loading) {
@@ -82,7 +82,7 @@ export function EngagementChart({ data, loading }: EngagementChartProps) {
                   Platform: {d.platform}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Impressions: {d.impressions.toLocaleString("en-GB")}
+                  Views: {d.impressions.toLocaleString("en-GB")}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   Engagement: {d.engagement.toLocaleString("en-GB")}

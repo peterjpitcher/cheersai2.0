@@ -7,6 +7,9 @@ import {
   type FoodCutoffStageBookings,
 } from '@/lib/campaigns/food-cutoff-tuning';
 import { DECISION_STAGE_TEMPLATES } from '@/lib/campaigns/food-schedule';
+import { readCapped } from '@/lib/analytics/read-capped';
+import { BOOKING_READ_CAP } from '@/lib/campaigns/booking-stats';
+import { campaignWindowStart, isInCampaignWindow } from '@/lib/campaigns/figures';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import type {
   Campaign,
@@ -45,6 +48,8 @@ export interface FoodBookingInsights {
   topDecisionStages90d: FoodBookingInsightItem[];
   topWindows90d: FoodBookingInsightItem[];
   cutoffRecommendations: CutoffRecommendation[];
+  /** More bookings exist than were read. */
+  truncated?: boolean;
 }
 
 interface FoodAdAttribution {
@@ -107,27 +112,30 @@ export async function fetchFoodBookingInsights(
   },
 ): Promise<FoodBookingInsights> {
   const supabase = options?.supabase ?? createServiceSupabaseClient();
-  const since = DateTime.fromJSDate(options?.now ?? new Date())
-    .minus({ days: 90 })
-    .toISO() ?? new Date(0).toISOString();
+  const ninetyDaysAgo = DateTime.fromJSDate(options?.now ?? new Date()).minus({ days: 90 });
+  // Cost per booking counts bookings over the food campaigns' own windows, which may start earlier.
+  const starts = campaigns
+    .filter((campaign) => campaign.campaignKind === 'food_booking')
+    .map((campaign) => campaignWindowStart(campaign.startDate))
+    .filter((start): start is DateTime => start !== null);
+  const since = DateTime.min(ninetyDaysAgo, ...starts)?.toISO() ?? new Date(0).toISOString();
 
-  const { data, error } = await supabase
-    .from('booking_conversion_events')
-    .select('booking_id, booking_type, food_intent, utm_content, value, currency, occurred_at')
-    .eq('account_id', accountId)
-    .eq('booking_type', 'table')
-    .gte('occurred_at', since)
-    .order('occurred_at', { ascending: false });
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  return buildFoodBookingInsights(
-    (data ?? []) as FoodBookingConversionEventRow[],
-    campaigns,
-    options?.now,
+  const { rows, truncated } = await readCapped<FoodBookingConversionEventRow>(
+    BOOKING_READ_CAP,
+    (from, to) =>
+      supabase
+        .from('booking_conversion_events')
+        .select('booking_id, booking_type, food_intent, utm_content, value, currency, occurred_at')
+        .eq('account_id', accountId)
+        .eq('booking_type', 'table')
+        .gte('occurred_at', since)
+        .order('occurred_at', { ascending: false })
+        .order('booking_id', { ascending: true })
+        .range(from, to),
+    'the table bookings',
   );
+
+  return { ...buildFoodBookingInsights(rows, campaigns, options?.now), ...(truncated ? { truncated } : {}) };
 }
 
 export function buildFoodBookingInsights(
@@ -146,6 +154,11 @@ export function buildFoodBookingInsights(
   ));
   const attributionByUtm = buildFoodAdAttributionMap(campaigns);
   const serviceSpend = buildServiceSpendMap(campaigns, windowStart.toISODate() ?? '');
+  // Spend is each campaign's whole run, so it is divided by the bookings made in those same runs.
+  const spendingCampaigns = foodCampaignsSince(campaigns, windowStart.toISODate() ?? '');
+  const inRunRows = rows
+    .filter((row) => row.booking_type === 'table' && spendingCampaigns.some((campaign) => isInCampaignWindow(row.occurred_at, campaign)))
+    .map((row) => resolveFoodBooking(row, attributionByUtm));
   const totalFoodSpend = Array.from(serviceSpend.values()).reduce((sum, spend) => sum + spend, 0);
   const resolvedRows = rows90.map((row) => resolveFoodBooking(row, attributionByUtm));
   const sundayRows = resolvedRows.filter((item) => item.serviceKey === 'sunday_roast');
@@ -154,8 +167,8 @@ export function buildFoodBookingInsights(
     totalBookings30d: rows30.length,
     totalBookings90d: rows90.length,
     totalValue90d: rows90.reduce((sum, row) => sum + toNumber(row.value), 0),
-    costPerTableBooking: totalFoodSpend > 0 && rows90.length > 0
-      ? totalFoodSpend / rows90.length
+    costPerTableBooking: totalFoodSpend > 0 && inRunRows.length > 0
+      ? totalFoodSpend / inRunRows.length
       : null,
     sundayRoastBookings90d: sundayRows.length,
     sundayRoastValue90d: sundayRows.reduce((sum, item) => sum + toNumber(item.row.value), 0),
@@ -165,8 +178,9 @@ export function buildFoodBookingInsights(
         key: item.serviceKey,
         name: FOOD_SERVICE_LABELS[item.serviceKey],
       }),
-      (key, bookings) => {
+      (key) => {
         const spend = serviceSpend.get(key as FoodServiceKey) ?? 0;
+        const bookings = inRunRows.filter((item) => item.serviceKey === key).length;
         return spend > 0 && bookings > 0 ? spend / bookings : null;
       },
     ),
@@ -243,20 +257,17 @@ function buildFoodAdAttributionMap(campaigns: Campaign[]) {
   return map;
 }
 
-/**
- * WF-5: ad-set spend is a LIFETIME total, while bookings are counted over the last
- * 90 days. Restrict spend to campaigns whose run window overlaps that 90-day window
- * (null end date = still running) so a food campaign that finished months ago cannot
- * inflate cost-per-booking. This approximates true 90-day spend until daily spend
- * history accrues in ad_metrics_history.
- */
+/** Food campaigns still running at some point since `sinceDate` (no end date means still running). */
+function foodCampaignsSince(campaigns: Campaign[], sinceDate: string) {
+  return campaigns.filter((campaign) =>
+    campaign.campaignKind === 'food_booking' && (campaign.endDate === null || campaign.endDate >= sinceDate));
+}
+
+/** Spend per food service, over the whole run of each campaign still running in the last 90 days. */
 function buildServiceSpendMap(campaigns: Campaign[], windowStartDate: string) {
   const map = new Map<FoodServiceKey, number>();
 
-  for (const campaign of campaigns) {
-    if (campaign.campaignKind !== 'food_booking') continue;
-    if (campaign.endDate !== null && campaign.endDate < windowStartDate) continue;
-
+  for (const campaign of foodCampaignsSince(campaigns, windowStartDate)) {
     for (const adSet of campaign.adSets ?? []) {
       if (!adSet.serviceKey) continue;
       map.set(

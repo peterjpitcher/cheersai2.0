@@ -17,6 +17,7 @@ const mockGte = vi.fn();
 const mockLte = vi.fn();
 const mockReturns = vi.fn();
 const mockOrder = vi.fn();
+const mockRange = vi.fn();
 
 function buildChain() {
   const chain = {
@@ -26,6 +27,7 @@ function buildChain() {
     lte: mockLte,
     returns: mockReturns,
     order: mockOrder,
+    range: mockRange,
   };
   // Each method returns the chain for fluent API
   mockSelect.mockReturnValue(chain);
@@ -33,6 +35,7 @@ function buildChain() {
   mockGte.mockReturnValue(chain);
   mockLte.mockReturnValue(chain);
   mockOrder.mockReturnValue(chain);
+  mockRange.mockReturnValue(chain);
   return chain;
 }
 
@@ -48,11 +51,7 @@ vi.mock('@/lib/supabase/service', () => ({
 }));
 
 // Import after mocks
-import {
-  getPostAnalytics,
-  getEngagementByPlatform,
-  getEngagementByContentType,
-} from './queries';
+import { getAnalyticsResults } from './queries';
 
 // ---------------------------------------------------------------------------
 // Setup
@@ -69,7 +68,7 @@ beforeEach(() => {
 // getPostAnalytics
 // ---------------------------------------------------------------------------
 
-describe('getPostAnalytics', () => {
+describe('getAnalyticsResults', () => {
   it('should query analytics_snapshots and return shaped PostAnalytics[]', async () => {
     const chain = buildChain();
     mockFrom.mockReturnValue(chain);
@@ -98,7 +97,7 @@ describe('getPostAnalytics', () => {
       error: null,
     });
 
-    const result = await getPostAnalytics(ACCOUNT_ID, DATE_RANGE);
+    const { posts: result } = await getAnalyticsResults(ACCOUNT_ID, DATE_RANGE);
 
     expect(mockFrom).toHaveBeenCalledWith('analytics_snapshots');
     expect(result).toHaveLength(1);
@@ -119,7 +118,7 @@ describe('getPostAnalytics', () => {
       error: { message: 'Some error' },
     });
 
-    await expect(getPostAnalytics(ACCOUNT_ID, DATE_RANGE)).rejects.toThrow('Some error');
+    await expect(getAnalyticsResults(ACCOUNT_ID, DATE_RANGE)).rejects.toThrow('Could not read');
   });
 });
 
@@ -127,7 +126,7 @@ describe('getPostAnalytics', () => {
 // getEngagementByPlatform
 // ---------------------------------------------------------------------------
 
-describe('getEngagementByPlatform', () => {
+describe('getAnalyticsResults by platform', () => {
   it('should fetch post analytics and aggregate by platform', async () => {
     const chain = buildChain();
     mockFrom.mockReturnValue(chain);
@@ -153,7 +152,7 @@ describe('getEngagementByPlatform', () => {
       error: null,
     });
 
-    const result = await getEngagementByPlatform(ACCOUNT_ID, DATE_RANGE);
+    const { platforms: result } = await getAnalyticsResults(ACCOUNT_ID, DATE_RANGE);
     expect(result).toHaveLength(1);
     expect(result[0].platform).toBe('facebook');
   });
@@ -163,7 +162,7 @@ describe('getEngagementByPlatform', () => {
 // getEngagementByContentType
 // ---------------------------------------------------------------------------
 
-describe('getEngagementByContentType', () => {
+describe('getAnalyticsResults by content type', () => {
   it('should fetch post analytics and aggregate by content type', async () => {
     const chain = buildChain();
     mockFrom.mockReturnValue(chain);
@@ -189,7 +188,7 @@ describe('getEngagementByContentType', () => {
       error: null,
     });
 
-    const result = await getEngagementByContentType(ACCOUNT_ID, DATE_RANGE);
+    const { contentTypes: result } = await getAnalyticsResults(ACCOUNT_ID, DATE_RANGE);
     expect(result).toHaveLength(1);
     expect(result[0].contentType).toBe('event');
   });

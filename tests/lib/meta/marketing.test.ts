@@ -1088,8 +1088,8 @@ describe('fetchMetaObjectInsights', () => {
       impressions: 1200,
       reach: 950,
       clicks: 32,
-      ctr: 2.67,
-      cpc: 0.39,
+      ctr: expect.closeTo(2.667, 3),
+      cpc: expect.closeTo(0.386, 3),
       conversions: 2,
       reactions: 11,
       comments: 4,
@@ -1101,7 +1101,7 @@ describe('fetchMetaObjectInsights', () => {
 
     const [insightsUrl] = vi.mocked(global.fetch).mock.calls[0];
     const params = new URL(String(insightsUrl)).searchParams;
-    expect(params.get('fields')).toBe('spend,impressions,reach,clicks,inline_link_clicks,ctr,cpc,actions,cost_per_action_type');
+    expect(params.get('fields')).toBe('spend,impressions,reach,inline_link_clicks,actions,cost_per_action_type');
     expect(JSON.parse(params.get('time_range') ?? '{}')).toEqual({
       since: '2026-04-01',
       until: '2026-04-10',

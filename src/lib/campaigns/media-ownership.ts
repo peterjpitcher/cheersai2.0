@@ -1,10 +1,16 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+import { OwnerError } from '@/lib/errors/owner-message';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
 /** The image ids a campaign payload would store. */
 interface CampaignMediaAdSet {
   adset_media_asset_id?: string | null;
   ads: ReadonlyArray<{ media_asset_id?: string | null }>;
 }
+
+const logger = createLogger('campaign-media');
 
 const NOT_YOURS = 'One of the chosen images is not in your media library. Choose the image again and retry.';
 const COULD_NOT_CHECK = 'We could not check the chosen images, so nothing was saved. Please try again.';
@@ -34,12 +40,12 @@ export async function assertCampaignMediaBelongsToBrand(
     .in('id', [...ids]);
 
   if (error || !data) {
-    console.error('[campaigns] media ownership check failed', error);
-    throw new Error(COULD_NOT_CHECK);
+    logger.error('media ownership check failed', toLoggableError(error));
+    throw new OwnerError(COULD_NOT_CHECK);
   }
 
   const owned = new Set((data as Array<{ id: string }>).map((row) => row.id));
   if ([...ids].some((id) => !owned.has(id))) {
-    throw new Error(NOT_YOURS);
+    throw new OwnerError(NOT_YOURS);
   }
 }

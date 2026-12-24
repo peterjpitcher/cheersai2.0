@@ -27,6 +27,10 @@ import {
   updateMetaBudget,
 } from '@/lib/meta/marketing';
 import type { createServiceSupabaseClient } from '@/lib/supabase/service';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('campaign-lifecycle');
 
 type SupabaseClientLike = ReturnType<typeof createServiceSupabaseClient>;
 type Result = { success: true; message?: string } | { error: string };
@@ -201,7 +205,7 @@ async function saveUnproven(
       'the campaign',
     );
   } catch (error) {
-    console.error('[campaigns] Failed to record that a campaign may be spending', { campaignId, error });
+    logger.error('failed to record that a campaign may be spending', toLoggableError(error), { campaignId });
   }
 }
 
@@ -222,7 +226,7 @@ async function stopAfterFailure(
   try {
     await saveClaimed(run, { status: 'PAUSED', meta_status: 'PAUSED', publish_error: message }, true);
   } catch (error) {
-    console.error('[campaigns] Failed to record a failed change', { campaignId: run.campaign.id, error });
+    logger.error('failed to record a failed change', toLoggableError(error), { campaignId: run.campaign.id });
   }
   return { error: message };
 }
@@ -249,7 +253,7 @@ async function cancelCurrentClaim(
     if (!isPublishInProgress(current)) return true;
     return await cancelClaim(supabase, campaignId, accountId, current as string);
   } catch (error) {
-    console.error('[campaigns] Could not cancel the run in progress', { campaignId, error });
+    logger.error('could not cancel the run in progress', toLoggableError(error), { campaignId });
     return false;
   }
 }
@@ -340,7 +344,7 @@ export async function pauseOnMeta(supabase: SupabaseClientLike, accountId: strin
     await mustWrite(update(unsettled).select('id'), 'the pause');
     return { success: true, message: STILL_RUNNING };
   } catch (error) {
-    console.error('[campaigns] Paused on Meta but not saved', { campaignId, error });
+    logger.error('paused on Meta but not saved', toLoggableError(error), { campaignId });
     return { error: 'The campaign is paused on Meta, but that could not be saved here. Press Check on Meta.' };
   }
 }
@@ -609,12 +613,12 @@ async function editBudget(run: Run, change: BudgetChange): Promise<Result> {
         .update({ budget_amount: adSet.budget_amount, phase_end: adSet.phase_end })
         .eq('id', adSet.id)
         .eq('campaign_id', campaign.id);
-      if (error) console.error('[campaigns] Could not put an ad set back', { adSetId: adSet.id, error: error.message });
+      if (error) logger.error('could not put an ad set back', toLoggableError(error), { adSetId: adSet.id });
     }
     try {
       await saveClaimed(run, { budget_amount: campaign.budget_amount, end_date: campaign.end_date }, true);
     } catch (error) {
-      console.error('[campaigns] Could not put the campaign budget back', { campaignId: campaign.id, error });
+      logger.error('could not put the campaign budget back', toLoggableError(error), { campaignId: campaign.id });
     }
   };
 
@@ -738,7 +742,7 @@ async function editBudget(run: Run, change: BudgetChange): Promise<Result> {
           ...(endTime && old.endTime ? { endTime: old.endTime } : {}),
         });
       } catch (restoreError) {
-        console.error('[campaigns] Could not put a budget back on Meta', { campaignId: campaign.id, metaId, error: restoreError });
+        logger.error('could not put a budget back on Meta', toLoggableError(restoreError), { campaignId: campaign.id, metaId });
       }
     }
     if (JSON.stringify(await readAll().catch(() => null)) === JSON.stringify(before)) {

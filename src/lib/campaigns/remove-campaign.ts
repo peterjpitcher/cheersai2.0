@@ -3,6 +3,10 @@ import { stopOnMeta } from '@/lib/campaigns/meta-state';
 import { claimPublish, releasePublish } from '@/lib/campaigns/publish-lock';
 import { mustWrite } from '@/lib/campaigns/writes';
 import type { createServiceSupabaseClient } from '@/lib/supabase/service';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('remove-campaign');
 
 type SupabaseClientLike = ReturnType<typeof createServiceSupabaseClient>;
 
@@ -76,7 +80,7 @@ async function remove(
       .update({ status: 'NEEDS_ATTENTION', archived_at: null, publish_error: message })
       .eq('id', campaignId)
       .eq('account_id', accountId);
-    if (error) console.error('[removeCampaign] Could not record the unconfirmed stop', { campaignId, error: error.message });
+    if (error) logger.error('could not record the unconfirmed stop', toLoggableError(error), { campaignId });
     return { error: message };
   }
 
@@ -92,7 +96,7 @@ async function remove(
       'the removal',
     );
   } catch (writeError) {
-    console.error('[removeCampaign] Stopped on Meta but not removed', { campaignId, error: writeError });
+    logger.error('stopped on Meta but not removed', toLoggableError(writeError), { campaignId });
     return { error: 'The ads are stopped on Meta, but the campaign could not be removed here. Try deleting it again.' };
   }
 

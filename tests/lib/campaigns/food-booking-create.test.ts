@@ -539,7 +539,7 @@ describe('createFoodBookingCampaign', () => {
 
     const result = await createFoodBookingCampaign(baseInput());
 
-    expect(result).toEqual({ error: 'ad insert boom' });
+    expect(result).toEqual({ error: 'The campaign was not saved. Please try again.' });
     // The partial draft is cleaned up: the campaign row is deleted (cascade removes
     // its ad_sets/ads), so no orphaned DRAFT is left behind.
     expect(deleteCalls).toContainEqual({ table: 'meta_campaigns', column: 'id', value: 'campaign-1' });

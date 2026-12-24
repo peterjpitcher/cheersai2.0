@@ -884,7 +884,7 @@ describe('runMetaCampaignOptimisation action recording', () => {
   /** Chainable, awaitable Supabase query stub: filters return the chain, awaiting resolves `result`. */
   function thenableChain(result: MockResult) {
     const chain: Record<string, unknown> = {};
-    for (const method of ['select', 'eq', 'is', 'gte', 'in', 'not', 'order']) {
+    for (const method of ['select', 'eq', 'is', 'gte', 'in', 'not', 'order', 'range', 'limit', 'neq', 'filter']) {
       chain[method] = vi.fn(() => chain);
     }
     chain.single = vi.fn(async () => result);
@@ -944,6 +944,7 @@ describe('runMetaCampaignOptimisation action recording', () => {
         case 'meta_optimisation_actions':
           return {
             select: vi.fn(() => thenableChain({ data: args.recentActionRows ?? [], error: null })),
+            update: vi.fn(() => thenableChain({ data: null, error: null })),
             insert: vi.fn((payload: Record<string, unknown>) => {
               actionInserts.push(payload);
               return Promise.resolve({ error: args.actionInsertError ?? null });
@@ -1164,6 +1165,65 @@ describe('runMetaCampaignOptimisation action recording', () => {
 
     expect(result.plannedActions).toBe(0);
     expect(harness.actionInserts).toHaveLength(0);
+  });
+
+  it('supersedes a waiting recommendation this run no longer makes, and does not repeat one dismissed', async () => {
+    const waiting = {
+      id: 'old-1',
+      campaign_id: 'campaign-1',
+      ad_id: 'gone-ad',
+      action_type: 'pause_ad',
+      reason: 'No longer true.',
+      status: 'planned',
+      recommendation_payload: {},
+    };
+    const updates: Array<Record<string, unknown>> = [];
+    const harness = optimisationRunHarness({
+      campaigns: fatiguedCampaignFixture(),
+      historyRows: fatiguedHistoryDbRows('ad-1'),
+    });
+    const from = (harness.supabase as unknown as { from: (table: string) => unknown }).from;
+    const supabase = {
+      from: (table: string) => {
+        const base = from(table) as Record<string, unknown>;
+        if (table !== 'meta_optimisation_actions') return base;
+        return {
+          ...base,
+          select: () => {
+            let status = '';
+            const chain = thenableChain({ data: [], error: null });
+            chain.eq = vi.fn((column: string, value: string) => {
+              if (column === 'status') status = value;
+              return chain;
+            });
+            chain.then = (resolve: (value: MockResult) => unknown) =>
+              Promise.resolve({
+                data: status === 'planned'
+                  ? [waiting]
+                  : status === 'skipped'
+                    ? [{ ...waiting, id: 'dismissed', ad_id: 'ad-1', action_type: 'creative_fatigue', status: 'skipped' }]
+                    : [],
+                error: null,
+              }).then(resolve);
+            return chain;
+          },
+          update: (payload: Record<string, unknown>) => {
+            updates.push(payload);
+            return thenableChain({ data: null, error: null });
+          },
+        };
+      },
+    } as never;
+
+    const result = await runMetaCampaignOptimisation({ accountId: 'account-1', supabase });
+
+    expect(result.plannedActions).toBe(0);
+    expect(updates).toEqual([
+      expect.objectContaining({
+        status: 'skipped',
+        recommendation_payload: expect.objectContaining({ supersededAt: expect.any(String) }),
+      }),
+    ]);
   });
 
   it('WF-4: counts failed action inserts in the run summary instead of silently succeeding', async () => {

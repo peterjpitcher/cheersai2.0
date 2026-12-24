@@ -33,7 +33,8 @@ export interface PlatformEngagement {
   platform: MetaPlatform;
   totalImpressions: number;
   totalEngagement: number;
-  weightedEngagementRate: number;
+  /** Null when Meta has returned reach for none of these posts. */
+  weightedEngagementRate: number | null;
   postCount: number;
 }
 
@@ -42,7 +43,8 @@ export interface ContentTypePerformance {
   contentType: string;
   totalImpressions: number;
   totalEngagement: number;
-  weightedEngagementRate: number;
+  /** Null when Meta has returned reach for none of these posts. */
+  weightedEngagementRate: number | null;
   postCount: number;
 }
 
@@ -60,3 +62,13 @@ export type AnalyticsEmptyReason =
   | 'no_metrics_yet'
   | 'platform_not_connected'
   | null;
+
+/** Everything the Analytics page shows, read once. */
+export interface AnalyticsResults {
+  posts: PostAnalytics[];
+  platforms: PlatformEngagement[];
+  contentTypes: ContentTypePerformance[];
+  bestTimes: BestTimeSlot[];
+  /** Set when there were more rows than are read, so the page can say what was left out. */
+  truncated: { posts: boolean; bestTimes: boolean };
+}

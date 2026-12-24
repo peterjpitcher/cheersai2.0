@@ -4,13 +4,17 @@ import {
   createMetaAd,
   createMetaAdCreative,
   createMetaAdSet,
+  readMetaBudget,
   setMetaObjectStatus,
+  updateMetaBudget,
   uploadMetaImage,
 } from '@/lib/meta/marketing';
 import { getMetaAdAccountTokens } from '@/lib/meta/ad-account-tokens';
 import { computeAdSetSpendCaps, withNormalisedBudgetWeights } from '@/lib/campaigns/food-budget-weighting';
 import { calculateFoodBookingPhases } from '@/lib/campaigns/food-booking-phases';
-import { toLondonDateTime } from '@/lib/campaigns/time-utils';
+import { toLondonDateTime, toNextMidnightLondon } from '@/lib/campaigns/time-utils';
+import { noLivePublishFilter } from '@/lib/campaigns/publish-lock';
+import { mustRead } from '@/lib/supabase/read';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { logPublishAuditEvent } from '@/lib/publishing/audit';
 import {
@@ -160,6 +164,8 @@ interface MaterialiseCampaignRow {
   meta_campaign_id: string | null;
   name: string;
   budget_amount: number;
+  budget_type: string;
+  end_date: string | null;
   campaign_kind: string | null;
   status: string;
   destination_url: string | null;
@@ -183,6 +189,7 @@ interface MaterialiseAdRow {
 interface MaterialiseAdSetRow {
   id: string;
   meta_adset_id: string | null;
+  status: string;
   service_key: string | null;
   decision_stage: string | null;
   phase_start: string | null;
@@ -263,6 +270,46 @@ function resolveLinkUrl(
 }
 
 /**
+ * A lifetime budget campaign ends on the date Meta holds for it, so that date moves before ad sets
+ * for later days are made. The total budget does not change.
+ */
+async function extendLifetimeFlight(
+  campaign: MaterialiseCampaignRow,
+  accessToken: string,
+  lastRunDate: string,
+): Promise<void> {
+  if (campaign.budget_type !== 'LIFETIME' || !campaign.meta_campaign_id) return;
+  const stopTime = toNextMidnightLondon(lastRunDate);
+  const held = await readMetaBudget(campaign.meta_campaign_id, accessToken, 'campaign');
+  if (held.endTime && Date.parse(held.endTime) >= Date.parse(stopTime)) return;
+
+  await updateMetaBudget(campaign.meta_campaign_id, accessToken, { stopTime });
+  const after = await readMetaBudget(campaign.meta_campaign_id, accessToken, 'campaign');
+  if (!after.endTime || Date.parse(after.endTime) !== Date.parse(stopTime)) {
+    throw new Error('Meta did not confirm the new end date, so no further food windows were made.');
+  }
+}
+
+/** The app's end date follows the last window made, or the campaign reads as finished while it runs. */
+async function extendEndDate(
+  supabase: SupabaseClientLike,
+  campaign: MaterialiseCampaignRow,
+  runDates: Array<string | null>,
+): Promise<void> {
+  const last = runDates.filter((date): date is string => Boolean(date)).sort().at(-1);
+  if (!last || !campaign.end_date || last <= campaign.end_date) return;
+  const { error } = await supabase
+    .from('meta_campaigns')
+    .update({ end_date: last })
+    .eq('id', campaign.id)
+    .eq('account_id', campaign.account_id)
+    .eq('status', 'ACTIVE')
+    .is('archived_at', null)
+    .or(noLivePublishFilter());
+  if (error) throw new Error(error.message);
+}
+
+/**
  * Materialise the next week of windows for one rolling food campaign.
  *
  * Idempotent per WINDOW: the not-yet-materialised occurrences are computed by
@@ -286,7 +333,7 @@ export async function materialiseFoodWindowsForCampaign(
   const { data: campaign, error: campaignError } = await supabase
     .from('meta_campaigns')
     .select(
-      'id, account_id, meta_campaign_id, name, budget_amount, campaign_kind, status, destination_url, source_snapshot, archived_at',
+      'id, account_id, meta_campaign_id, name, budget_amount, budget_type, end_date, campaign_kind, status, destination_url, source_snapshot, archived_at',
     )
     .eq('id', options.campaignId)
     .maybeSingle<MaterialiseCampaignRow>();
@@ -303,18 +350,19 @@ export async function materialiseFoodWindowsForCampaign(
 
   // Load existing ad sets to (a) detect already-materialised service_dates (idempotency) and
   // (b) clone window-stable copy/creative from the matching service window.
-  const adSetsResult = await supabase
-    .from('ad_sets')
-    .select(
-      'id, meta_adset_id, service_key, decision_stage, phase_start, targeting, placements, optimisation_goal, bid_strategy, adset_media_asset_id, ads(name, headline, primary_text, description, cta, creative_brief, angle, creative_format, creative_variant_key, media_asset_id)',
-    )
-    .eq('campaign_id', campaign.id);
+  // A failed read must not look like no ad sets: every window would be made a second time.
+  const adSetRows = await mustRead(
+    supabase
+      .from('ad_sets')
+      .select(
+        'id, meta_adset_id, status, service_key, decision_stage, phase_start, targeting, placements, optimisation_goal, bid_strategy, adset_media_asset_id, ads(name, headline, primary_text, description, cta, creative_brief, angle, creative_format, creative_variant_key, media_asset_id)',
+      )
+      .eq('campaign_id', campaign.id),
+    'the food ad sets',
+  );
+  const existingAdSets = (adSetRows ?? []) as unknown as MaterialiseAdSetRow[];
 
-  const existingAdSets: MaterialiseAdSetRow[] = Array.isArray(adSetsResult?.data)
-    ? (adSetsResult.data as unknown as MaterialiseAdSetRow[])
-    : [];
-
-  // F2: only COMPLETE rows (Meta ad set created AND ≥1 ad persisted) count as materialised.
+  // F2: only COMPLETE rows count as materialised.
   // Incomplete remnants of a previously-failed run are excluded here so their windows are
   // re-selected, then cleaned up and recreated below.
   const completeAdSets = existingAdSets.filter(isCompleteAdSet);
@@ -332,7 +380,12 @@ export async function materialiseFoodWindowsForCampaign(
     windowOverrides: windowOverridesFrom(campaign.source_snapshot),
   });
 
-  if (newWindows.length === 0) return empty;
+  const madeRunDates = completeAdSets.map((adSet) => adSet.phase_start);
+  if (newWindows.length === 0) {
+    // An earlier run may have made its windows and stopped before moving the end date.
+    await extendEndDate(supabase, campaign, madeRunDates);
+    return empty;
+  }
 
   // Fetch the Meta credentials + page once for the whole batch.
   const credentials = await loadMetaCredentials(supabase, campaign.account_id);
@@ -375,6 +428,8 @@ export async function materialiseFoodWindowsForCampaign(
   const spendCaps = computeSpendCaps(newWindows, Number(campaign.budget_amount));
   if (spendCaps.error) throw new Error(spendCaps.error);
 
+  await extendLifetimeFlight(campaign, credentials.accessToken, newWindows.map((window) => window.runDate).sort().at(-1)!);
+
   const createdServiceDates: string[] = [];
   const skippedNoMedia: string[] = [];
   let created = 0;
@@ -405,10 +460,13 @@ export async function materialiseFoodWindowsForCampaign(
     if (outcome.status === 'created') {
       created += 1;
       createdServiceDates.push(window.serviceDate);
+      madeRunDates.push(window.runDate);
     } else if (outcome.status === 'skipped_no_media') {
       skippedNoMedia.push(window.windowKey);
     }
   }
+
+  await extendEndDate(supabase, campaign, madeRunDates);
 
   if (created > 0 || skippedNoMedia.length > 0) {
     await logPublishAuditEvent({
@@ -445,7 +503,7 @@ async function loadMetaCredentials(
   supabase: SupabaseClientLike,
   accountId: string,
 ): Promise<MetaCredentials> {
-  const { data: adAccount } = await supabase
+  const { data: adAccount, error: adAccountError } = await supabase
     .from('meta_ad_accounts')
     .select(
       'meta_account_id, token_expires_at, meta_pixel_id, conversion_event_name, conversion_optimisation_enabled',
@@ -459,6 +517,8 @@ async function loadMetaCredentials(
       conversion_optimisation_enabled: boolean | null;
     }>();
 
+  if (adAccountError) throw new Error(adAccountError.message);
+
   const { accessToken } = adAccount
     ? await getMetaAdAccountTokens(supabase, accountId)
     : { accessToken: null };
@@ -469,12 +529,14 @@ async function loadMetaCredentials(
     throw new Error('Your Meta Ads token has expired. Please reconnect your Meta Ads account.');
   }
 
-  const { data: fbConnection } = await supabase
+  const { data: fbConnection, error: fbError } = await supabase
     .from('social_connections')
     .select('metadata')
     .eq('account_id', accountId)
     .eq('provider', 'facebook')
     .maybeSingle<{ metadata: { pageId?: string } | null }>();
+
+  if (fbError) throw new Error(fbError.message);
 
   const pageId = fbConnection?.metadata?.pageId;
   if (!pageId) throw new Error('Facebook Page not connected.');
@@ -493,12 +555,15 @@ async function loadMetaCredentials(
 }
 
 /**
- * F2: an ad-set row only counts as a materialised window once BOTH the Meta object exists
- * (`meta_adset_id` persisted) and at least one ad row was created under it. Anything less is
- * the remnant of a failed run and must be cleaned up + recreated, never skipped.
+ * F2: an ad-set row only counts as a materialised window once the Meta ad set exists, it has ads,
+ * and it was switched on: a row made here stays DRAFT until then (one paused since is still
+ * complete). Anything less is the remnant of a failed run, cleaned up and made again.
  */
 function isCompleteAdSet(adSet: MaterialiseAdSetRow): boolean {
-  return Boolean(adSet.meta_adset_id) && Array.isArray(adSet.ads) && adSet.ads.length > 0;
+  return Boolean(adSet.meta_adset_id)
+    && adSet.status !== 'DRAFT'
+    && Array.isArray(adSet.ads)
+    && adSet.ads.length > 0;
 }
 
 /**
@@ -773,13 +838,14 @@ async function materialiseSingleWindow(args: MaterialiseSingleWindowArgs): Promi
     if (adInsertError) throw new Error(adInsertError.message);
     if (!adRow) throw new Error('Ad insert returned no data.');
 
-    const { data: assetRow } = await supabase
+    const { data: assetRow, error: assetError } = await supabase
       .from('media_assets')
       .select('storage_path')
       .eq('id', effectiveAssetId)
       .eq('account_id', campaign.account_id)
       .single<{ storage_path: string }>();
 
+    if (assetError) throw new Error(assetError.message);
     if (!assetRow?.storage_path) throw new Error(`Creative asset is missing for ad "${ad.name}".`);
 
     const storagePath = assetRow.storage_path.startsWith(`${MEDIA_BUCKET}/`)

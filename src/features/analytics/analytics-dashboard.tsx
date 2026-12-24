@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { describeEmptyReason, hasPostResults, reconnectNote, summarisePostResults } from '@/lib/analytics/aggregations';
 import type { DateRange } from '@/lib/analytics/types';
 
-import { useAnalyticsData, usePlatformComparison, useContentTypeComparison, useBestTimes } from './hooks/use-analytics-data';
+import { useAnalyticsData } from './hooks/use-analytics-data';
 import { EmptyAnalyticsState } from './cards/empty-analytics-state';
 import { PostPerformanceCard } from './cards/post-performance-card';
 import { EngagementChart } from './charts/engagement-chart';
@@ -37,6 +37,18 @@ const RANGE_OPTIONS: Array<{ label: string; value: RangePreset }> = [
   { label: '30 days', value: '30d' },
   { label: '90 days', value: '90d' },
 ];
+
+const PLATFORM_LABELS: Record<string, string> = { facebook: 'Facebook', instagram: 'Instagram' };
+const CONTENT_TYPE_LABELS: Record<string, string> = {
+  instant_post: 'One-off post',
+  event: 'Event',
+  promotion: 'Promotion',
+  weekly_recurring: 'Weekly',
+  story: 'Story',
+  unknown: 'Other',
+};
+const platformLabel = (value: string): string => PLATFORM_LABELS[value] ?? value;
+const contentTypeLabel = (value: string): string => CONTENT_TYPE_LABELS[value] ?? value.replaceAll('_', ' ');
 
 /** A failed read says so, so it never looks like there is nothing to show. */
 function LoadError({ onRetry }: { onRetry: () => void }) {
@@ -69,21 +81,22 @@ export function AnalyticsDashboard() {
 
   const dateRange = useMemo(() => buildDateRange(rangePreset), [rangePreset]);
 
-  // Queries
-  const postsQuery = useAnalyticsData(dateRange);
-  const platformQuery = usePlatformComparison(dateRange);
-  const contentTypeQuery = useContentTypeComparison(dateRange);
-  const bestTimesQuery = useBestTimes();
+  const query = useAnalyticsData(dateRange);
+  const posts = useMemo(() => query.data?.posts ?? [], [query.data]);
+  const platforms = query.data?.platforms ?? [];
+  const contentTypes = query.data?.contentTypes ?? [];
+  const bestTimes = query.data?.bestTimes ?? [];
+  const truncated = query.data?.truncated;
 
   // Compute summary metrics from posts data. Reach and views need the results permissions
   // (tasks/SPEC-post-results.md); until Meta returns them the counts still show.
-  const summary = useMemo(() => summarisePostResults(postsQuery.data ?? []), [postsQuery.data]);
-  const missingReachNote = useMemo(() => reconnectNote(postsQuery.data ?? []), [postsQuery.data]);
+  const summary = useMemo(() => summarisePostResults(posts), [posts]);
+  const missingReachNote = useMemo(() => reconnectNote(posts), [posts]);
 
   // Empty state reason for overview: a stored row with counts but no reach yet is still a result.
   const overviewEmptyReason = describeEmptyReason({
-    publishJobCount: postsQuery.data?.length ?? 0,
-    snapshotCount: postsQuery.data?.filter(hasPostResults).length ?? 0,
+    publishJobCount: posts.length,
+    snapshotCount: posts.filter(hasPostResults).length,
   });
 
   return (
@@ -106,6 +119,18 @@ export function AnalyticsDashboard() {
         ))}
       </div>
 
+      {truncated?.posts ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          There are more posts in these dates than can be shown at once, so the oldest are left out of
+          these figures. Choose a shorter range to see everything.
+        </p>
+      ) : null}
+      {truncated?.bestTimes ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Best times use your most recent posts only: there are too many in the last year to read them all.
+        </p>
+      ) : null}
+
       {/* Tabbed views */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="h-auto flex-wrap max-md:[&_button]:min-h-11">
@@ -117,9 +142,9 @@ export function AnalyticsDashboard() {
 
         {/* Overview tab */}
         <TabsContent value="overview">
-          {postsQuery.isError ? (
-            <LoadError onRetry={() => void postsQuery.refetch()} />
-          ) : postsQuery.isLoading ? (
+          {query.isError ? (
+            <LoadError onRetry={() => void query.refetch()} />
+          ) : query.isLoading ? (
             <p role="status" className="p-4 text-sm text-muted-foreground">Loading your results...</p>
           ) : overviewEmptyReason ? (
             <EmptyAnalyticsState reason={overviewEmptyReason} />
@@ -133,8 +158,8 @@ export function AnalyticsDashboard() {
                 </CardHeader>
                 <CardContent>
                   <EngagementChart
-                    data={postsQuery.data ?? []}
-                    loading={postsQuery.isLoading}
+                    data={posts}
+                    loading={query.isLoading}
                   />
                 </CardContent>
               </Card>
@@ -144,13 +169,13 @@ export function AnalyticsDashboard() {
 
         {/* By Platform tab */}
         <TabsContent value="platform">
-          {platformQuery.isError ? (
-            <LoadError onRetry={() => void platformQuery.refetch()} />
-          ) : (platformQuery.data?.length ?? 0) === 0 && !platformQuery.isLoading ? (
+          {query.isError ? (
+            <LoadError onRetry={() => void query.refetch()} />
+          ) : platforms.length === 0 && !query.isLoading ? (
             <EmptyAnalyticsState
               reason={describeEmptyReason({
-                publishJobCount: postsQuery.data?.length ?? 0,
-                snapshotCount: platformQuery.data?.length ?? 0,
+                publishJobCount: posts.length,
+                snapshotCount: platforms.length,
               })}
             />
           ) : (
@@ -160,8 +185,8 @@ export function AnalyticsDashboard() {
               </CardHeader>
               <CardContent>
                 <PlatformComparisonChart
-                  data={platformQuery.data ?? []}
-                  loading={platformQuery.isLoading}
+                  data={platforms.map(({ platform, ...totals }) => ({ name: platformLabel(platform), ...totals }))}
+                  loading={query.isLoading}
                 />
               </CardContent>
             </Card>
@@ -170,13 +195,13 @@ export function AnalyticsDashboard() {
 
         {/* By Content Type tab */}
         <TabsContent value="content-type">
-          {contentTypeQuery.isError ? (
-            <LoadError onRetry={() => void contentTypeQuery.refetch()} />
-          ) : (contentTypeQuery.data?.length ?? 0) === 0 && !contentTypeQuery.isLoading ? (
+          {query.isError ? (
+            <LoadError onRetry={() => void query.refetch()} />
+          ) : contentTypes.length === 0 && !query.isLoading ? (
             <EmptyAnalyticsState
               reason={describeEmptyReason({
-                publishJobCount: postsQuery.data?.length ?? 0,
-                snapshotCount: contentTypeQuery.data?.length ?? 0,
+                publishJobCount: posts.length,
+                snapshotCount: contentTypes.length,
               })}
             />
           ) : (
@@ -186,14 +211,8 @@ export function AnalyticsDashboard() {
               </CardHeader>
               <CardContent>
                 <PlatformComparisonChart
-                  data={contentTypeQuery.data?.map((d) => ({
-                    platform: d.contentType as 'facebook',
-                    totalImpressions: d.totalImpressions,
-                    totalEngagement: d.totalEngagement,
-                    weightedEngagementRate: d.weightedEngagementRate,
-                    postCount: d.postCount,
-                  })) ?? []}
-                  loading={contentTypeQuery.isLoading}
+                  data={contentTypes.map(({ contentType, ...totals }) => ({ name: contentTypeLabel(contentType), ...totals }))}
+                  loading={query.isLoading}
                 />
               </CardContent>
             </Card>
@@ -202,13 +221,13 @@ export function AnalyticsDashboard() {
 
         {/* Best Times tab */}
         <TabsContent value="best-times">
-          {bestTimesQuery.isError ? (
-            <LoadError onRetry={() => void bestTimesQuery.refetch()} />
-          ) : (bestTimesQuery.data?.length ?? 0) === 0 && !bestTimesQuery.isLoading ? (
+          {query.isError ? (
+            <LoadError onRetry={() => void query.refetch()} />
+          ) : bestTimes.length === 0 && !query.isLoading ? (
             <EmptyAnalyticsState
               reason={describeEmptyReason({
-                publishJobCount: postsQuery.data?.length ?? 0,
-                snapshotCount: bestTimesQuery.data?.length ?? 0,
+                publishJobCount: posts.length,
+                snapshotCount: bestTimes.length,
               })}
             />
           ) : (
@@ -218,8 +237,8 @@ export function AnalyticsDashboard() {
               </CardHeader>
               <CardContent>
                 <BestTimeHeatmap
-                  data={bestTimesQuery.data ?? []}
-                  loading={bestTimesQuery.isLoading}
+                  data={bestTimes}
+                  loading={query.isLoading}
                 />
               </CardContent>
             </Card>

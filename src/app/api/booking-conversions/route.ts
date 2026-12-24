@@ -179,7 +179,26 @@ export async function POST(request: Request) {
   } catch {
     return jsonNoStore({ error: 'Invalid booking conversion payload.' }, { status: 400 });
   }
-  const metaEventId = nullIfEmpty(parsedPayload.metaEventId) ?? parsedPayload.bookingId;
+  // What an earlier post for this booking recorded. A failed read only loses that memory, and Meta
+  // still drops a repeat that carries the same event id, so the booking is stored and sent anyway.
+  const { data: earlier, error: earlierError } = await supabase
+    .from('booking_conversion_events')
+    .select('meta_event_id, capi_status')
+    .eq('account_id', accountId)
+    .eq('booking_id', parsedPayload.bookingId)
+    .maybeSingle<{ meta_event_id: string | null; capi_status: string | null }>();
+  if (earlierError) {
+    logger.error('Could not read the earlier post for this booking', toLoggableError(earlierError));
+  }
+  const alreadySent = earlier?.capi_status === 'sent';
+  const storedEventId = nullIfEmpty(earlier?.meta_event_id);
+  const suppliedEventId = nullIfEmpty(parsedPayload.metaEventId);
+  // Once sent, the id Meta holds is kept. Before that a sender's own id wins over the booking id
+  // an earlier post fell back to.
+  const metaEventId = (alreadySent ? storedEventId : null)
+    ?? suppliedEventId
+    ?? storedEventId
+    ?? parsedPayload.bookingId;
 
   // Keep occurredAt inside Meta's ~7-day CAPI acceptance window. A future timestamp is bad data
   // (reject it); a stale one is clamped so the event stays deliverable and the retry cron (which
@@ -275,7 +294,7 @@ export async function POST(request: Request) {
     }
   }
 
-  if (hasMetaConsent) {
+  if (hasMetaConsent && !alreadySent) {
     const capiResult = await forwardBookingConversionToMetaCapi({
       supabase,
       accountId,

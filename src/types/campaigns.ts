@@ -330,6 +330,8 @@ export interface Campaign {
   autoConfirm: boolean;
   createdAt: Date;
   adSets?: AdSet[];
+  /** There were more tracked bookings than could be read, so the oldest are not counted. */
+  bookingsTruncated?: boolean;
 }
 
 // AI generation output shape

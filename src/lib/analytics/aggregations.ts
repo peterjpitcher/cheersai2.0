@@ -16,113 +16,72 @@ import type {
   AnalyticsEmptyReason,
 } from './types';
 
-interface RateTotals {
-  impressions: number;
-  engagement: number;
-  /** Views and engagement of only the rows Meta returned views for, so the rate compares like with like. */
-  ratedImpressions: number;
-  ratedEngagement: number;
-  count: number;
-}
-
-function addRow(totals: RateTotals | undefined, row: PostAnalytics): RateTotals {
-  const next = totals ?? { impressions: 0, engagement: 0, ratedImpressions: 0, ratedEngagement: 0, count: 0 };
-  next.impressions += row.impressions ?? 0;
-  next.engagement += row.engagementCount ?? 0;
-  if (row.impressions !== null && row.impressions > 0) {
-    next.ratedImpressions += row.impressions;
-    next.ratedEngagement += row.engagementCount ?? 0;
-  }
-  next.count += 1;
-  return next;
-}
-
-const weightedRate = (totals: RateTotals): number =>
-  totals.ratedImpressions > 0 ? totals.ratedEngagement / totals.ratedImpressions : 0;
-
 /**
- * Group analytics rows by platform and compute weighted engagement rate.
- * Weighted rate = sum(engagementCount) / sum(impressions), over only the rows that have
- * impressions: a post Meta has not returned views for (its platform not yet reconnected with the
- * results permissions) would otherwise add engagement with nothing to divide it by.
+ * Engagement rate, the one definition every analytics figure uses: interactions divided by people
+ * reached, over only the posts Meta returned reach for, so both halves come from the same posts.
+ * Null when no post has reach: views are not people, so they are never used in its place.
  */
-export function aggregateByPlatform(rows: PostAnalytics[]): PlatformEngagement[] {
-  if (rows.length === 0) return [];
-
-  const groups = new Map<string, RateTotals>();
-  for (const row of rows) groups.set(row.platform, addRow(groups.get(row.platform), row));
-
-  const result: PlatformEngagement[] = [];
-  for (const [platform, agg] of groups) {
-    result.push({
-      platform: platform as PlatformEngagement['platform'],
-      totalImpressions: agg.impressions,
-      totalEngagement: agg.engagement,
-      weightedEngagementRate: weightedRate(agg),
-      postCount: agg.count,
-    });
-  }
-
-  return result;
+export function engagementRate(
+  rows: Array<{ reach: number | null; engagementCount: number | null }>,
+): number | null {
+  const rated = rows.filter((row) => row.reach !== null && row.reach > 0);
+  const reach = rated.reduce((total, row) => total + (row.reach ?? 0), 0);
+  return reach > 0 ? rated.reduce((total, row) => total + (row.engagementCount ?? 0), 0) / reach : null;
 }
 
-/**
- * Group analytics rows by content type and compute weighted engagement rate, over only the rows
- * that have impressions (see aggregateByPlatform). Rows with null contentType are grouped under
- * "unknown".
- */
-export function aggregateByContentType(rows: PostAnalytics[]): ContentTypePerformance[] {
-  if (rows.length === 0) return [];
+const sumOf = (values: Array<number | null>): number =>
+  values.reduce<number>((total, value) => total + (value ?? 0), 0);
 
-  const groups = new Map<string, RateTotals>();
+function groupBy<T>(rows: T[], keyOf: (row: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
   for (const row of rows) {
-    const key = row.contentType ?? 'unknown';
-    groups.set(key, addRow(groups.get(key), row));
+    const key = keyOf(row);
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
   }
+  return groups;
+}
 
-  const result: ContentTypePerformance[] = [];
-  for (const [contentType, agg] of groups) {
-    result.push({
-      contentType,
-      totalImpressions: agg.impressions,
-      totalEngagement: agg.engagement,
-      weightedEngagementRate: weightedRate(agg),
-      postCount: agg.count,
-    });
-  }
+const totalsOf = (rows: PostAnalytics[]) => ({
+  totalImpressions: sumOf(rows.map((row) => row.impressions)),
+  totalEngagement: sumOf(rows.map((row) => row.engagementCount)),
+  weightedEngagementRate: engagementRate(rows),
+  postCount: rows.length,
+});
 
-  return result;
+/** Totals and engagement rate for each platform. */
+export function aggregateByPlatform(rows: PostAnalytics[]): PlatformEngagement[] {
+  return Array.from(groupBy(rows, (row) => row.platform), ([platform, group]) => ({
+    platform: platform as PlatformEngagement['platform'],
+    ...totalsOf(group),
+  }));
+}
+
+/** Totals and engagement rate for each content type; rows without one are "unknown". */
+export function aggregateByContentType(rows: PostAnalytics[]): ContentTypePerformance[] {
+  return Array.from(groupBy(rows, (row) => row.contentType ?? 'unknown'), ([contentType, group]) => ({
+    contentType,
+    ...totalsOf(group),
+  }));
 }
 
 export interface PostResultsSummary {
   impressions: number;
   /** People reached; null until Meta has returned reach for at least one post. */
   reach: number | null;
-  /** Null until Meta has returned reach or views for at least one post. */
+  /** Null until Meta has returned reach for at least one post. */
   engagementRate: number | null;
   clicks: number;
   postCount: number;
 }
 
-const sumOf = (values: Array<number | null>): number =>
-  values.reduce<number>((total, value) => total + (value ?? 0), 0);
-
-/**
- * The Analytics overview's totals. The engagement rate is over reach where Meta returned reach,
- * otherwise over views, and its numerator and denominator always come from the same posts: a
- * post without the figure (its platform not yet reconnected with the results permissions) never
- * inflates the rate.
- */
+/** The Analytics overview's totals. */
 export function summarisePostResults(rows: PostAnalytics[]): PostResultsSummary {
-  const withReach = rows.filter((row) => row.reach !== null && row.reach > 0);
-  const withViews = rows.filter((row) => row.impressions !== null && row.impressions > 0);
-  const rated = withReach.length
-    ? { rows: withReach, base: sumOf(withReach.map((row) => row.reach)) }
-    : { rows: withViews, base: sumOf(withViews.map((row) => row.impressions)) };
   return {
     impressions: sumOf(rows.map((row) => row.impressions)),
     reach: rows.some((row) => row.reach !== null) ? sumOf(rows.map((row) => row.reach)) : null,
-    engagementRate: rated.base > 0 ? sumOf(rated.rows.map((row) => row.engagementCount)) / rated.base : null,
+    engagementRate: engagementRate(rows),
     clicks: sumOf(rows.map((row) => row.clicks)),
     postCount: rows.length,
   };
@@ -151,55 +110,27 @@ export function reconnectNote(rows: PostAnalytics[]): string | null {
 }
 
 /**
- * Identify top-performing day-of-week + hour slots from historical publish data.
- * Parses scheduledFor with Luxon in Europe/London timezone.
- * Returns top 5 slots sorted by average engagement rate descending.
+ * The five day-of-week and hour slots (UK time) with the highest engagement rate, each slot's
+ * rate worked out over all of its posts together. Slots where no post has reach are left out.
  */
 export function computeBestTimeSlots(
-  items: Array<{ scheduledFor: string; engagementRate: number | null }>,
+  items: Array<{ scheduledFor: string; reach: number | null; engagementCount: number | null }>,
 ): BestTimeSlot[] {
-  if (items.length === 0) return [];
-
-  const groups = new Map<string, { totalRate: number; count: number; dayOfWeek: number; hour: number }>();
-
-  for (const item of items) {
-    if (item.engagementRate === null) continue;
-
-    const dt = DateTime.fromISO(item.scheduledFor, { zone: DEFAULT_TIMEZONE });
-    if (!dt.isValid) continue;
-
-    const dayOfWeek = dt.weekday % 7; // Luxon weekday: 1=Mon..7=Sun -> 0=Sun convention: 7%7=0
-    const hour = dt.hour;
-    const key = `${dayOfWeek}-${hour}`;
-
-    const existing = groups.get(key) ?? { totalRate: 0, count: 0, dayOfWeek, hour };
-    existing.totalRate += item.engagementRate;
-    existing.count += 1;
-    groups.set(key, existing);
-  }
+  const timed = items.flatMap((item) => {
+    const at = DateTime.fromISO(item.scheduledFor, { zone: DEFAULT_TIMEZONE });
+    // Luxon weekday 1 to 7 is Monday to Sunday; the slot uses 0 for Sunday.
+    return at.isValid ? [{ ...item, dayOfWeek: at.weekday % 7, hour: at.hour }] : [];
+  });
 
   const slots: BestTimeSlot[] = [];
-  for (const [, agg] of groups) {
-    slots.push({
-      dayOfWeek: agg.dayOfWeek,
-      hour: agg.hour,
-      avgEngagementRate: agg.count > 0 ? agg.totalRate / agg.count : 0,
-      postCount: agg.count,
-    });
+  for (const group of groupBy(timed, (item) => `${item.dayOfWeek}-${item.hour}`).values()) {
+    const rated = group.filter((item) => item.reach !== null && item.reach > 0);
+    const rate = engagementRate(rated);
+    if (rate === null) continue;
+    slots.push({ dayOfWeek: group[0].dayOfWeek, hour: group[0].hour, avgEngagementRate: rate, postCount: rated.length });
   }
 
-  // Sort descending by avgEngagementRate, return top 5
-  slots.sort((a, b) => b.avgEngagementRate - a.avgEngagementRate);
-  return slots.slice(0, 5);
-}
-
-/**
- * Compute engagement rate as engagement_count / impressions.
- * Returns null when impressions is 0 to avoid division by zero.
- */
-export function computeEngagementRate(engagementCount: number, impressions: number): number | null {
-  if (impressions === 0) return null;
-  return engagementCount / impressions;
+  return slots.sort((a, b) => b.avgEngagementRate - a.avgEngagementRate).slice(0, 5);
 }
 
 /**

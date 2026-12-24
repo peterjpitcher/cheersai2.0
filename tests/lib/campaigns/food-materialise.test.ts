@@ -26,6 +26,8 @@ vi.mock('@/lib/supabase/service', () => ({
 }));
 
 vi.mock('@/lib/meta/marketing', () => ({
+  readMetaBudget: vi.fn(),
+  updateMetaBudget: vi.fn(),
   createMetaAdSet: vi.fn(),
   createMetaAdCreative: vi.fn(),
   createMetaAd: vi.fn(),
@@ -221,6 +223,18 @@ function makeFakeSupabase(opts: {
         select: () => ({
           eq: () => ({ maybeSingle: () => Promise.resolve({ data: opts.campaign, error: null }) }),
         }),
+        update: (values: Record<string, unknown>) => {
+          const chain = {
+            eq: () => chain,
+            is: () => chain,
+            or: () => chain,
+            then: (resolve: (value: { error: null }) => unknown) => {
+              if (opts.campaign) Object.assign(opts.campaign, values);
+              return Promise.resolve({ error: null }).then(resolve);
+            },
+          };
+          return chain;
+        },
       };
     }
 
@@ -532,6 +546,66 @@ describe('materialiseFoodWindowsForCampaign', () => {
     const second = await materialiseFoodWindowsForCampaign({ campaignId: 'campaign-123', referenceIso: REFERENCE_ISO });
     expect(second.created).toBe(0);
     expect(marketing.createMetaAdSet).not.toHaveBeenCalled();
+  });
+
+  describe('rolling past the first end date', () => {
+    const rolling = () => ({ ...campaignRow(), budget_type: 'LIFETIME', end_date: '2026-06-21' });
+
+    it('moves the Meta end date before making the ad sets, then the end date here', async () => {
+      const campaign = rolling();
+      vi.mocked(createServiceSupabaseClient).mockReturnValue(
+        makeFakeSupabase({ campaign, adSetStore: seededAdSets() }) as never,
+      );
+      vi.mocked(marketing.readMetaBudget)
+        .mockResolvedValueOnce({ endTime: '2026-06-22T00:00:00+0100' } as never)
+        .mockImplementation(async () => ({ endTime: '2026-06-29T00:00:00+0100' }) as never);
+
+      await materialiseFoodWindowsForCampaign({ campaignId: 'campaign-123', referenceIso: REFERENCE_ISO });
+
+      expect(marketing.updateMetaBudget).toHaveBeenCalledWith('meta_camp_1', 'token', {
+        // Midnight UK time at the end of 28 June, in British Summer Time.
+        stopTime: '2026-06-28T23:00:00.000Z',
+      });
+      expect(vi.mocked(marketing.updateMetaBudget).mock.invocationCallOrder[0]!).toBeLessThan(
+        vi.mocked(marketing.createMetaAdSet).mock.invocationCallOrder[0]!,
+      );
+      expect(campaign.end_date).toBe('2026-06-28');
+    });
+
+    it('makes nothing when Meta does not confirm the new end date', async () => {
+      const campaign = rolling();
+      vi.mocked(createServiceSupabaseClient).mockReturnValue(
+        makeFakeSupabase({ campaign, adSetStore: seededAdSets() }) as never,
+      );
+      vi.mocked(marketing.readMetaBudget).mockResolvedValue({ endTime: '2026-06-22T00:00:00+0100' } as never);
+
+      await expect(
+        materialiseFoodWindowsForCampaign({ campaignId: 'campaign-123', referenceIso: REFERENCE_ISO }),
+      ).rejects.toThrow('did not confirm the new end date');
+      expect(marketing.createMetaAdSet).not.toHaveBeenCalled();
+      expect(campaign.end_date).toBe('2026-06-21');
+    });
+  });
+
+  it('makes a window again when its ad set was never switched on, even with its ads saved', async () => {
+    const half: FakeAdSetRecord = {
+      ...seededAdSets()[0]!,
+      id: 'half-built',
+      meta_adset_id: 'meta-half-built',
+      decision_stage: 'morning_commit',
+      phase_start: '2026-06-28',
+      status: 'DRAFT',
+    };
+    const store = [...seededAdSets(), half];
+    vi.mocked(createServiceSupabaseClient).mockReturnValue(
+      makeFakeSupabase({ campaign: campaignRow(), adSetStore: store }) as never,
+    );
+
+    const result = await materialiseFoodWindowsForCampaign({ campaignId: 'campaign-123', referenceIso: REFERENCE_ISO });
+
+    expect(result.created).toBe(4);
+    expect(marketing.setMetaObjectStatus).toHaveBeenCalledWith('meta-half-built', 'token', 'PAUSED');
+    expect(store.some((row) => row.id === 'half-built')).toBe(false);
   });
 
   describe('F2 partial-failure retry', () => {

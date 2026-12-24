@@ -1,7 +1,17 @@
 import { z } from 'zod';
 import { getMetaAdAccountTokens } from '@/lib/meta/ad-account-tokens';
 import { checkManagementBaseUrl } from '@/lib/management-app/base-url';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+import { readAll } from '@/lib/supabase/paged';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
+import {
+  campaignWindowStart,
+  isInCampaignWindow,
+  linkCpc,
+  linkCtr,
+  londonDay,
+} from '@/lib/campaigns/figures';
 import { utmContentMatchesAd } from '@/lib/campaigns/ad-attribution';
 import { detectCreativeFatigue, type AdMetricsHistoryRow } from '@/lib/campaigns/creative-fatigue';
 import { headlineStatesAConcreteFact } from '@/lib/campaigns/generate';
@@ -26,6 +36,8 @@ export type MetaOptimisationActionType =
   | 'creative_fatigue'
   | 'budget_adjust';
 export type MetaOptimisationSeverity = 'info' | 'warning' | 'critical';
+
+const logger = createLogger('optimisation');
 
 const TRACKABLE_BOOKING_HOSTS = new Set(['the-anchor.pub', 'www.the-anchor.pub']);
 const TRACKABLE_SHORT_LINK_HOSTS = new Set(['l.the-anchor.pub', 'vip-club.uk', 'www.vip-club.uk']);
@@ -87,6 +99,7 @@ export interface OptimisationCampaignRow {
   campaign_kind?: string | null;
   /** A running A/B or message test: no copy rewrites. Absent until migration 20260922160000. */
   controlled_test?: boolean | null;
+  start_date?: string | null;
   end_date?: string | null;
   status: string;
   meta_status: string | null;
@@ -242,17 +255,23 @@ export async function runMetaCampaignOptimisation({
 
     if (campaignsError) throw new Error(campaignsError.message);
 
-    const allCampaigns = Array.isArray(campaigns) ? (campaigns as unknown as OptimisationCampaignRow[]) : [];
+    const allCampaigns = (Array.isArray(campaigns) ? (campaigns as unknown as OptimisationCampaignRow[]) : [])
+      .map(withLinkClickRates);
     const openCampaigns = allCampaigns.filter((campaign) => !hasCampaignFinished(campaign));
     const bookingSignals = await loadBlendedBookingSignals(supabase, accountId, openCampaigns);
     const fatigueHistory = await loadAdMetricsHistory(supabase, accountId, openCampaigns);
     const { decisions: rawDecisions, evaluatedAdSets } = evaluateCampaignOptimisation(openCampaigns, {
       bookingSignals,
       adAccount,
-      fatigueHistory,
+      fatigueHistory: fatigueHistory ?? undefined,
     });
-    const existingKeys = await loadRecentOptimisationActionKeys(supabase, accountId);
-    const decisions = rawDecisions.filter((decision) => !existingKeys.has(decisionKey(decision)));
+    const decisions = await reconcileRecommendations({
+      supabase,
+      accountId,
+      decisions: rawDecisions,
+      openCampaignIds: new Set(openCampaigns.map((campaign) => campaign.id)),
+      fatigueChecked: fatigueHistory !== null,
+    });
 
     const appliedActions = 0;
     const failedActions = 0;
@@ -282,7 +301,7 @@ export async function runMetaCampaignOptimisation({
 
       if (insertError) {
         failedActionInserts++;
-        console.error('[optimisation] failed to record optimisation action', insertError);
+        logger.error('failed to record optimisation action', toLoggableError(insertError));
       }
     }
 
@@ -473,6 +492,9 @@ export function buildBlendedBookingSignals(
     let ownerId: string | null = null;
     let ownerScore = 0;
     for (const campaign of campaigns) {
+      // The same window the campaign's spend covers, so cost per booking compares like with like.
+      const window = { startDate: campaign.start_date, endDate: campaign.end_date, lastSyncedAt: campaign.last_synced_at };
+      if (!isInCampaignWindow(event.occurred_at, window)) continue;
       const score = bookingEventMatchSpecificity(event, campaign);
       if (score === 0) continue;
       if (score > ownerScore || (score === ownerScore && (ownerId === null || campaign.id < ownerId))) {
@@ -983,13 +1005,17 @@ async function loadBlendedBookingSignals(
 ) {
   if (campaigns.length === 0) return new Map<string, BlendedBookingSignal>();
 
-  const { data, error } = await supabase
-    .from('booking_conversion_events')
-    .select('booking_id, booking_type, event_id, event_slug, utm_campaign, utm_content, fbclid, gclid, short_code, value, meta_consent_granted, occurred_at')
-    .eq('account_id', accountId)
-    .gte('occurred_at', oldestRelevantDate(campaigns));
+  const since = oldestRelevantDate(campaigns);
+  const { data: firstPartyEvents, error } = await readAll<BookingConversionEventForOptimisation>((from, to) =>
+    supabase
+      .from('booking_conversion_events')
+      .select('booking_id, booking_type, event_id, event_slug, utm_campaign, utm_content, fbclid, gclid, short_code, value, meta_consent_granted, occurred_at')
+      .eq('account_id', accountId)
+      .gte('occurred_at', since)
+      .order('occurred_at', { ascending: true })
+      .order('booking_id', { ascending: true })
+      .range(from, to));
 
-  const firstPartyEvents = (data ?? []) as BookingConversionEventForOptimisation[];
   if (error) {
     throw new Error('Booking conversion data could not be loaded. Optimisation stopped before making recommendations.');
   }
@@ -1005,7 +1031,7 @@ async function loadAdMetricsHistory(
   supabase: SupabaseClientLike,
   accountId: string,
   campaigns: OptimisationCampaignRow[],
-): Promise<Map<string, AdMetricsHistoryRow[]>> {
+): Promise<Map<string, AdMetricsHistoryRow[]> | null> {
   const history = new Map<string, AdMetricsHistoryRow[]>();
 
   const adIds = Array.from(new Set(
@@ -1020,7 +1046,7 @@ async function loadAdMetricsHistory(
 
   if (adIds.length === 0) return history;
 
-  const since = dateOnly(new Date(Date.now() - FATIGUE_HISTORY_LOOKBACK_DAYS * 24 * 60 * 60 * 1000));
+  const since = londonDay(new Date(Date.now() - FATIGUE_HISTORY_LOOKBACK_DAYS * 24 * 60 * 60 * 1000));
   const { data, error } = await supabase
     .from('ad_metrics_history')
     .select('ad_id, captured_on, impressions, clicks, ctr, frequency, spend')
@@ -1029,8 +1055,8 @@ async function loadAdMetricsHistory(
     .gte('captured_on', since);
 
   if (error) {
-    console.error('[optimisation] failed to load ad metrics history', error);
-    return history;
+    logger.error('failed to load ad metrics history', toLoggableError(error));
+    return null;
   }
 
   for (const row of (data ?? []) as AdMetricsHistoryDbRow[]) {
@@ -1044,7 +1070,8 @@ async function loadAdMetricsHistory(
       capturedOn,
       impressions: nullableMetric(row.impressions),
       clicks: nullableMetric(row.clicks),
-      ctr: nullableMetric(row.ctr),
+      // From the stored counts, so rows saved when CTR meant all clicks compare like with like.
+      ctr: nullableMetric(row.impressions) ? linkCtr(metric(row.clicks), metric(row.impressions)) : nullableMetric(row.ctr),
       frequency: nullableMetric(row.frequency),
       spend: nullableMetric(row.spend),
     });
@@ -1160,26 +1187,114 @@ async function fetchManagementBookingConversionBatch(
   }
 }
 
-async function loadRecentOptimisationActionKeys(supabase: SupabaseClientLike, accountId: string): Promise<Set<string>> {
-  const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  const { data, error } = await supabase
-    .from('meta_optimisation_actions')
-    .select('campaign_id, ad_id, action_type, reason')
-    .eq('account_id', accountId)
-    .gte('created_at', since)
-    .in('status', ['planned', 'applied']);
+/** A dismissed recommendation is not raised again for this long. */
+const DISMISSED_QUIET_DAYS = 30;
 
-  if (error) {
-    console.error('[optimisation] failed to load recent actions', error);
-    return new Set();
+interface RecommendationRow {
+  id: string;
+  campaign_id: string;
+  ad_id: string | null;
+  action_type: string;
+  reason: string;
+  status: string;
+  recommendation_payload: Record<string, unknown> | null;
+  meta_campaigns?: { status?: string | null; meta_status?: string | null; end_date?: string | null; archived_at?: string | null }
+    | Array<{ status?: string | null; meta_status?: string | null; end_date?: string | null; archived_at?: string | null }>
+    | null;
+}
+
+const RECOMMENDATION_COLUMNS =
+  'id, campaign_id, ad_id, action_type, reason, status, recommendation_payload, meta_campaigns(status, meta_status, end_date, archived_at)';
+
+function rowKey(row: RecommendationRow) {
+  return decisionKey({
+    campaignId: row.campaign_id,
+    adId: row.ad_id,
+    actionType: row.action_type as MetaOptimisationActionType,
+    reason: row.reason,
+  });
+}
+
+/**
+ * Bring the recommendations still waiting into line with this run, and return only the decisions
+ * that are not already there. A waiting one is superseded when this run no longer makes it, when it
+ * repeats another, or when its campaign has finished or been removed. Throws if they cannot be
+ * read, so a failed read never adds the same advice again.
+ */
+async function reconcileRecommendations(args: {
+  supabase: SupabaseClientLike;
+  accountId: string;
+  decisions: OptimisationDecision[];
+  openCampaignIds: ReadonlySet<string>;
+  fatigueChecked: boolean;
+}): Promise<OptimisationDecision[]> {
+  const { supabase, accountId } = args;
+  const now = Date.now();
+  const appliedSince = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const dismissedSince = new Date(now - DISMISSED_QUIET_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const read = async (query: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>) => {
+    const { data, error } = await readAll<RecommendationRow>(query);
+    if (error) throw new Error('Earlier recommendations could not be loaded. Optimisation stopped before adding new ones.');
+    return data;
+  };
+  const rows = () => supabase.from('meta_optimisation_actions').select(RECOMMENDATION_COLUMNS).eq('account_id', accountId);
+
+  const planned = await read((from, to) =>
+    rows().eq('status', 'planned').order('created_at', { ascending: false }).order('id').range(from, to));
+  const applied = await read((from, to) =>
+    rows().eq('status', 'applied').gte('created_at', appliedSince).order('id').range(from, to));
+  const dismissed = await read((from, to) =>
+    rows().eq('status', 'skipped').gte('recommendation_payload->>dismissedAt', dismissedSince).order('id').range(from, to));
+
+  const current = new Set(args.decisions.map(decisionKey));
+  const taken = new Set([...applied, ...dismissed].map(rowKey));
+
+  for (const row of planned) {
+    const key = rowKey(row);
+    const campaign = Array.isArray(row.meta_campaigns) ? row.meta_campaigns[0] : row.meta_campaigns;
+    const over = Boolean(campaign) && (Boolean(campaign?.archived_at) || hasCampaignFinished({
+      status: campaign?.status ?? '',
+      meta_status: campaign?.meta_status ?? null,
+      end_date: campaign?.end_date ?? null,
+    }));
+    const noLongerMade = args.openCampaignIds.has(row.campaign_id)
+      && !current.has(key)
+      && (args.fatigueChecked || row.action_type !== 'creative_fatigue');
+    if (!over && !noLongerMade && !taken.has(key)) {
+      taken.add(key);
+      continue;
+    }
+
+    const { error } = await supabase
+      .from('meta_optimisation_actions')
+      .update({
+        status: 'skipped',
+        recommendation_payload: { ...(row.recommendation_payload ?? {}), supersededAt: new Date(now).toISOString() },
+      })
+      .eq('id', row.id)
+      .eq('account_id', accountId)
+      .eq('status', 'planned');
+    if (error) throw new Error(error.message);
   }
 
-  return new Set((data ?? []).map((row) => decisionKey({
-    campaignId: String(row.campaign_id),
-    adId: typeof row.ad_id === 'string' ? row.ad_id : null,
-    actionType: String(row.action_type) as MetaOptimisationActionType,
-    reason: String(row.reason),
-  })));
+  return args.decisions.filter((decision) => !taken.has(decisionKey(decision)));
+}
+
+/** CTR and CPC on link clicks, worked out from the stored counts. */
+function withLinkClickRates(campaign: OptimisationCampaignRow): OptimisationCampaignRow {
+  const rates = <T extends { metrics_spend?: unknown; metrics_impressions?: unknown; metrics_clicks?: unknown }>(row: T) => ({
+    ...row,
+    ...(row.metrics_impressions === undefined || row.metrics_impressions === null ? {} : {
+      metrics_ctr: linkCtr(metric(row.metrics_clicks as number), metric(row.metrics_impressions as number)),
+    }),
+    ...(row.metrics_spend === undefined || row.metrics_spend === null ? {} : {
+      metrics_cpc: linkCpc(metric(row.metrics_spend as number), metric(row.metrics_clicks as number)),
+    }),
+  });
+  return {
+    ...rates(campaign),
+    ad_sets: (campaign.ad_sets ?? []).map((adSet) => ({ ...adSet, ads: (adSet.ads ?? []).map(rates) })),
+  } as OptimisationCampaignRow;
 }
 
 function decisionKey(decision: Pick<OptimisationDecision, 'campaignId' | 'adId' | 'actionType' | 'reason'>) {
@@ -1379,14 +1494,7 @@ function hasCampaignFinished(
   const metaStatus = campaign.meta_status?.trim().toUpperCase() ?? null;
   if (status === 'ARCHIVED' || status === 'COMPLETED' || metaStatus === 'ARCHIVED' || metaStatus === 'DELETED') return true;
   if (!campaign.end_date || status === 'DRAFT') return false;
-  return campaign.end_date < dateOnly(new Date());
-}
-
-function dateOnly(value: Date): string {
-  const year = value.getFullYear();
-  const month = String(value.getMonth() + 1).padStart(2, '0');
-  const day = String(value.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return campaign.end_date < londonDay();
 }
 
 function isStaleSync(value: string | null | undefined): boolean {
@@ -1465,12 +1573,12 @@ function isValidUrl(value: string) {
   }
 }
 
+/** The start of the earliest campaign window, so no campaign's bookings are cut short. */
 function oldestRelevantDate(campaigns: OptimisationCampaignRow[]) {
-  const timestamps = campaigns
-    .map((campaign) => campaign.last_synced_at ? new Date(campaign.last_synced_at).getTime() : Date.now())
-    .filter(Number.isFinite);
-  const oldest = timestamps.length ? Math.min(...timestamps) : Date.now() - 90 * 24 * 60 * 60 * 1000;
-  return new Date(Math.min(oldest, Date.now() - 90 * 24 * 60 * 60 * 1000)).toISOString();
+  const starts = campaigns
+    .map((campaign) => campaignWindowStart(campaign.start_date)?.toMillis())
+    .filter((value): value is number => value !== undefined);
+  return new Date(starts.length ? Math.min(...starts) : Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
 }
 
 function calculateRewriteConfidence(ad: OptimisationAdRow, campaign: OptimisationCampaignRow) {

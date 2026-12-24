@@ -87,7 +87,12 @@ describe('POST /api/booking-conversions', () => {
     mocks.selectEq.mockReturnValue({ maybeSingle: mocks.maybeSingle });
     mocks.from.mockImplementation((table: string) => {
       if (table === 'meta_ad_accounts' || table === 'accounts') return { select: mocks.select };
-      return { upsert: mocks.upsert, update: mocks.update };
+      // No earlier post for this booking unless a test says otherwise.
+      const earlier = {
+        eq: () => earlier,
+        maybeSingle: async () => ({ data: null, error: null }),
+      };
+      return { select: () => earlier, upsert: mocks.upsert, update: mocks.update };
     });
     mocks.upsert.mockResolvedValue({ error: null });
     mocks.maybeSingle.mockResolvedValue({ data: null, error: null });

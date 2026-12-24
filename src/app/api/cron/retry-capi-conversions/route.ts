@@ -45,14 +45,17 @@ interface RetryableConversionRow {
 // batch every run and other brands' retries never ran.
 const RETRY_PER_ACCOUNT_LIMIT = 25;
 
-const RETRYABLE_FILTER =
-  'capi_status.is.null,capi_status.eq.failed,and(capi_status.eq.skipped,capi_error.eq.not_configured),and(capi_status.eq.skipped,capi_error.eq.missing_match_keys)';
+/** Never tried, or a send Meta did not accept: these go first. */
+const SENDABLE_FILTER = 'capi_status.is.null,capi_status.eq.failed';
+/** Waiting on pixel setup or match keys: retried with whatever room is left. */
+const WAITING_FILTER =
+  'and(capi_status.eq.skipped,capi_error.eq.not_configured),and(capi_status.eq.skipped,capi_error.eq.missing_match_keys)';
 
 /**
- * Oldest retryable rows, fairly shared between brands: up to
- * RETRY_PER_ACCOUNT_LIMIT per brand, interleaved brand by brand up to
- * RETRY_BATCH_LIMIT. not_configured and missing_match_keys rows stay eligible
- * so a brand that configures its pixel later still recovers inside the window.
+ * Retryable rows, fairly shared between brands: up to RETRY_PER_ACCOUNT_LIMIT per brand,
+ * interleaved brand by brand up to RETRY_BATCH_LIMIT. not_configured and missing_match_keys rows
+ * stay eligible, so a brand that sets up its pixel later still recovers inside the window, but they
+ * only take the room that sendable rows leave.
  */
 async function loadRetryableRowsFairly(
   supabase: ReturnType<typeof createServiceSupabaseClient>,
@@ -61,21 +64,29 @@ async function loadRetryableRowsFairly(
   const { data: accounts, error: accountsError } = await supabase.from('accounts').select('id');
   if (accountsError) throw accountsError;
 
-  const perAccount: RetryableConversionRow[][] = [];
-  for (const account of (accounts ?? []) as Array<{ id: string }>) {
+  const oldest = async (accountId: string, filter: string, limit: number) => {
     // select('*') on purpose: naming the advanced-matching columns explicitly would
     // error until their migration is applied, whereas '*' degrades gracefully.
     const { data, error } = await supabase
       .from('booking_conversion_events')
       .select('*')
-      .eq('account_id', account.id)
+      .eq('account_id', accountId)
       .eq('meta_consent_granted', true)
-      .or(RETRYABLE_FILTER)
+      .or(filter)
       .gte('occurred_at', windowStart)
       .order('occurred_at', { ascending: true })
-      .limit(RETRY_PER_ACCOUNT_LIMIT);
+      .limit(limit);
     if (error) throw error;
-    if (data?.length) perAccount.push(data as RetryableConversionRow[]);
+    return (data ?? []) as RetryableConversionRow[];
+  };
+
+  const perAccount: RetryableConversionRow[][] = [];
+  for (const account of (accounts ?? []) as Array<{ id: string }>) {
+    const rows = await oldest(account.id, SENDABLE_FILTER, RETRY_PER_ACCOUNT_LIMIT);
+    if (rows.length < RETRY_PER_ACCOUNT_LIMIT) {
+      rows.push(...await oldest(account.id, WAITING_FILTER, RETRY_PER_ACCOUNT_LIMIT - rows.length));
+    }
+    if (rows.length) perAccount.push(rows);
   }
 
   const rows: RetryableConversionRow[] = [];
@@ -191,7 +202,7 @@ async function handle(request: Request) {
       resourceId: accountId,
     });
     if (notice.status === 'failed') {
-      console.error('[retry-capi-conversions] Could not store a notice', notice.error);
+      logger.error('could not store a notice', toLoggableError(notice.error));
     }
   }
 

@@ -146,7 +146,7 @@ describe('CampaignDashboard', () => {
 
     render(<CampaignDashboard dashboard={dashboard} />);
 
-    expect(screen.getByRole('columnheader', { name: 'Clicks' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Link clicks' })).toBeTruthy();
     expect(screen.getByRole('cell', { name: '1,234' })).toBeTruthy();
   });
 
@@ -182,7 +182,7 @@ describe('CampaignDashboard', () => {
       'Status',
       'Reach',
       'Engagement',
-      'Clicks',
+      'Link clicks',
       'CTR',
       'Bookings',
       'Cost/booking',

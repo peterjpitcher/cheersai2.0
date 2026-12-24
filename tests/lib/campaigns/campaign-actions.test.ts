@@ -30,6 +30,7 @@ vi.mock('@/lib/meta/marketing', () => ({
   searchMetaInterests: vi.fn(),
   setMetaObjectStatus: vi.fn(),
   uploadMetaImage: vi.fn(),
+  MetaApiError: class MetaApiError extends Error {},
 }));
 
 vi.mock('@/lib/campaigns/optimisation', () => ({
@@ -307,11 +308,14 @@ function mockCampaignTreeLoad(row: ReturnType<typeof campaignTreeRow>) {
     }),
     is: vi.fn(() => treeBuilder),
     single: vi.fn(async () => ({ data: row, error: null })),
+    maybeSingle: vi.fn(async () => ({ data: row, error: null })),
   };
   const listBuilder = {
     select: vi.fn(() => listBuilder),
     eq: vi.fn(() => listBuilder),
-    order: vi.fn(async () => ({ data: [], error: null })),
+    order: vi.fn(() => listBuilder),
+    range: vi.fn(() => listBuilder),
+    returns: vi.fn(async () => ({ data: [], error: null })),
   };
   const campaignQueries = [treeBuilder, listBuilder];
   const supabase = {
@@ -1189,11 +1193,11 @@ describe('applyOptimisationRecommendation', () => {
 
     const result = await applyOptimisationRecommendation('action-safe');
 
-    expect(result).toEqual({ error: 'meta_ad_accounts unavailable' });
+    expect(JSON.stringify(result)).not.toContain('meta_ad_accounts');
     expect(mockSupabase.update).toHaveBeenCalledWith(expect.objectContaining({
       status: 'planned',
       applied_at: null,
-      error: 'meta_ad_accounts unavailable',
+      error: 'The recommendation was not applied. Please try again.',
     }));
     expect(mockSupabase.update).not.toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }));
     expect(createMetaAd).not.toHaveBeenCalled();
@@ -1323,8 +1327,11 @@ describe('optimisation action summaries', () => {
     const builder = {
       select: vi.fn(() => builder),
       eq: vi.fn(() => builder),
+      neq: vi.fn(() => builder),
+      is: vi.fn(() => builder),
       order: vi.fn(() => builder),
-      limit: vi.fn(async () => ({ data: rows, error: null })),
+      // Planned actions are asked for first; the rest of the history holds no planned row.
+      limit: vi.fn(async () => ({ data: (builder.neq.mock.calls.length ? [] : rows), error: null })),
     };
     vi.mocked(createServiceSupabaseClient).mockReturnValue({ from: vi.fn(() => builder) } as never);
   }
@@ -1509,7 +1516,7 @@ describe('activateOptimisationReplacementAd', () => {
 
     const result = await activateOptimisationReplacementAd('action-applied');
 
-    expect(result).toEqual({ error: 'Meta API error: token expired' });
+    expect(result).toEqual({ error: 'Meta did not switch the ad on. Check Ads Manager before trying again.' });
     expect(mockSupabase.update).not.toHaveBeenCalled();
     expect(mockSupabase.insert).toHaveBeenCalledWith(expect.objectContaining({
       operation_type: 'optimisation_replacement_activate_failed',
@@ -1630,7 +1637,7 @@ describe('saveCampaignDraft', () => {
       destinationUrl: 'https://vip-club.uk/ma123',
     });
 
-    expect(result).toEqual({ error: 'ad insert boom' });
+    expect(result).toEqual({ error: 'The campaign was not saved. Please try again.' });
     // The partial draft is cleaned up via cascade delete of the campaign row.
     expect(deleteEqCalls).toContainEqual({ table: 'meta_campaigns', column: 'id', value: 'mock-id' });
 

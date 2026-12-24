@@ -80,7 +80,7 @@ export function campaignsDb(tables: Record<string, Row[]>) {
       single: async () => {
         const result = run();
         const row = result.data?.[0] ?? null;
-        return { data: row, error: result.error ?? (row ? null : { message: 'no rows' }) };
+        return { data: row, error: result.error ?? (row ? null : { message: 'no rows', code: 'PGRST116' }) };
       },
     };
     const where = (filter: (row: Row) => boolean) => (filters.push(filter), builder);

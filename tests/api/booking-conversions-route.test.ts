@@ -41,11 +41,13 @@ interface CapturedCalls {
 function buildSupabaseMock(captured: CapturedCalls) {
   return {
     from: vi.fn(() => ({
-      select: vi.fn(() => ({
-        eq: vi.fn(() => ({
+      select: vi.fn(() => {
+        const query = {
+          eq: vi.fn(() => query),
           maybeSingle: vi.fn(() => Promise.resolve({ data: null, error: null })),
-        })),
-      })),
+        };
+        return query;
+      }),
       upsert: vi.fn((payload: Record<string, unknown>, options: unknown) => {
         captured.upserts.push({ payload, options });
         return Promise.resolve({ error: null });
@@ -109,6 +111,25 @@ describe('POST /api/booking-conversions', () => {
     const response = await POST(makeRequest({ bookingId: 'TB-1' }, 'wrong-secret'));
     expect(response.status).toBe(401);
     expect(captured.upserts).toHaveLength(0);
+  });
+
+  it('does not send a booking to Meta a second time, and keeps the event id Meta holds', async () => {
+    const earlier = {
+      eq: () => earlier,
+      maybeSingle: async () => ({ data: { meta_event_id: 'first-event', capi_status: 'sent' }, error: null }),
+    };
+    const base = buildSupabaseMock(captured);
+    createServiceSupabaseClientMock.mockReturnValue({
+      from: vi.fn(() => ({ ...base.from(), select: () => earlier })),
+    });
+
+    const response = await POST(
+      makeRequest({ bookingId: 'TB-1', bookingType: 'table', metaConsentGranted: true, metaEventId: 'second-event' }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(forwardToCapiMock).not.toHaveBeenCalled();
+    expect(captured.upserts[0]?.payload.meta_event_id).toBe('first-event');
   });
 
   describe('per-brand keys', () => {

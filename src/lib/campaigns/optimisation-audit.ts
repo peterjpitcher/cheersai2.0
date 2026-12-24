@@ -6,8 +6,13 @@
  * logPublishAuditEvent in src/lib/publishing/audit.ts.
  */
 
+import { OwnerError } from '@/lib/errors/owner-message';
 import { getCorrelationId } from '@/lib/logging/correlation';
 import type { createServiceSupabaseClient } from '@/lib/supabase/service';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('optimisation-audit');
 
 type SupabaseClientLike = ReturnType<typeof createServiceSupabaseClient>;
 
@@ -48,7 +53,8 @@ export async function logOptimisationAuditEvent(
   });
 
   if (error) {
-    throw new Error(`Could not record who made this change, so nothing was changed: ${error.message}`);
+    logger.error(`could not record ${event.operationType}`, toLoggableError(error));
+    throw new OwnerError('Could not record who made this change, so nothing was changed.');
   }
 }
 
@@ -60,6 +66,6 @@ export async function logOptimisationAuditEventBestEffort(
   try {
     await logOptimisationAuditEvent(supabase, event);
   } catch (error) {
-    console.error(`[optimisation-audit] failed to record ${event.operationType}`, error);
+    logger.error(`failed to record ${event.operationType}`, toLoggableError(error));
   }
 }

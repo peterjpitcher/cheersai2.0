@@ -10,7 +10,6 @@ import {
   aggregateByPlatform,
   aggregateByContentType,
   computeBestTimeSlots,
-  computeEngagementRate,
   describeEmptyReason,
   hasPostResults,
   reconnectNote,
@@ -42,33 +41,15 @@ function makePost(overrides: Partial<PostAnalytics> = {}): PostAnalytics {
 }
 
 // ---------------------------------------------------------------------------
-// computeEngagementRate
-// ---------------------------------------------------------------------------
-
-describe('computeEngagementRate', () => {
-  it('should return engagement_count / impressions as decimal', () => {
-    expect(computeEngagementRate(50, 1000)).toBeCloseTo(0.05);
-  });
-
-  it('should return null when impressions is 0', () => {
-    expect(computeEngagementRate(10, 0)).toBeNull();
-  });
-
-  it('should handle zero engagement count', () => {
-    expect(computeEngagementRate(0, 500)).toBe(0);
-  });
-});
-
-// ---------------------------------------------------------------------------
 // aggregateByPlatform
 // ---------------------------------------------------------------------------
 
 describe('aggregateByPlatform', () => {
   it('should group rows by platform and compute weighted engagement rate', () => {
     const rows: PostAnalytics[] = [
-      makePost({ platform: 'facebook', impressions: 1000, engagementCount: 50 }),
-      makePost({ platform: 'facebook', impressions: 2000, engagementCount: 100, publishJobId: 'job-2' }),
-      makePost({ platform: 'instagram', impressions: 500, engagementCount: 75, publishJobId: 'job-3' }),
+      makePost({ platform: 'facebook', impressions: 1000, reach: 1000, engagementCount: 50 }),
+      makePost({ platform: 'facebook', impressions: 2000, reach: 2000, engagementCount: 100, publishJobId: 'job-2' }),
+      makePost({ platform: 'instagram', impressions: 500, reach: 500, engagementCount: 75, publishJobId: 'job-3' }),
     ];
 
     const result = aggregateByPlatform(rows);
@@ -94,7 +75,7 @@ describe('aggregateByPlatform', () => {
 
   it('should handle null impressions/engagement by treating as zero', () => {
     const rows: PostAnalytics[] = [
-      makePost({ platform: 'instagram', impressions: null, engagementCount: null }),
+      makePost({ platform: 'instagram', impressions: null, reach: null, engagementCount: null }),
     ];
 
     const result = aggregateByPlatform(rows);
@@ -102,7 +83,7 @@ describe('aggregateByPlatform', () => {
     expect(ig).toBeDefined();
     expect(ig!.totalImpressions).toBe(0);
     expect(ig!.totalEngagement).toBe(0);
-    expect(ig!.weightedEngagementRate).toBe(0);
+    expect(ig!.weightedEngagementRate).toBeNull();
     expect(ig!.postCount).toBe(1);
   });
 });
@@ -114,9 +95,9 @@ describe('aggregateByPlatform', () => {
 describe('aggregateByContentType', () => {
   it('should group rows by content type and compute weighted engagement rate', () => {
     const rows: PostAnalytics[] = [
-      makePost({ contentType: 'instant_post', impressions: 1000, engagementCount: 50 }),
-      makePost({ contentType: 'instant_post', impressions: 500, engagementCount: 25, publishJobId: 'job-2' }),
-      makePost({ contentType: 'event', impressions: 2000, engagementCount: 200, publishJobId: 'job-3' }),
+      makePost({ contentType: 'instant_post', impressions: 1000, reach: 1000, engagementCount: 50 }),
+      makePost({ contentType: 'instant_post', impressions: 500, reach: 500, engagementCount: 25, publishJobId: 'job-2' }),
+      makePost({ contentType: 'event', impressions: 2000, reach: 2000, engagementCount: 200, publishJobId: 'job-3' }),
     ];
 
     const result = aggregateByContentType(rows);
@@ -142,7 +123,7 @@ describe('aggregateByContentType', () => {
 
   it('should handle rows with null contentType by grouping under "unknown"', () => {
     const rows: PostAnalytics[] = [
-      makePost({ contentType: null, impressions: 100, engagementCount: 10 }),
+      makePost({ contentType: null, impressions: 100, reach: 100, engagementCount: 10 }),
     ];
 
     const result = aggregateByContentType(rows);
@@ -160,18 +141,18 @@ describe('computeBestTimeSlots', () => {
     // Create items across different days/hours in Europe/London
     const items = [
       // Monday 12:00 -- 2 posts, avg 0.08
-      { scheduledFor: '2026-05-04T12:00:00+01:00', engagementRate: 0.06 },
-      { scheduledFor: '2026-05-11T12:00:00+01:00', engagementRate: 0.10 },
+      { scheduledFor: '2026-05-04T12:00:00+01:00', reach: 100, engagementCount: 6 },
+      { scheduledFor: '2026-05-11T12:00:00+01:00', reach: 100, engagementCount: 10 },
       // Tuesday 14:00 -- 1 post, avg 0.12
-      { scheduledFor: '2026-05-05T14:00:00+01:00', engagementRate: 0.12 },
+      { scheduledFor: '2026-05-05T14:00:00+01:00', reach: 100, engagementCount: 12 },
       // Wednesday 09:00 -- 1 post, avg 0.04
-      { scheduledFor: '2026-05-06T09:00:00+01:00', engagementRate: 0.04 },
+      { scheduledFor: '2026-05-06T09:00:00+01:00', reach: 100, engagementCount: 4 },
       // Thursday 18:00 -- 1 post, avg 0.15
-      { scheduledFor: '2026-05-07T18:00:00+01:00', engagementRate: 0.15 },
+      { scheduledFor: '2026-05-07T18:00:00+01:00', reach: 100, engagementCount: 15 },
       // Friday 10:00 -- 1 post, avg 0.03
-      { scheduledFor: '2026-05-08T10:00:00+01:00', engagementRate: 0.03 },
+      { scheduledFor: '2026-05-08T10:00:00+01:00', reach: 100, engagementCount: 3 },
       // Saturday 20:00 -- 1 post, avg 0.20
-      { scheduledFor: '2026-05-09T20:00:00+01:00', engagementRate: 0.20 },
+      { scheduledFor: '2026-05-09T20:00:00+01:00', reach: 100, engagementCount: 20 },
     ];
 
     const result = computeBestTimeSlots(items);
@@ -185,7 +166,7 @@ describe('computeBestTimeSlots', () => {
 
   it('should return fewer than 5 if not enough slots', () => {
     const items = [
-      { scheduledFor: '2026-05-04T12:00:00+01:00', engagementRate: 0.05 },
+      { scheduledFor: '2026-05-04T12:00:00+01:00', reach: 100, engagementCount: 5 },
     ];
 
     const result = computeBestTimeSlots(items);
@@ -196,10 +177,10 @@ describe('computeBestTimeSlots', () => {
     expect(computeBestTimeSlots([])).toEqual([]);
   });
 
-  it('should skip items with null engagement rate', () => {
+  it('leaves out posts Meta has returned no reach for', () => {
     const items = [
-      { scheduledFor: '2026-05-04T12:00:00+01:00', engagementRate: null },
-      { scheduledFor: '2026-05-05T14:00:00+01:00', engagementRate: 0.10 },
+      { scheduledFor: '2026-05-04T12:00:00+01:00', reach: null, engagementCount: 3 },
+      { scheduledFor: '2026-05-05T14:00:00+01:00', reach: 100, engagementCount: 10 },
     ];
 
     const result = computeBestTimeSlots(items);
@@ -242,8 +223,8 @@ const countsOnly = (overrides: Partial<PostAnalytics> = {}): PostAnalytics =>
   makePost({ impressions: null, reach: null, engagementRate: null, clicks: null, engagementCount: 30, ...overrides });
 
 describe('aggregateByPlatform and aggregateByContentType with partial results', () => {
-  it('rates only the rows that have views, so counts-only rows never inflate it', () => {
-    const rows = [makePost({ impressions: 1000, engagementCount: 50 }), countsOnly({ engagementCount: 500 })];
+  it('rates only the rows that have reach, so counts-only rows never inflate it', () => {
+    const rows = [makePost({ impressions: 1000, reach: 1000, engagementCount: 50 }), countsOnly({ engagementCount: 500 })];
 
     const [facebook] = aggregateByPlatform(rows);
     expect(facebook.totalEngagement).toBe(550);
@@ -267,13 +248,10 @@ describe('summarisePostResults', () => {
     expect(summary.postCount).toBe(2);
   });
 
-  it('falls back to views when no post has reach, still over the same posts', () => {
-    const summary = summarisePostResults([
-      makePost({ reach: null, impressions: 2000, engagementCount: 100 }),
-      countsOnly({ engagementCount: 900 }),
-    ]);
-    expect(summary.engagementRate).toBeCloseTo(100 / 2000);
-    expect(summary.reach).toBeNull();
+  it('gives no rate when no post has reach: views are not people', () => {
+    const rows = [makePost({ reach: null, impressions: 500, engagementCount: 25 })];
+    expect(summarisePostResults(rows).engagementRate).toBeNull();
+    expect(aggregateByPlatform(rows)[0].weightedEngagementRate).toBeNull();
   });
 
   it('has no rate and no reach before any views or reach arrive, but keeps the counts', () => {

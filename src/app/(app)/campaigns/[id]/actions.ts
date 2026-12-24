@@ -46,6 +46,9 @@ import { claimPublish, claimStamps, holdsClaim, releasePublish } from '@/lib/cam
 import { spendMatches, type SpendTerms } from '@/lib/campaigns/spend';
 import { mustWrite } from '@/lib/campaigns/writes';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
+import { OwnerError, ownerMessage } from '@/lib/errors/owner-message';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
 import { logPublishAuditEvent } from '@/lib/publishing/audit';
 import { syncMetaCampaignPerformance } from '@/lib/campaigns/performance-sync';
 import { buildConversionReadiness } from '@/lib/campaigns/conversion-readiness';
@@ -328,13 +331,13 @@ async function verifyMetaAdSetSchedule(args: {
   const readBack = await fetchMetaAdSetSchedule(args.metaAdSetId, args.accessToken);
   if (metaAdSetScheduleMatches(args.expected, readBack)) return;
 
-  console.error('[publishCampaign] Meta delivery schedule mismatch', {
+  logger.error('Meta delivery schedule mismatch', undefined, {
     metaAdSetId: args.metaAdSetId,
     expected: args.expected,
     pacingType: readBack.pacingType,
     adsetSchedule: readBack.adsetSchedule,
   });
-  throw new Error(
+  throw new OwnerError(
     `Meta did not confirm the delivery schedule for "${args.adSetName}" (expected ${args.description}, UK time). Nothing was switched on and the campaign is back in draft.`,
   );
 }
@@ -366,6 +369,17 @@ async function verifyMetaAdSetSchedule(args: {
  * On any error a best-effort rollback pauses all created Meta objects and
  * resets the local campaign status to DRAFT before returning { error }.
  */
+const logger = createLogger('publish-campaign');
+
+/** A read that failed: the detail is logged and the owner gets plain words. */
+function couldNotLoad(what: string, error: unknown): { error: string } {
+  logger.error(`could not read ${what}`, toLoggableError(error));
+  return { error: `Could not load ${what}. Nothing was published. Please try again.` };
+}
+
+/** One row asked for and none there is not a failed read: the check after it says what is missing. */
+const NO_ROW = 'PGRST116';
+
 // Fix D7: Map raw Meta error messages to human-readable text.
 function mapMetaErrorToUserMessage(err: unknown): string {
   const message = err instanceof Error ? err.message : 'Failed to publish campaign.';
@@ -381,7 +395,7 @@ function mapMetaErrorToUserMessage(err: unknown): string {
   if (message.includes('permission')) {
     return 'Your Meta Ads account does not have permission to create campaigns. Check your Business Manager access.';
   }
-  return message;
+  return ownerMessage(err, 'Publishing did not finish. Check the campaign and Ads Manager, then try again.');
 }
 
 function getRawErrorMessage(err: unknown): string {
@@ -498,7 +512,7 @@ async function resolveLocalMetaTargeting(
   const longitude = normaliseCoordinate(postingDefaults?.venue_longitude);
   if (latitude !== null && longitude !== null) {
     if (!isUkCoordinatePair(latitude, longitude)) {
-      throw new Error('Set valid UK Meta Ads latitude and longitude in Settings before publishing paid ads.');
+      throw new OwnerError('Set valid UK Meta Ads latitude and longitude in Settings before publishing paid ads.');
     }
     return buildCoordinateTargeting(latitude, longitude, radiusMiles);
   }
@@ -506,7 +520,7 @@ async function resolveLocalMetaTargeting(
   const venueLocation = postingDefaults?.venue_location;
   const queries = uniqueTargetingQueries(venueLocation);
   if (queries.length === 0) {
-    throw new Error('Set Meta Ads latitude and longitude in Settings before publishing paid ads.');
+    throw new OwnerError('Set Meta Ads latitude and longitude in Settings before publishing paid ads.');
   }
 
   for (const query of queries) {
@@ -514,10 +528,7 @@ async function resolveLocalMetaTargeting(
     try {
       locations = await searchMetaGeoLocations(accessToken, query, { countryCode: 'GB', limit: 10 });
     } catch (error) {
-      console.error('[campaigns] Could not resolve local Meta targeting', {
-        query,
-        error: error instanceof Error ? error.message : String(error),
-      });
+      logger.error('could not resolve local Meta targeting', toLoggableError(error), { query });
       continue;
     }
 
@@ -526,7 +537,7 @@ async function resolveLocalMetaTargeting(
     if (targeting) return targeting;
   }
 
-  throw new Error(`Meta could not resolve "${queries[0]}" as a UK town or city for local targeting. Add Meta Ads latitude and longitude in Settings and retry.`);
+  throw new OwnerError(`Meta could not resolve "${queries[0]}" as a UK town or city for local targeting. Add Meta Ads latitude and longitude in Settings and retry.`);
 }
 
 function buildPublishTargeting(
@@ -540,7 +551,7 @@ function buildPublishTargeting(
 
   const interests = normaliseResolvedInterests(resolvedInterests);
   if (interests.length === 0) {
-    throw new Error('No Meta interests were resolved. Switch Audience to Local only and regenerate before publishing.');
+    throw new OwnerError('No Meta interests were resolved. Switch Audience to Local only and regenerate before publishing.');
   }
 
   return applyInterestTargeting(localTargeting, interests);
@@ -668,7 +679,8 @@ export async function publishCampaign(
   try {
     claimed = await claimPublish<CampaignRow>(supabase, campaignId, accountId, { columns, status: 'DRAFT' });
   } catch (claimError) {
-    return { error: claimError instanceof Error ? claimError.message : 'Could not start publishing.' };
+    logger.error('could not claim the campaign', toLoggableError(claimError));
+    return { error: 'Could not start publishing. Nothing was published. Please try again.' };
   }
   if (!claimed) {
     const { data, error } = await supabase
@@ -677,7 +689,8 @@ export async function publishCampaign(
       .eq('id', campaignId)
       .eq('account_id', accountId)
       .single<{ status: string; archived_at: string | null }>();
-    if (error || !data || data.archived_at) return { error: error?.message ?? 'Campaign not found.' };
+    if (error && error.code !== NO_ROW) return couldNotLoad('the campaign', error);
+    if (!data || data.archived_at) return { error: 'Campaign not found.' };
     return {
       error: data.status === 'DRAFT'
         ? PUBLISH_BUSY
@@ -706,9 +719,9 @@ export async function publishCampaign(
         .eq('account_id', accountId)
         // A pause cancels the claim, and its message then stands.
         .eq('publish_started_at', claim);
-      if (error) console.error('[publishCampaign] Failed to save the publish error:', error.message);
+      if (error) logger.error('failed to save the publish error', toLoggableError(error));
     } catch (error) {
-      console.error('[publishCampaign] Failed to save the publish error:', error);
+      logger.error('failed to save the publish error', toLoggableError(error));
     }
   };
 
@@ -719,7 +732,7 @@ export async function publishCampaign(
   } catch (error) {
     // A sign-in redirect goes through without being saved as the publish error.
     unstable_rethrow(error);
-    console.error('[publishCampaign] Publish failed:', getRawErrorMessage(error));
+    logger.error('publish failed', toLoggableError(error), { detail: getRawErrorMessage(error) });
     const message = mapMetaErrorToUserMessage(error);
     await setPublishError(message);
     return { error: message };
@@ -745,18 +758,21 @@ async function runPublish(args: {
 
   // ── 2. Fetch ad account (access token + account id) ──────────────────────
 
-  const { data: adAccount } = await supabase
+  const { data: adAccount, error: adAccountError } = await supabase
     .from('meta_ad_accounts')
     .select('meta_account_id, meta_pixel_id, conversion_event_name, conversion_optimisation_enabled, timezone')
     .eq('account_id', accountId)
     .single<PublishAdAccountRow>();
+
+  if (adAccountError && adAccountError.code !== NO_ROW) return couldNotLoad('your Meta Ads account', adAccountError);
 
   let accessToken: string | null = null;
   if (adAccount) {
     try {
       ({ accessToken } = await getMetaAdAccountTokens(supabase, accountId));
     } catch (tokenError) {
-      return { error: tokenError instanceof Error ? tokenError.message : 'Could not load the Meta Ads token.' };
+      logger.error('could not load the Meta Ads token', toLoggableError(tokenError));
+      return { error: 'Your Meta Ads sign-in could not be loaded. Reconnect it in Connections.' };
     }
   }
 
@@ -796,11 +812,13 @@ async function runPublish(args: {
 
   // ── 3. Token expiry check (separate query) ────────────────────────────────
 
-  const { data: tokenRow } = await supabase
+  const { data: tokenRow, error: tokenRowError } = await supabase
     .from('meta_ad_accounts')
     .select('token_expires_at')
     .eq('account_id', accountId)
     .single<{ token_expires_at: string | null }>();
+
+  if (tokenRowError && tokenRowError.code !== NO_ROW) return couldNotLoad('your Meta Ads account', tokenRowError);
 
   if (tokenRow?.token_expires_at && new Date(tokenRow.token_expires_at) < new Date()) {
     return {
@@ -811,23 +829,26 @@ async function runPublish(args: {
 
   // ── 4. Facebook page connection ───────────────────────────────────────────
 
-  const { data: fbConnection } = await supabase
+  const { data: fbConnection, error: fbError } = await supabase
     .from('social_connections')
     .select('metadata')
     .eq('account_id', accountId)
     .eq('provider', 'facebook')
     .single<{ metadata: { pageId?: string } | null }>();
 
+  if (fbError && fbError.code !== NO_ROW) return couldNotLoad('your Facebook connection', fbError);
+
   const pageId = fbConnection?.metadata?.pageId;
   if (!pageId) {
     return { error: 'Facebook Page not connected. Please connect Facebook in Connections.' };
   }
 
-  const { data: postingDefaults } = await supabase
+  const { data: postingDefaults, error: defaultsError } = await supabase
     .from('posting_defaults')
     .select('venue_location, venue_latitude, venue_longitude')
     .eq('account_id', accountId)
     .maybeSingle<PostingDefaultsRow>();
+  if (defaultsError) return couldNotLoad('your venue details', defaultsError);
 
   // ── 5. Fetch ad_sets with nested ads ──────────────────────────────────────
 
@@ -840,7 +861,7 @@ async function runPublish(args: {
     )
     .eq('campaign_id', campaignId);
 
-  if (adSetsResult?.error) return { error: `Could not load the ad sets: ${adSetsResult.error.message}` };
+  if (adSetsResult?.error) return couldNotLoad('the ad sets', adSetsResult.error);
   const adSets: AdSetRow[] = Array.isArray(adSetsResult?.data) ? (adSetsResult.data as unknown as AdSetRow[]) : [];
   await ensureAdAttributionKeys(supabase, campaign, adSets);
 
@@ -869,7 +890,8 @@ async function runPublish(args: {
     } catch (error) {
       // A sign-in redirect goes through without being saved as the publish error.
       unstable_rethrow(error);
-      const message = error instanceof Error ? error.message : 'Failed to create central campaign click links.';
+      logger.error('could not create the campaign click links', toLoggableError(error));
+      const message = ownerMessage(error, 'The campaign click links could not be created, so nothing was published. Please try again.');
       return { error: message };
     }
   }
@@ -1112,15 +1134,19 @@ async function runPublish(args: {
 
           if (!creativeId) {
             // Fetch asset storage path.
-            const { data: assetRow } = await supabase
+            const { data: assetRow, error: assetError } = await supabase
               .from('media_assets')
               .select('storage_path')
               .eq('id', effectiveAssetId)
               .eq('account_id', accountId)
               .single<{ storage_path: string }>();
 
+            if (assetError && assetError.code !== NO_ROW) {
+              logger.error('could not read an ad image', toLoggableError(assetError));
+              throw new OwnerError('Could not load an ad image, so the campaign was not published. Please try again.');
+            }
             if (!assetRow?.storage_path) {
-              throw new Error(`Creative asset is missing for ad "${ad.name}".`);
+              throw new OwnerError(`Creative asset is missing for ad "${ad.name}".`);
             }
 
             // Normalise path — strip leading bucket prefix if present.
@@ -1134,7 +1160,7 @@ async function runPublish(args: {
               .createSignedUrl(storagePath, 300);
 
             if (signError || !signed?.signedUrl) {
-              throw new Error(`Could not prepare creative asset for ad "${ad.name}".`);
+              throw new OwnerError(`Could not prepare creative asset for ad "${ad.name}".`);
             }
 
             // Upload image to Meta and retrieve hash.
@@ -1206,7 +1232,7 @@ async function runPublish(args: {
 
           metaAdIdsToActivate.add(metaAd.id);
         } catch (adError) {
-          console.error(`[publishCampaign] Failed to create ad "${ad.name}":`, adError);
+          logger.error(`failed to create ad "${ad.name}"`, toLoggableError(adError));
           throw adError;
         }
       }
@@ -1251,7 +1277,7 @@ async function runPublish(args: {
 
     // The last look before money can move: a pause since the start cancels the claim.
     if (!(await holdsClaim(supabase, campaignId, accountId, claim))) {
-      throw new Error('Publishing was stopped before the campaign was switched on.');
+      throw new OwnerError('Publishing was stopped before the campaign was switched on.');
     }
     await setMetaObjectStatus(metaCampaignId, accessToken, 'ACTIVE');
     activatedMetaObjects.push(metaCampaignId);
@@ -1279,7 +1305,7 @@ async function runPublish(args: {
 
     return { success: true };
   } catch (err) {
-    console.error('[publishCampaign] Publish failed:', getRawErrorMessage(err));
+    logger.error('publish failed', toLoggableError(err), { detail: getRawErrorMessage(err) });
     const message = mapMetaErrorToUserMessage(err); // Fix D7: map to user-friendly text
 
     // Audit the failure (best-effort — never let an audit insert mask the original error).
@@ -1292,7 +1318,7 @@ async function runPublish(args: {
         details: { campaignKind: campaign.campaign_kind, error: message },
       });
     } catch (auditErr) {
-      console.error('[publishCampaign] Failed to write publish_failure audit event:', auditErr);
+      logger.error('failed to write the publish_failure audit event', toLoggableError(auditErr));
     }
 
     // Roll back: the campaign first, proved by a read, because paused there nothing delivers.
@@ -1302,7 +1328,7 @@ async function runPublish(args: {
       try {
         await pauseMetaObject(metaObjectId, accessToken);
       } catch (rollbackErr) {
-        console.error(`[publishCampaign] Rollback failed for ${metaObjectId}:`, rollbackErr);
+        logger.error(`rollback failed for ${metaObjectId}`, toLoggableError(rollbackErr));
       }
     }
 
@@ -1319,7 +1345,7 @@ async function runPublish(args: {
           .update({ meta_campaign_id: metaCampaignId })
           .eq('id', campaignId)
           .eq('account_id', accountId);
-        if (error) console.error('[publishCampaign] Failed to save the Meta campaign id:', error.message);
+        if (error) logger.error('failed to save the Meta campaign id', toLoggableError(error));
       }
       let reset = supabase
         .from('meta_campaigns')
@@ -1333,9 +1359,9 @@ async function runPublish(args: {
         .eq('account_id', accountId);
       if (stopped) reset = reset.in('publish_started_at', claimStamps(claim));
       const { error } = await reset;
-      if (error) console.error('[publishCampaign] Failed to reset campaign status after error:', error.message);
+      if (error) logger.error('failed to reset the campaign status', toLoggableError(error));
     } catch (updateErr) {
-      console.error('[publishCampaign] Failed to reset campaign status after error:', updateErr);
+      logger.error('failed to reset the campaign status', toLoggableError(updateErr));
     }
 
     return { error: failure }; // Fix D7: already mapped to user-friendly text
@@ -1445,6 +1471,7 @@ export async function syncCampaignPerformance(
     return { success: true };
   } catch (err) {
     unstable_rethrow(err);
-    return { error: err instanceof Error ? err.message : String(err) };
+    logger.error('performance sync failed', toLoggableError(err), { campaignId });
+    return { error: ownerMessage(err, 'Performance could not be synced from Meta. Check the Meta Ads connection and try again.') };
   }
 }

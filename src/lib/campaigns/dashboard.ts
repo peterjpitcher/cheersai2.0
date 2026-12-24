@@ -1,3 +1,5 @@
+import { metaStatusLabel } from '@/lib/campaigns/display';
+import { formatPounds } from '@/lib/campaigns/spend';
 import { DateTime } from 'luxon';
 import {
   EMPTY_EVENT_BOOKING_INSIGHTS,
@@ -11,7 +13,9 @@ import {
   sortAdSetsByStartDate,
   sortAdsByPerformance,
 } from '@/lib/campaigns/performance-matrix';
+import { bookingRate, costPerBooking, linkCpc, linkCtr, formatPercentage } from '@/lib/campaigns/figures';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
+import { formatUkShortDate } from '@/lib/utils/date';
 import type {
   Ad,
   AdSet,
@@ -81,6 +85,8 @@ export interface CampaignDashboardModel {
   optimisationActions: OptimisationActionSummary[];
   eventBookingInsights: EventBookingInsights;
   foodBookingInsights: FoodBookingInsights;
+  /** What could not be loaded or was cut off, in words for the owner. */
+  notices?: string[];
 }
 
 const EMPTY_PERFORMANCE: CampaignPerformanceMetrics = {
@@ -184,12 +190,8 @@ export function applyFirstPartyBookingCount(
       blendedBookings,
       blendedBookingValue: firstPartyBookingValue,
       conversions: blendedBookings,
-      costPerConversion: blendedBookings > 0 ? campaign.performance.spend / blendedBookings : 0,
-      // Clamp to 100%: first-party bookings can exceed ad clicks (a booking need not follow a
-      // paid click), which would otherwise render a nonsensical >100% conversion rate.
-      conversionRate: campaign.performance.clicks > 0
-        ? Math.min(100, (blendedBookings / campaign.performance.clicks) * 100)
-        : 0,
+      costPerConversion: costPerBooking(campaign.performance.spend, blendedBookings),
+      conversionRate: bookingRate(blendedBookings, campaign.performance.clicks),
     },
   };
 }
@@ -220,7 +222,7 @@ export function getCampaignDeliveryStatus(
       kind: 'finished',
       source: 'schedule',
       label: 'Finished',
-      detail: `Ended ${campaign.endDate}`,
+      detail: `Ended ${endedOn(campaign.endDate)}`,
       active: false,
       finished: true,
       priority: 4,
@@ -233,7 +235,7 @@ export function getCampaignDeliveryStatus(
       kind: 'finished',
       source: 'schedule',
       label: 'Finished',
-      detail: metaLabel ? `Ended ${campaign.endDate} | ${meta}` : `Ended ${campaign.endDate}`,
+      detail: metaLabel ? `Ended ${endedOn(campaign.endDate)} | ${meta}` : `Ended ${endedOn(campaign.endDate)}`,
       active: false,
       finished: true,
       priority: 4,
@@ -342,10 +344,10 @@ function buildDashboardTotals(campaigns: CampaignDashboardCampaign[]): CampaignD
 
   return {
     ...totals,
-    cpc: totals.clicks > 0 ? totals.spend / totals.clicks : 0,
-    ctr: totals.impressions > 0 ? (totals.clicks / totals.impressions) * 100 : 0,
-    costPerConversion: totals.conversions > 0 ? totals.spend / totals.conversions : 0,
-    conversionRate: totals.clicks > 0 ? (totals.conversions / totals.clicks) * 100 : 0,
+    cpc: linkCpc(totals.spend, totals.clicks),
+    ctr: linkCtr(totals.clicks, totals.impressions),
+    costPerConversion: costPerBooking(totals.spend, totals.conversions),
+    conversionRate: bookingRate(totals.conversions, totals.clicks),
     ...campaignCounts(campaigns),
   };
 }
@@ -401,7 +403,7 @@ function buildCampaignAttentionItems(
       campaignId: campaign.id,
       campaignName: campaign.name,
       title: 'Meta delivery is not active',
-      detail: `Meta status is ${campaign.metaStatus}. Check Ads Manager before spending more.`,
+      detail: `Meta status is ${metaStatusLabel(campaign.metaStatus)}. Check Ads Manager before spending more.`,
       severity: 'warning',
       href,
     });
@@ -427,7 +429,7 @@ function buildCampaignAttentionItems(
       campaignId: campaign.id,
       campaignName: campaign.name,
       title: 'Spend with no bookings',
-      detail: `Spent £${campaign.performance.spend.toFixed(2)} without a tracked booking.`,
+      detail: `Spent ${formatPounds(campaign.performance.spend)} without a tracked booking.`,
       severity: 'warning',
       href,
     });
@@ -439,7 +441,7 @@ function buildCampaignAttentionItems(
       campaignId: campaign.id,
       campaignName: campaign.name,
       title: 'Weak click-through rate',
-      detail: `CTR is ${campaign.performance.ctr.toFixed(2)}%, so the creative or audience may need work.`,
+      detail: `CTR is ${formatPercentage(campaign.performance.ctr)}, so the creative or audience may need work.`,
       severity: 'info',
       href,
     });
@@ -451,7 +453,7 @@ function buildCampaignAttentionItems(
       campaignId: campaign.id,
       campaignName: campaign.name,
       title: 'High cost per click',
-      detail: `CPC is £${campaign.performance.cpc.toFixed(2)} after ${campaign.performance.clicks} clicks.`,
+      detail: `CPC is ${formatPounds(campaign.performance.cpc)} after ${campaign.performance.clicks} clicks.`,
       severity: 'info',
       href,
     });
@@ -537,6 +539,11 @@ export function campaignHasFinished(
 
   const today = DateTime.fromJSDate(now).setZone(DEFAULT_TIMEZONE).toISODate();
   return Boolean(today) && campaign.endDate < (today as string);
+}
+
+/** "Sun 27 Dec"; a campaign with no end date says so. */
+function endedOn(endDate: string | null): string {
+  return endDate ? formatUkShortDate(endDate) : 'with no end date';
 }
 
 function formatStatusLabel(value: string | CampaignStatus): string {

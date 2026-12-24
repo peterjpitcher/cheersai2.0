@@ -25,7 +25,7 @@ export default async function CampaignsPage() {
         description="Meta campaign performance, issues, and optimisation recommendations."
         action={
           adStatus.setupComplete && adStatus.conversionReady ? (
-            <Btn asChild>
+            <Btn asChild className="max-md:min-h-11">
               <Link href="/campaigns/new">New campaign</Link>
             </Btn>
           ) : undefined

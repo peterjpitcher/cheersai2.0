@@ -69,7 +69,7 @@ export function createTwoBrandDb(seed: Record<string, Row[]> = {}) {
       const result = run();
       if (result.error) return result;
       const row = (result.data as Row[])[0] ?? null;
-      return { data: row, error: !row && required ? { message: 'no rows' } : null };
+      return { data: row, error: !row && required ? { message: 'no rows', code: 'PGRST116' } : null };
     };
 
     const builder: Record<string, unknown> = {};
