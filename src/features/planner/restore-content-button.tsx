@@ -8,14 +8,21 @@ import {
   restorePlannerContent,
 } from "@/app/(app)/planner/actions";
 import { useToast } from "@/components/providers/toast-provider";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { cn } from "@/lib/utils";
 
 interface RestoreContentButtonProps {
   contentId: string;
   className?: string;
+  /** Said when the restore changed nothing about the post. */
+  restoredMessage?: string;
 }
 
-export function RestoreContentButton({ contentId, className }: RestoreContentButtonProps) {
+export function RestoreContentButton({
+  contentId,
+  className,
+  restoredMessage = "The post is back in your planner.",
+}: RestoreContentButtonProps) {
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
 
@@ -23,7 +30,7 @@ export function RestoreContentButton({ contentId, className }: RestoreContentBut
     startTransition(async () => {
       try {
         const restored = await restorePlannerContent({ contentId });
-        toast.success("Post restored", { description: restored?.notice ?? "The post is back in your planner." });
+        toast.success("Post restored", { description: restored?.notice ?? restoredMessage });
       } catch {
         // A thrown server action reaches the browser as technical text: never show it.
         const message = "Please try again.";
@@ -37,7 +44,7 @@ export function RestoreContentButton({ contentId, className }: RestoreContentBut
       type="button"
       onClick={handleRestore}
       className={cn(
-        "rounded-full border border-transparent bg-primary px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60",
+        "rounded-full border border-transparent bg-primary px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60 max-md:min-h-11 max-md:px-4 max-md:text-sm",
         className,
       )}
       disabled={isPending}
@@ -55,9 +62,14 @@ interface PermanentlyDeleteContentButtonProps {
 export function PermanentlyDeleteContentButton({ contentId, className }: PermanentlyDeleteContentButtonProps) {
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
+  const { confirm, confirmDialog } = useConfirm();
 
-  const handleDelete = () => {
-    const confirmed = window.confirm("Delete this post permanently? This cannot be undone.");
+  const handleDelete = async () => {
+    const confirmed = await confirm({
+      title: "Delete this post for good?",
+      description: "It will be removed from CheersAI and cannot be restored.",
+      confirmLabel: "Delete for good",
+    });
     if (!confirmed) return;
 
     startTransition(async () => {
@@ -77,17 +89,20 @@ export function PermanentlyDeleteContentButton({ contentId, className }: Permane
   };
 
   return (
-    <button
-      type="button"
-      onClick={handleDelete}
-      className={
-        className ??
-        "rounded-full border border-rose-300 px-3 py-1 text-[11px] font-semibold text-rose-700 transition hover:border-rose-500 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
-      }
-      disabled={isPending}
-    >
-      {isPending ? "Deleting…" : "Delete permanently"}
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={handleDelete}
+        className={
+          className ??
+          "rounded-full border border-rose-300 px-3 py-1 text-[11px] font-semibold text-rose-700 transition hover:border-rose-500 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60 max-md:min-h-11 max-md:px-4 max-md:text-sm"
+        }
+        disabled={isPending}
+      >
+        {isPending ? "Deleting…" : "Delete for good"}
+      </button>
+      {confirmDialog}
+    </>
   );
 }
 
@@ -98,9 +113,15 @@ interface PermanentlyDeleteAllTrashButtonProps {
 export function PermanentlyDeleteAllTrashButton({ className }: PermanentlyDeleteAllTrashButtonProps) {
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
+  const { confirm, confirmDialog } = useConfirm();
 
-  const handleDeleteAll = () => {
-    const confirmed = window.confirm("Delete all trashed posts permanently? This cannot be undone.");
+  const handleDeleteAll = async () => {
+    const confirmed = await confirm({
+      title: "Empty Trash?",
+      description:
+        "Every post in Trash that has not gone out will be removed for good and cannot be restored. Posts already sent are kept.",
+      confirmLabel: "Empty Trash",
+    });
     if (!confirmed) return;
 
     startTransition(async () => {
@@ -128,16 +149,19 @@ export function PermanentlyDeleteAllTrashButton({ className }: PermanentlyDelete
   };
 
   return (
-    <button
-      type="button"
-      onClick={handleDeleteAll}
-      className={cn(
-        "rounded-full border border-rose-400 px-4 py-2 text-xs font-semibold text-rose-700 transition hover:border-rose-500 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60",
-        className,
-      )}
-      disabled={isPending}
-    >
-      {isPending ? "Deleting all…" : "Delete all permanently"}
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={handleDeleteAll}
+        className={cn(
+          "rounded-full border border-rose-400 px-4 py-2 text-xs font-semibold text-rose-700 transition hover:border-rose-500 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60 max-md:min-h-11",
+          className,
+        )}
+        disabled={isPending}
+      >
+        {isPending ? "Deleting all…" : "Empty Trash"}
+      </button>
+      {confirmDialog}
+    </>
   );
 }

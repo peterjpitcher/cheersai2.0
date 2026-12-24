@@ -1493,8 +1493,11 @@ describe('createScheduledBatch', () => {
     });
     (supabaseMock.mock as Record<string, unknown>).in = vi.fn((...args: unknown[]) => {
       supabaseMock.calls.push({ method: 'in', args });
-      // The media ownership lookup chains on; the rollback deletes end here.
-      return (args[1] as string[]).includes('media-1') ? supabaseMock.mock : Promise.resolve({ error: null });
+      // The media ownership lookup chains on; the rollback queries end here, or
+      // take one more filter first.
+      if ((args[1] as string[]).includes('media-1')) return supabaseMock.mock;
+      const answer = (): Promise<{ data: never[]; error: null }> => Promise.resolve({ data: [], error: null });
+      return Object.assign(answer(), { in: answer, eq: answer });
     });
 
     // Make the second enqueue call fail
@@ -1788,49 +1791,6 @@ describe('getDraft', () => {
   it('includes account_id filter in query', async () => {
     const { getDraft } = await import('@/app/actions/content');
     await getDraft('ci-1');
-
-    expect(supabaseMock.hasEqCall('account_id', 'acc-1')).toBe(true);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// listDrafts — account scoping (B2)
-// ---------------------------------------------------------------------------
-
-describe('listDrafts', () => {
-  let supabaseMock: ReturnType<typeof createChainMock>;
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.resetModules();
-
-    supabaseMock = createChainMock();
-
-    // Override order + limit to return terminal result for list query
-    (supabaseMock.mock as Record<string, unknown>).order = vi.fn((...args: unknown[]) => {
-      supabaseMock.calls.push({ method: 'order', args });
-      return supabaseMock.mock;
-    });
-    (supabaseMock.mock as Record<string, unknown>).limit = vi.fn((...args: unknown[]) => {
-      supabaseMock.calls.push({ method: 'limit', args });
-      return Promise.resolve({ data: [], error: null });
-    });
-
-    vi.mocked(requireAuthContext).mockResolvedValue({
-      supabase: supabaseMock.mock as never,
-      accountId: 'acc-1',
-      activeAccountId: 'acc-1',
-      brands: [{ accountId: 'acc-1', name: 'Test', timezone: 'Europe/London', features: { paidAds: false, tournaments: false, managementImport: false, googlePosts: false, linkedin: false, pinterest: false }, role: 'owner', joinedAt: null }],
-      isSuperAdmin: false,
-    features: { paidAds: false, tournaments: false, managementImport: false, googlePosts: false, linkedin: false, pinterest: false },
-    role: 'owner',
-      user: { id: 'user-1', email: 'test@test.com', accountId: 'acc-1', activeAccountId: 'acc-1', businessName: 'Test', timezone: 'Europe/London', brands: [{ accountId: 'acc-1', name: 'Test', timezone: 'Europe/London', features: { paidAds: false, tournaments: false, managementImport: false, googlePosts: false, linkedin: false, pinterest: false }, role: 'owner', joinedAt: null }], isSuperAdmin: false } as never,
-    });
-  });
-
-  it('includes account_id filter in query', async () => {
-    const { listDrafts } = await import('@/app/actions/content');
-    await listDrafts();
 
     expect(supabaseMock.hasEqCall('account_id', 'acc-1')).toBe(true);
   });

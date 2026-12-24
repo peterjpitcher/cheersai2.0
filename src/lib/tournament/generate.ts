@@ -16,7 +16,9 @@ import { buildRugbyMatchCopy, buildRugbyMenuLine, buildRugbyRoundupCopy, joinRug
 import { findContentCoveringFixture } from '@/lib/tournament/content-freshness';
 import { coveredFixtureIds } from '../../../supabase/functions/_shared/tournament-roundup';
 import { getFixturesByTournament, getPublishedPlacements } from '@/lib/tournament/queries';
-import { IN_FLIGHT_STATUSES, PUBLISHED_JOB_STATUSES, isInFlightStatus, isPublishedContentStatus } from '@/lib/tournament/published-status';
+import { isInFlightStatus, isPublishedContentStatus } from '@/lib/tournament/published-status';
+import { postIdsWithSentJobs } from '@/lib/content/sent-posts';
+import { findAssetUses } from '@/lib/library/asset-use';
 import { formatEventDateLong } from '@/lib/utils/date';
 import { DEFAULT_TIMEZONE, MEDIA_BUCKET } from '@/lib/constants';
 import { redactId, tournamentDebug, tournamentDebugError } from '@/lib/tournament/debug';
@@ -601,7 +603,8 @@ export async function generateFixtureContent(
       });
 
       // Upload to storage
-      const storagePath = `tournaments/${tournament.id}/${fixture.id}/${spec.platform}-${spec.placement}.jpg`;
+      // A path of its own each time: a sent post, perhaps in Trash, keeps the file it was made with.
+      const storagePath = `tournaments/${tournament.id}/${fixture.id}/${spec.platform}-${spec.placement}-${crypto.randomUUID()}.jpg`;
       const { error: uploadError } = await supabase.storage
         .from(MEDIA_BUCKET)
         .upload(storagePath, composited, {
@@ -1099,8 +1102,7 @@ export async function gamesLeftBehind(
  * that still has one, so that day is rebuilt too. A stale round-up is deleted
  * even when none of its games is left on its day; otherwise the rebuilds of
  * its games' new days would each find and delete it at the same time, and one
- * could remove an image another had just re-uploaded to the same path (image
- * paths are fixed per lead game).
+ * could remove what another had just made.
  */
 export async function clearStaleRoundups(
   supabase: SupabaseClient,
@@ -1199,29 +1201,144 @@ interface StoredContent {
 }
 
 /**
- * The posts that are safe to delete: neither the post nor any of its publish
- * jobs is marked sent, or claimed by a worker that may be sending it right now.
- * The live worker marks sent posts 'posted' (job 'succeeded') and a send in
- * progress 'in_progress'; checking 'published' alone deleted both. Without the
- * job list nothing can be shown to be safe, so a failed lookup throws.
+ * The posts that are safe to delete: not marked sent or being sent, and with no
+ * send record saying they went out or may have (sent-posts.ts, the same rule
+ * that stops the Trash purging them). A failed lookup throws.
  */
 async function unsentOnly<T extends StoredContent>(supabase: SupabaseClient, accountId: string, items: T[]): Promise<T[]> {
   if (!items.length) return items;
-  const { data: claimedJobs, error } = await supabase
-    .from('publish_jobs')
-    .select('content_item_id')
-    .in('content_item_id', items.map((item) => item.id))
-    .eq('account_id', accountId)
-    .in('status', [...PUBLISHED_JOB_STATUSES, ...IN_FLIGHT_STATUSES]);
-  if (error) throw error;
-  const claimed = new Set((claimedJobs ?? []).map((job: Record<string, unknown>) => job.content_item_id as string));
-  return items.filter((item) => !claimed.has(item.id) && !isPublishedContentStatus(item.status) && !isInFlightStatus(item.status));
+  const sent = await postIdsWithSentJobs(supabase, items.map((item) => item.id), accountId);
+  return items.filter((item) => !sent.has(item.id) && !isPublishedContentStatus(item.status) && !isInFlightStatus(item.status));
+}
+
+/** A picture row as the clean-up needs it. */
+interface PictureRow {
+  id: string;
+  storage_path: string;
+}
+
+/** Ids and games handled per request, or side by side. */
+const DELETE_CHUNK = 100;
+const PARALLEL = 10;
+/** File paths are long, so a request holds fewer of them than ids. */
+const PATH_CHUNK = 20;
+
+function inChunks<T>(items: T[], size = DELETE_CHUNK): T[][] {
+  return Array.from({ length: Math.ceil(items.length / size) }, (_, at) => items.slice(at * size, (at + 1) * size));
+}
+
+/** The generator writes under the tournament's own folder; the uploaded base pictures are not its work. */
+function isGenerated(path: string | null | undefined, tournamentId: string): boolean {
+  const folder = `tournaments/${tournamentId}/`;
+  return Boolean(path?.startsWith(folder) && !path.startsWith(`${folder}base/`));
 }
 
 /**
- * Delete exactly these posts, their media rows and stored images, then clear
- * the generated flag of every game they covered that no longer has a post.
- * `resetFixtureId` is always cleared, covered or not.
+ * Remove those of these generated pictures that nothing uses, a chunk at a
+ * time so a run cut off leaves whole rows for the next one to find. A failure
+ * leaves pictures behind, is logged and answers false.
+ */
+async function removePictures(supabase: SupabaseClient, accountId: string, pictures: PictureRow[]): Promise<boolean> {
+  if (!pictures.length) return true;
+  try {
+    const uses = await findAssetUses(supabase, accountId, pictures.map((picture) => picture.id));
+    for (const chunk of inChunks(pictures.filter((picture) => uses.get(picture.id)?.state === 'unused'), PATH_CHUNK)) {
+      const { data: removed, error: deleteError } = await supabase
+        .from('media_assets')
+        .delete()
+        .eq('account_id', accountId)
+        .in('id', chunk.map((picture) => picture.id))
+        .select('id');
+      if (deleteError) throw deleteError;
+      const gone = new Set(((removed ?? []) as Array<{ id: string }>).map((row) => row.id));
+      const paths = [...new Set(chunk.filter((picture) => gone.has(picture.id)).map((picture) => picture.storage_path))];
+      if (!paths.length) continue;
+
+      // Older pictures shared one path per game, so another may still use it.
+      const { data: sharing, error: sharingError } = await supabase
+        .from('media_assets')
+        .select('storage_path')
+        .eq('account_id', accountId)
+        .in('storage_path', paths);
+      if (sharingError) throw sharingError;
+      const shared = new Set(((sharing ?? []) as Array<{ storage_path: string }>).map((row) => row.storage_path));
+      const unshared = paths.filter((path) => !shared.has(path));
+      if (!unshared.length) continue;
+
+      const { error: storageError } = await supabase.storage.from(MEDIA_BUCKET).remove(unshared);
+      if (storageError) throw storageError;
+    }
+    return true;
+  } catch (error) {
+    tournamentDebugError('delete.media-kept', error, { mediaAssetCount: pictures.length });
+    return false;
+  }
+}
+
+/**
+ * Remove the pictures made for deleted posts, never one from the library, even
+ * one swapped in by hand.
+ */
+async function removeGeneratedMedia(
+  supabase: SupabaseClient,
+  accountId: string,
+  mediaTournaments: ReadonlyMap<string, string>,
+): Promise<void> {
+  const pictures: PictureRow[] = [];
+  for (const ids of inChunks([...mediaTournaments.keys()])) {
+    const { data, error } = await supabase
+      .from('media_assets')
+      .select('id, storage_path')
+      .eq('account_id', accountId)
+      .in('id', ids);
+    if (error) {
+      tournamentDebugError('delete.media-kept', error, { mediaAssetCount: ids.length });
+      continue;
+    }
+    pictures.push(...((data ?? []) as PictureRow[]).filter((row) => isGenerated(row.storage_path, mediaTournaments.get(row.id)!)));
+  }
+  await removePictures(supabase, accountId, pictures);
+}
+
+/**
+ * Pick up generated pictures no post uses, such as those left by a delete that
+ * was cut off after its posts had gone. Only for deleting a game or a
+ * tournament: a generation under way makes its picture before its post.
+ * False means some may be left, so the game or tournament should stay.
+ */
+export async function removeLeftoverPictures(
+  supabase: SupabaseClient,
+  accountId: string,
+  tournamentId: string,
+  fixtureId?: string,
+): Promise<boolean> {
+  const folder = fixtureId ? `tournaments/${tournamentId}/${fixtureId}/` : `tournaments/${tournamentId}/`;
+  const pictures: PictureRow[] = [];
+  try {
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase
+        .from('media_assets')
+        .select('id, storage_path')
+        .eq('account_id', accountId)
+        .like('storage_path', `${folder}%`)
+        .order('id', { ascending: true })
+        .range(from, from + 999);
+      if (error) throw error;
+      const page = (data ?? []) as PictureRow[];
+      pictures.push(...page.filter((row) => isGenerated(row.storage_path, tournamentId)));
+      if (page.length < 1000) break;
+    }
+  } catch (error) {
+    tournamentDebugError('delete.media-kept', error, { mediaAssetCount: pictures.length });
+    return false;
+  }
+  return removePictures(supabase, accountId, pictures);
+}
+
+/**
+ * Delete these posts and the pictures made for them, then clear the generated
+ * flag of every game they covered that no longer has a post. A post sent or
+ * being sent is kept. `resetFixtureId` is always cleared, covered or not.
  */
 async function removeContentItems(
   supabase: SupabaseClient,
@@ -1230,76 +1347,80 @@ async function removeContentItems(
   { fixtureId, resetFixtureId }: { fixtureId?: string; resetFixtureId?: string } = {},
 ): Promise<number> {
   if (!items.length) return 0;
-  const deleteIds = items.map((item) => item.id);
 
-  // Collect media asset IDs to clean up
-  const { data: variants } = await supabase
-    .from('content_variants')
-    .select('media_ids')
-    .in('content_item_id', deleteIds);
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const deletedItems: StoredContent[] = [];
+  const mediaTournaments = new Map<string, string>();
 
-  const mediaIds = new Set<string>();
-  for (const v of variants ?? []) {
-    const ids = (v as Record<string, unknown>).media_ids as string[] | null;
-    if (ids) ids.forEach((id) => mediaIds.add(id));
-  }
+  for (const chunk of inChunks([...byId.keys()])) {
+    // Jobs nothing has taken go first, so the sender cannot take one now.
+    const { discard } = await discardUnsentJobs(supabase, accountId, chunk);
+    if (!discard.length) continue;
 
-  // Collect storage paths before deleting media assets
-  const storagePaths: string[] = [];
-  if (mediaIds.size) {
-    const { data: assets } = await supabase
-      .from('media_assets')
-      .select('id, storage_path')
-      .eq('account_id', accountId)
-      .in('id', [...mediaIds]);
+    // Read before the delete, which takes the variants with it.
+    const { data: variants, error: variantError } = await supabase
+      .from('content_variants')
+      .select('content_item_id, media_ids')
+      .in('content_item_id', discard);
+    if (variantError) throw variantError;
 
-    for (const asset of assets ?? []) {
-      const path = (asset as Record<string, unknown>).storage_path as string;
-      if (path) storagePaths.push(path);
-    }
-  }
-
-  // Delete content items (cascades to content_variants and publish_jobs)
-  await supabase
-    .from('content_items')
-    .delete()
-    .in('id', deleteIds);
-
-  // Delete media assets
-  if (mediaIds.size) {
-    await supabase
-      .from('media_assets')
+    const { data: deletedRows, error: deleteError } = await supabase
+      .from('content_items')
       .delete()
       .eq('account_id', accountId)
-      .in('id', [...mediaIds]);
-  }
+      .not('status', 'in', '(posted,publishing,published)')
+      .in('id', discard)
+      .select('id');
+    if (deleteError) throw deleteError;
+    const deleted = new Set(((deletedRows ?? []) as Array<{ id: string }>).map((row) => row.id));
+    for (const id of deleted) deletedItems.push(byId.get(id)!);
 
-  // Remove storage objects
-  if (storagePaths.length) {
-    await supabase.storage
-      .from(MEDIA_BUCKET)
-      .remove(storagePaths);
+    for (const variant of (variants ?? []) as Array<{ content_item_id: string; media_ids: string[] | null }>) {
+      if (!deleted.has(variant.content_item_id)) continue;
+      const tournamentId = byId.get(variant.content_item_id)?.prompt_context?.tournament_id;
+      if (typeof tournamentId !== 'string') continue;
+      for (const mediaId of variant.media_ids ?? []) mediaTournaments.set(mediaId, tournamentId);
+    }
   }
+  await removeGeneratedMedia(supabase, accountId, mediaTournaments);
 
   // A deleted round-up also leaves the other games it listed without a post, so
   // every fixture it covered is re-checked, not only the one asked for.
   const affectedFixtureIds = new Set<string>(fixtureId ? [fixtureId] : []);
-  for (const item of items) {
+  for (const item of deletedItems) {
     for (const id of coveredFixtureIds(item.prompt_context)) affectedFixtureIds.add(id);
   }
-  for (const id of affectedFixtureIds) {
-    const keepsPosts = id === resetFixtureId
-      ? false
-      : (await findContentCoveringFixture(supabase, accountId, id)).length > 0;
-    if (!keepsPosts) {
-      await supabase
-        .from('tournament_fixtures')
-        .update({ content_generated: false })
-        .eq('id', id);
-    }
+  for (const group of inChunks([...affectedFixtureIds], PARALLEL)) {
+    await Promise.all(group.map(async (id) => {
+      const keepsPosts = id === resetFixtureId
+        ? false
+        : (await findContentCoveringFixture(supabase, accountId, id)).length > 0;
+      if (!keepsPosts) {
+        await supabase
+          .from('tournament_fixtures')
+          .update({ content_generated: false })
+          .eq('id', id);
+      }
+    }));
   }
 
-  return deleteIds.length;
+  return deletedItems.length;
+}
+
+/** Every unsent post of these games, deleted in one pass, for a whole tournament. */
+export async function deleteUnsentContentForFixtures(
+  supabase: SupabaseClient,
+  fixtureIds: string[],
+  accountId: string,
+): Promise<number> {
+  const found = new Map<string, StoredContent>();
+  for (const group of inChunks(fixtureIds, PARALLEL)) {
+    const results = await Promise.all(group.map(
+      (id) => findContentCoveringFixture(supabase, accountId, id, { includeDeleted: true }),
+    ));
+    for (const item of results.flat()) found.set(item.id, item);
+  }
+  return removeContentItems(supabase, accountId, await unsentOnly(supabase, accountId, [...found.values()]));
 }
 
 export async function deleteFixtureContentItems(

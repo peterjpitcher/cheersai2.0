@@ -200,6 +200,7 @@ const actions = () => import('@/app/(app)/planner/actions');
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
+  enqueueMock.mockReset();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(NOW));
   db = { tables: {}, failing: new Set(), writes: [] };
@@ -254,6 +255,46 @@ describe('scheduling a batch', () => {
     } as Parameters<typeof createScheduledBatch>[0]);
   }
 
+  /** The second platform's job fails after the sender has taken the first. */
+  function failSecondJob(): void {
+    enqueueMock.mockReset();
+    enqueueMock
+      .mockImplementationOnce(async ({ contentItemId }: { contentItemId: string }) => {
+        (db.tables.publish_jobs ??= []).push({ content_item_id: contentItemId, account_id: ACCOUNT, status: 'in_progress' });
+        return { jobId: 'job-1' };
+      })
+      .mockRejectedValueOnce(new Error('queue unavailable'));
+  }
+
+  it('names what was kept, and keeps the draft in Trash, when a batch fails part way', async () => {
+    failSecondJob();
+
+    const result = await schedule({ platforms: ['facebook', 'instagram'] });
+
+    expect(result).toMatchObject({ partial: true, error: expect.stringMatching(/Kept: Facebook, \w{3} \d+ \w{3}/) });
+    expect(result.error).toContain('Your draft is in Trash');
+    expect(db.tables.content_items!.find((item) => item.id === 'draft-1')!.deleted_at).toEqual(expect.any(String));
+  });
+
+  it('does not offer the draft again when the batch cannot be cleared up', async () => {
+    enqueueMock.mockReset();
+    enqueueMock.mockImplementation(async () => {
+      db.failing.add('publish_jobs');
+      throw new Error('queue unavailable');
+    });
+
+    const result = await schedule();
+
+    expect(result).toMatchObject({ partial: true, error: expect.stringContaining('could not clear up') });
+  });
+
+  /** The draft is claimed and handed back; nothing else is written. */
+  function expectDraftUntouched(): void {
+    expect(db.writes.filter((write) => write.table !== 'content_items' || write.op !== 'update')).toEqual([]);
+    expect(db.tables.content_items).toEqual([expect.objectContaining({ id: 'draft-1', status: 'draft' })]);
+    expect(db.tables.content_items![0]!.deleted_at ?? null).toBeNull();
+  }
+
   const manyTags = 'Quiz #a #b #c #d #e #f';
 
   it.each([
@@ -267,7 +308,7 @@ describe('scheduling a batch', () => {
     const result = await schedule(options);
 
     expect(result.error).toBe(message);
-    expect(db.writes).toEqual([]);
+    expectDraftUntouched();
     expect(enqueueMock).not.toHaveBeenCalled();
   });
 
@@ -277,7 +318,7 @@ describe('scheduling a batch', () => {
     const result = await schedule();
 
     expect(result.error).toBe('Facebook and Instagram posts can only carry images, not video.');
-    expect(db.writes).toEqual([]);
+    expectDraftUntouched();
   });
 
   it('shows an error, not a success, when the media cannot be checked', async () => {
@@ -287,7 +328,7 @@ describe('scheduling a batch', () => {
 
     expect(result.success).toBeUndefined();
     expect(result.error).toBeTruthy();
-    expect(db.writes).toEqual([]);
+    expectDraftUntouched();
     expect(enqueueMock).not.toHaveBeenCalled();
   });
 });
@@ -452,7 +493,7 @@ describe('restoring', () => {
   it('puts a post with time to spare back in the queue', async () => {
     seed({ deleted_at: NOW });
 
-    expect(await restore()).toMatchObject({ status: 'scheduled', notice: null });
+    expect(await restore()).toMatchObject({ status: 'scheduled', notice: expect.stringContaining('It will be posted on') });
     expect(enqueueMock).toHaveBeenCalledTimes(1);
   });
 });
@@ -569,7 +610,7 @@ describe('a post as the composer writes it', () => {
     expect(stored).toMatch(platform === 'instagram' ? /link in bio|details in bio/i : new RegExp(slotLink ?? LINK));
 
     await planner.deletePlannerContent({ contentId });
-    expect(await planner.restorePlannerContent({ contentId })).toMatchObject({ status: 'scheduled', notice: null });
+    expect(await planner.restorePlannerContent({ contentId })).toMatchObject({ status: 'scheduled', notice: expect.stringContaining('It will be posted on') });
 
     made().status = 'draft';
     expect(await planner.approveDraftContent({ contentId })).toMatchObject({ status: 'scheduled' });
@@ -583,7 +624,7 @@ describe('a post as the composer writes it', () => {
     const planner = await actions();
 
     await planner.deletePlannerContent({ contentId });
-    expect(await planner.restorePlannerContent({ contentId })).toMatchObject({ status: 'scheduled', notice: null });
+    expect(await planner.restorePlannerContent({ contentId })).toMatchObject({ status: 'scheduled', notice: expect.stringContaining('It will be posted on') });
   });
 
   it.each([

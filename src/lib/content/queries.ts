@@ -170,6 +170,8 @@ export async function getContentForCalendar(
     .select(PLANNER_COLUMNS)
     .eq('account_id', accountId)
     .is('deleted_at', null)
+    // An unfinished wizard draft has no platform and is not on the calendar.
+    .or('status.neq.draft,platform.not.is.null')
     .or(
       `and(scheduled_for.gte.${startDate},scheduled_for.lte.${endDate}),` +
       `and(scheduled_for.is.null,scheduled_at.gte.${startDate},scheduled_at.lte.${endDate})`,

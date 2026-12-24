@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { answerUnconfirmedSend, type UnconfirmedAnswer } from '@/app/actions/publish-unconfirmed';
 import { useToast } from '@/components/providers/toast-provider';
 import { Button } from '@/components/ui/button';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 
 interface UnconfirmedSendCardProps {
   contentId: string;
@@ -25,11 +26,16 @@ export function UnconfirmedSendCard({ contentId, platform, canSend }: Unconfirme
   const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
+  const { confirm, confirmDialog } = useConfirm();
 
-  const answer = (choice: UnconfirmedAnswer): void => {
+  const answer = async (choice: UnconfirmedAnswer): Promise<void> => {
     if (
       choice === 'send' &&
-      !window.confirm(`Check ${where} first. If the post is already there, sending it again will post it twice. Send it now?`)
+      !(await confirm({
+        title: 'Send it now?',
+        description: `Check ${where} first. If the post is already there, sending it again will post it twice.`,
+        confirmLabel: 'Send it now',
+      }))
     ) {
       return;
     }
@@ -83,6 +89,7 @@ export function UnconfirmedSendCard({ contentId, platform, canSend }: Unconfirme
           </Button>
         )}
       </div>
+      {confirmDialog}
     </section>
   );
 }

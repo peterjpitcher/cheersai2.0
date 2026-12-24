@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import { MAX_UPLOAD_LABEL, UPLOAD_ACCEPT, UPLOAD_HINT, validateMediaFile } from "@/lib/media/upload";
 import { EyeOff, Loader2, Plus, Trash2 } from "lucide-react";
-import { useCallback, useMemo, useRef, useState, useTransition, type DragEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type DragEvent } from "react";
 
 import {
   autoNameAndTagMediaAsset,
@@ -26,6 +26,8 @@ import { MediaReplaceButton } from "@/features/library/media-replace-button";
 import { useAuth } from "@/components/providers/auth-provider";
 import { generateImageDerivatives } from "@/lib/library/client-derivatives";
 import { uploadPinVariant } from "@/lib/library/upload-pin-variant";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { ASSET_IN_USE_MESSAGES } from "@/lib/library/asset-use";
 import type { MediaAssetSummary } from "@/lib/library/data";
 import { formatUkDate } from "@/lib/utils/date";
 
@@ -84,6 +86,15 @@ export function MediaAssetGridClient({
   const pinterest = useAuth()?.features?.pinterest === true;
   /* --- state --- */
   const [library, setLibrary] = useState<MediaAssetSummary[]>(assets);
+  // A picture shown again arrives with the next server render.
+  useEffect(() => {
+    setLibrary((prev) => {
+      const known = new Set(prev.map((asset) => asset.id));
+      const added = assets.filter((asset) => !known.has(asset.id));
+      return added.length ? [...added, ...prev] : prev;
+    });
+  }, [assets]);
+  const { confirm, confirmDialog } = useConfirm();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [banner, setBanner] = useState<BannerState | null>(null);
   const [pendingAction, setPendingAction] = useState<
@@ -400,7 +411,7 @@ export function MediaAssetGridClient({
     result: BulkDeleteMediaAssetsResult,
     context?: BulkContext,
   ) => {
-    const deletedIds = new Set(result.deleted.map((entry) => entry.assetId));
+    const deletedIds = new Set([...result.deleted, ...result.hidden].map((entry) => entry.assetId));
     if (deletedIds.size) {
       setLibrary((prev) => prev.filter((asset) => !deletedIds.has(asset.id)));
       setSelectedIds((prev) => {
@@ -426,6 +437,9 @@ export function MediaAssetGridClient({
     if (result.deleted.length) {
       messageParts.push(`Deleted ${result.deleted.length}`);
     }
+    if (result.hidden.length) {
+      messageParts.push(`Hidden instead ${result.hidden.length} (used by sent posts)`);
+    }
     if (result.inUse.length) {
       messageParts.push(`${result.inUse.length} blocked (in use)`);
     }
@@ -437,21 +451,18 @@ export function MediaAssetGridClient({
     }
 
     const tone: BannerState["tone"] =
-      result.errors.length || result.inUse.length ? "error" : result.deleted.length ? "success" : "info";
+      result.errors.length || result.inUse.length ? "error" : deletedIds.size ? "success" : "info";
 
     const fallback =
-      context?.tag && !result.deleted.length && !result.inUse.length && !result.errors.length && !result.notFound.length
+      context?.tag && !deletedIds.size && !result.inUse.length && !result.errors.length && !result.notFound.length
         ? `No deletions for #${context.tag}`
         : "No deletions made";
 
-    const blockedNames = result.inUse
-      .map((entry) => entry.fileName || entry.assetId)
-      .filter(Boolean)
-      .slice(0, 3);
     const blockedNote = result.inUse.length
-      ? `Blocked assets are still attached to campaigns or drafted/scheduled posts${
-          blockedNames.length ? ` (e.g. ${blockedNames.join(", ")})` : ""
-        }. Detach them, then retry.`
+      ? `Kept: ${result.inUse
+          .slice(0, 3)
+          .map((entry) => `${entry.fileName || entry.assetId} because ${ASSET_IN_USE_MESSAGES[entry.reason]}`)
+          .join("; ")}.`
       : null;
 
     const errorDetails =
@@ -507,14 +518,15 @@ export function MediaAssetGridClient({
     setBanner({ tone, message: messageParts.length ? messageParts.join(" · ") : fallback });
   };
 
-  const confirmDelete = (message: string) => (typeof window === "undefined" ? true : window.confirm(message));
-
-  const handleDeleteSelected = () => {
+  const handleDeleteSelected = async () => {
     if (!selectedCount) return;
 
-    const confirmation = confirmDelete(
-      selectedCount === 1 ? "Delete 1 selected asset from your library?" : `Delete ${selectedCount} selected assets?`,
-    );
+    const confirmation = await confirm({
+      title: selectedCount === 1 ? "Delete 1 selected asset?" : `Delete ${selectedCount} selected assets?`,
+      description:
+        "They will be removed from your library for good. Anything a post, ad or page still needs is kept, and you will be told.",
+      confirmLabel: "Delete",
+    });
     if (!confirmation) return;
 
     setPendingAction("selected");
@@ -535,14 +547,14 @@ export function MediaAssetGridClient({
     });
   };
 
-  const handleHideSelected = () => {
+  const handleHideSelected = async () => {
     if (!selectedCount) return;
 
-    const confirmation = confirmDelete(
-      selectedCount === 1
-        ? "Hide 1 selected asset? It will remain attached to posts but disappear from your library."
-        : `Hide ${selectedCount} selected assets? They will remain attached to posts but disappear from your library.`,
-    );
+    const confirmation = await confirm({
+      title: selectedCount === 1 ? "Hide 1 selected asset?" : `Hide ${selectedCount} selected assets?`,
+      description: "Posts that use them keep them. You can show them again from Show hidden media.",
+      confirmLabel: "Hide",
+    });
     if (!confirmation) return;
 
     setPendingAction("hide-selected");
@@ -564,10 +576,12 @@ export function MediaAssetGridClient({
     });
   };
 
-  const handleHideTag = (tag: string, visibleCount: number) => {
-    const confirmation = confirmDelete(
-      `Hide every asset tagged #${tag}? This will hide ${visibleCount} shown here and any other assets with this tag.`,
-    );
+  const handleHideTag = async (tag: string, visibleCount: number) => {
+    const confirmation = await confirm({
+      title: `Hide every asset tagged #${tag}?`,
+      description: `This hides ${visibleCount} shown here and any other assets with this tag. You can show them again from Show hidden media.`,
+      confirmLabel: "Hide",
+    });
     if (!confirmation) return;
 
     setPendingAction("hide-tag");
@@ -588,11 +602,13 @@ export function MediaAssetGridClient({
     });
   };
 
-  const handleHideUntaggedGroup = (assetIds: string[], visibleCount: number, tagLabel: string) => {
+  const handleHideUntaggedGroup = async (assetIds: string[], visibleCount: number, tagLabel: string) => {
     if (!assetIds.length) return;
-    const confirmation = confirmDelete(
-      `Hide ${visibleCount} untagged asset${visibleCount === 1 ? "" : "s"}? They will remain attached to posts but disappear from your library.`,
-    );
+    const confirmation = await confirm({
+      title: `Hide ${visibleCount} untagged asset${visibleCount === 1 ? "" : "s"}?`,
+      description: "Posts that use them keep them. You can show them again from Show hidden media.",
+      confirmLabel: "Hide",
+    });
     if (!confirmation) return;
 
     setPendingAction("hide-group");
@@ -1025,6 +1041,7 @@ export function MediaAssetGridClient({
           </div>
         </DialogContent>
       </Dialog>
+      {confirmDialog}
     </div>
   );
 }

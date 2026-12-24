@@ -130,7 +130,7 @@ export async function generateContent(
       campaign: plan.campaign,
     });
 
-    // Store generation params and draft copy on content_items
+    // Store generation params only: body_draft holds the wizard's own saved state
     await supabase
       .from('content_items')
       .update({
@@ -147,7 +147,6 @@ export async function generateContent(
           temperature,
           model: resolveCopyModel(),
         },
-        body_draft: processed.copy,
       })
       .eq('id', contentId)
       .eq('account_id', accountId);
@@ -217,7 +216,6 @@ export async function regenerateWithModifier(
           temperature,
           model: resolveCopyModel(),
         },
-        body_draft: processed.copy,
       })
       .eq('id', contentId)
       .eq('account_id', accountId);

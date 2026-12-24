@@ -2,11 +2,11 @@ import { NextResponse } from "next/server";
 import { DateTime } from "luxon";
 
 import { ID_CHUNK, postIdsWithSentJobs } from "@/lib/content/sent-posts";
+import { TRASH_RETENTION_DAYS } from "@/lib/content/trash-retention";
 import { isSchemaMissingError } from "@/lib/supabase/errors";
 import { tryCreateServiceSupabaseClient } from "@/lib/supabase/service";
 import { verifyCronAuth } from "@/lib/security/cron-auth";
 
-const PURGE_WINDOW_DAYS = 7;
 /** Most posts removed in one run; anything left goes the next night. */
 const PURGE_BATCH_SIZE = 200;
 const PURGE_PAGE = 500;
@@ -51,7 +51,7 @@ async function purgeOldTrash(): Promise<{ status: number; body: Record<string, u
     };
   }
 
-  const cutoff = DateTime.utc().minus({ days: PURGE_WINDOW_DAYS }).toISO();
+  const cutoff = DateTime.utc().minus({ days: TRASH_RETENTION_DAYS }).toISO();
   if (!cutoff) {
     return {
       status: 200,

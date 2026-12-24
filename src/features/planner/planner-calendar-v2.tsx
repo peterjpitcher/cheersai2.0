@@ -7,7 +7,6 @@ import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { detectConflicts, type Conflict } from '@/lib/scheduling/conflicts';
-import type { MaterialisedSlot } from '@/lib/scheduling/materialise';
 import type { ContentItem } from '@/types/content';
 import type { CreatablePlatform } from '@/lib/platforms/registry';
 import { CalendarCell, type CalendarDisplayItem } from '@/features/planner/calendar-cell';
@@ -29,7 +28,6 @@ export interface PlannerCalendarProps {
   items: ContentItem[];
   /** Google posts as tiles (src/lib/google-posts/tile.ts). Shown beside the content items, never conflict-checked. */
   googleItems?: ContentItem[];
-  materialisedSlots: MaterialisedSlot[];
   month?: string; // yyyy-MM format
   showImages: boolean;
   /** Pre-select a status filter from URL search params (e.g. "failed") */
@@ -40,14 +38,13 @@ export interface PlannerCalendarProps {
 /**
  * 6-week calendar grid for the planner (SCHED-01).
  *
- * Merges scheduled content items and materialised recurring slots into a unified grid.
+ * Merges scheduled content items into a grid.
  * Runs conflict detection and passes warnings to each cell.
  * Supports month navigation, status/platform filtering, and post detail drawer.
  */
 export function PlannerCalendar({
   items,
   googleItems,
-  materialisedSlots,
   month,
   showImages,
   initialStatus,
@@ -109,7 +106,7 @@ export function PlannerCalendar({
 
   // Merge and filter items
   const allDisplayItems = useMemo<CalendarDisplayItem[]>(() => {
-    const merged: CalendarDisplayItem[] = placeGoogleTiles<CalendarDisplayItem>([...items, ...(googleItems ?? []), ...materialisedSlots]);
+    const merged: CalendarDisplayItem[] = placeGoogleTiles<CalendarDisplayItem>([...items, ...(googleItems ?? [])]);
 
     // The platform filter does not offer Google, so a Google tile is hidden while it is on.
     return merged.filter(
@@ -117,7 +114,7 @@ export function PlannerCalendar({
         matchesStatusFilter(item.status, statusFilter) &&
         (!platformFilter.length || getPostPlatforms(item).some((p) => platformFilter.includes(p))),
     );
-  }, [items, googleItems, materialisedSlots, statusFilter, platformFilter]);
+  }, [items, googleItems,  statusFilter, platformFilter]);
 
   // Run conflict detection on all content items
   const conflicts = useMemo(() => detectConflicts(items), [items]);
@@ -290,7 +287,7 @@ export function PlannerCalendar({
               </div>
               {dayItems.map((item) => (
                 <PostRow
-                  key={`${'sourceId' in item ? item.sourceId : item.id}-${item.scheduledAt?.getTime() ?? 0}`}
+                  key={`${item.id}-${item.scheduledAt?.getTime() ?? 0}`}
                   item={item}
                   showImage={showImages}
                   onOpen={handleItemClick}

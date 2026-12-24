@@ -17,6 +17,7 @@ import {
   buildPromotionSuggestions,
   buildWeeklyMultiDaySuggestions,
   deconflictSuggestions,
+  weeklySeedSignature,
 } from '@/features/create/schedule/suggestion-utils';
 import type { ContentBrief } from '@/features/create/schemas/content-schemas';
 import { inferSlotLabel } from '@/features/create/schedule/infer-slot-label';
@@ -42,6 +43,9 @@ interface ScheduleStepProps {
   onPublishModeChange: (mode: 'now' | 'schedule') => void;
   onSlotsChange: (slots: ScheduleSlot[]) => void;
   accountId: string;
+  /** What the weekly dates were last seeded from, kept by the wizard. */
+  weeklySeed?: string | null;
+  onWeeklySeed?: (signature: string) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -67,6 +71,8 @@ export function ScheduleStep({
   onPublishModeChange,
   onSlotsChange,
   accountId,
+  weeklySeed,
+  onWeeklySeed,
 }: ScheduleStepProps): React.JSX.Element {
   // Suppress unused — contentId kept in interface for future conflict detection
   void contentId;
@@ -205,28 +211,24 @@ export function ScheduleStep({
   // -------------------------------------------------------------------------
   // Weekly recurring: seed the calendar once, then hand control to the user
   // -------------------------------------------------------------------------
-  // Seed the calendar once with every derived occurrence, then hand control to
-  // the user. After any manual add/remove we stop re-seeding so edits are not
-  // overwritten when the brief is unchanged. Re-seeding resumes only if the
-  // derived set itself changes (user went back and edited the brief).
-  const weeklySeedRef = useRef<string | null>(null);
-  const weeklyDirtyRef = useRef(false);
+  // Seeded once per weekly day, time and end date. The wizard keeps the
+  // signature with the draft, so leaving the step or reloading never brings back
+  // a date the owner removed; only changing the brief seeds again.
+  const seedRef = useRef<string | null>(weeklySeed ?? null);
+  const signature = isWeeklyRecurring ? weeklySeedSignature(contentBrief) : null;
   useEffect(() => {
-    if (!isWeeklyRecurring) return;
-    if (weeklyDirtyRef.current) return; // user has manually edited — never overwrite their picks
-    const signature = rawSuggestions.map((s) => `${s.date}:${s.time}`).join('|');
-    if (weeklySeedRef.current === signature) return; // already seeded this exact set
-    weeklySeedRef.current = signature;
-    const desired: ScheduleSlot[] = rawSuggestions.map((s) => ({
+    if (!signature || seedRef.current === signature) return;
+    seedRef.current = signature;
+    onWeeklySeed?.(signature);
+    onSlotsChange(rawSuggestions.map((s) => ({
       key: `suggestion:${s.id}:${s.date}:${s.time}`,
       date: s.date,
       time: s.time,
       label: s.label,
       source: 'suggestion',
       suggestionId: s.id,
-    }));
-    onSlotsChange(desired);
-  }, [isWeeklyRecurring, rawSuggestions, onSlotsChange]);
+    })));
+  }, [signature, rawSuggestions, onSlotsChange, onWeeklySeed]);
 
   // -------------------------------------------------------------------------
   // Slot management
@@ -282,18 +284,16 @@ export function ScheduleStep({
         suggestionId: matchedSuggestion?.id,
       };
 
-      if (isWeeklyRecurring) weeklyDirtyRef.current = true;
       onSlotsChange([...selectedSlots, newSlot]);
     },
-    [selectedSlots, suggestions, maxSlots, contentBrief, onSlotsChange, timezone, isWeeklyRecurring, promotionWindow, eventLabel],
+    [selectedSlots, suggestions, maxSlots, contentBrief, onSlotsChange, timezone, promotionWindow, eventLabel],
   );
 
   const handleRemoveSlot = useCallback(
     (slotKey: string) => {
-      if (isWeeklyRecurring) weeklyDirtyRef.current = true;
       onSlotsChange(selectedSlots.filter((s) => s.key !== slotKey));
     },
-    [selectedSlots, onSlotsChange, isWeeklyRecurring],
+    [selectedSlots, onSlotsChange],
   );
 
   // -------------------------------------------------------------------------

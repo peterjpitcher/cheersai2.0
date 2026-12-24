@@ -20,6 +20,10 @@ vi.mock("@/app/(app)/library/actions", () => ({
   deleteMediaAsset: vi.fn(),
 }));
 
+vi.mock("@/components/providers/toast-provider", () => ({
+  useToast: () => ({ info: vi.fn(), success: vi.fn(), error: vi.fn() }),
+}));
+
 import { MediaLibraryPickerGrid } from "@/features/library/media-library-picker-grid";
 
 function asset(overrides: Partial<MediaAssetSummary> & Pick<MediaAssetSummary, "id" | "fileName" | "tags">): MediaAssetSummary {
@@ -39,7 +43,6 @@ function asset(overrides: Partial<MediaAssetSummary> & Pick<MediaAssetSummary, "
 describe("MediaLibraryPickerGrid", () => {
   beforeEach(() => {
     hideMediaAssetsMock.mockResolvedValue({ hiddenIds: ["music"], notFound: [] });
-    vi.spyOn(window, "confirm").mockReturnValue(true);
   });
 
   afterEach(() => {
@@ -84,6 +87,7 @@ describe("MediaLibraryPickerGrid", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Hide Music Bingo.png" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Hide" }));
 
     await waitFor(() => {
       expect(hideMediaAssetsMock).toHaveBeenCalledWith({ assetIds: ["music"] });

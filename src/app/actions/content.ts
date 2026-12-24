@@ -34,6 +34,12 @@ const logger = createLogger('content');
 const CONTENT_MESSAGES = {
   draftSaveFailed: 'We could not save your draft. Please try again.',
   draftLoadFailed: 'We could not load your draft. Please try again.',
+  draftChanged: 'This draft was changed somewhere else, so your changes here were not saved.',
+  draftInTrash: 'Your draft is in Trash, so nothing is sent twice.',
+  draftBinned: 'This draft was deleted and is in Trash. Restore it there if you still want to schedule it.',
+  draftBusy: 'This draft is already being scheduled. Check the planner in a moment.',
+  scheduleUnknown: 'We could not tell whether your posts were scheduled. Check the planner before making them again: your draft is in Trash.',
+  draftGone: 'This draft is no longer here. It may have been scheduled or deleted: check Drafts and Trash in the planner.',
   calendarLoadFailed: 'We could not load your scheduled posts. Please refresh the page to try again.',
   scheduleFailed: 'We could not schedule your posts, so nothing was scheduled. Please try again.',
   mediaCheckFailed: 'We could not check your selected images. Please try again.',
@@ -97,7 +103,8 @@ export async function createDraft(
       content_type: brief.contentType,
       status: 'draft',
       title: brief.title,
-      body_draft: brief, // store the full parsed brief as JSONB
+      // The shape the wizard resumes from, so a refresh before the first auto-save loses nothing.
+      body_draft: { step: 0, contentType: brief.contentType, brief },
     };
 
     // Type-specific fields
@@ -145,30 +152,59 @@ export async function createDraft(
 
 /**
  * Update a draft's body_draft JSONB field (auto-save from wizard).
- * Only updates drafts owned by the current user's account.
+ * Only updates drafts owned by the current user's account, and only when the
+ * stored revision is the one the caller last saw.
  */
 export async function saveDraft(
   contentId: string,
   draftState: unknown,
-): Promise<{ success?: boolean; error?: string }> {
+  lastRevision: string | null = null,
+): Promise<{ success?: boolean; error?: string; revision?: string; conflict?: boolean }> {
   try {
     const { supabase, accountId } = await requireEntitledContext('create');
+    const revision = crypto.randomUUID();
 
-    const { error } = await supabase
+    // Only an unfinished wizard draft: never a post, and never one that is gone.
+    const update = supabase
       .from('content_items')
       .update({
-        body_draft: draftState,
+        body_draft: { ...(draftState as Record<string, unknown>), revision },
         updated_at: new Date().toISOString(),
       })
       .eq('id', contentId)
-      .eq('account_id', accountId);
+      .eq('account_id', accountId)
+      .eq('status', 'draft')
+      .is('platform', null)
+      .is('deleted_at', null);
+    const { data, error } = await (lastRevision
+      ? update.eq('body_draft->>revision', lastRevision)
+      : update.is('body_draft->>revision', null)
+    ).select('id');
 
     if (error) {
       logger.error('saveDraft update failed', toLoggableError(error), { accountId, contentId });
       return { error: CONTENT_MESSAGES.draftSaveFailed };
     }
+    if (!data?.length) {
+      const { data: current, error: lookupError } = await supabase
+        .from('content_items')
+        .select('id')
+        .eq('id', contentId)
+        .eq('account_id', accountId)
+        .eq('status', 'draft')
+        .is('platform', null)
+        .is('deleted_at', null)
+        .maybeSingle();
+      if (lookupError) {
+        logger.error('saveDraft lookup failed', toLoggableError(lookupError), { accountId, contentId });
+        return { error: CONTENT_MESSAGES.draftSaveFailed };
+      }
+      return current
+        ? { error: CONTENT_MESSAGES.draftChanged, conflict: true }
+        : { error: CONTENT_MESSAGES.draftGone };
+    }
 
-    return { success: true };
+    return { success: true, revision };
   } catch (err) {
     unstable_rethrow(err);
     logger.error('saveDraft failed', toLoggableError(err), { contentId });
@@ -181,8 +217,8 @@ export async function saveDraft(
 // ---------------------------------------------------------------------------
 
 /**
- * Retrieve a single content item by ID.
- * Explicitly scoped by account_id — service-role client bypasses RLS.
+ * An unfinished wizard draft, to resume. Explicitly scoped by account_id: the
+ * service-role client bypasses RLS.
  */
 export async function getDraft(
   contentId: string,
@@ -195,11 +231,17 @@ export async function getDraft(
       .select('*')
       .eq('id', contentId)
       .eq('account_id', accountId)
-      .single();
+      .eq('status', 'draft')
+      .is('platform', null)
+      .is('deleted_at', null)
+      .maybeSingle();
 
     if (error) {
       logger.error('getDraft lookup failed', toLoggableError(error), { accountId, contentId });
       return { error: CONTENT_MESSAGES.draftLoadFailed };
+    }
+    if (!data) {
+      return { error: CONTENT_MESSAGES.draftGone };
     }
 
     return { data: mapContentItem(data as Record<string, unknown>) };
@@ -207,76 +249,6 @@ export async function getDraft(
     unstable_rethrow(err);
     logger.error('getDraft failed', toLoggableError(err), { contentId });
     return { error: ownerMessage(err, CONTENT_MESSAGES.draftLoadFailed) };
-  }
-}
-
-// ---------------------------------------------------------------------------
-// listDrafts
-// ---------------------------------------------------------------------------
-
-/**
- * List all draft content items for the current account.
- * Ordered by most recently updated, limited to 50.
- */
-export async function listDrafts(): Promise<{
-  data?: ContentItem[];
-  error?: string;
-}> {
-  try {
-    const { supabase, accountId } = await requireAuthContext();
-
-    const { data, error } = await supabase
-      .from('content_items')
-      .select('*')
-      .eq('account_id', accountId)
-      .eq('status', 'draft')
-      .order('updated_at', { ascending: false })
-      .limit(50);
-
-    if (error) {
-      return { error: error.message };
-    }
-
-    const items = (data as Record<string, unknown>[]).map(mapContentItem);
-    return { data: items };
-  } catch (err) {
-    unstable_rethrow(err);
-    logger.error('getCalendarItemsAction failed', toLoggableError(err));
-    return { error: ownerMessage(err, CONTENT_MESSAGES.calendarLoadFailed) };
-  }
-}
-
-// ---------------------------------------------------------------------------
-// deleteDraft
-// ---------------------------------------------------------------------------
-
-/**
- * Delete a content item, but only if it has status 'draft'.
- * Account scoping is enforced via the accountId check.
- */
-export async function deleteDraft(
-  contentId: string,
-): Promise<{ success?: boolean; error?: string }> {
-  try {
-    const { supabase, accountId } = await requireAuthContext();
-
-    const { error } = await supabase
-      .from('content_items')
-      .delete()
-      .eq('id', contentId)
-      .eq('account_id', accountId)
-      .eq('status', 'draft');
-
-    if (error) {
-      return { error: error.message };
-    }
-
-    revalidatePath('/dashboard/create');
-
-    return { success: true };
-  } catch (err) {
-    unstable_rethrow(err);
-    return { error: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -655,6 +627,8 @@ export async function createScheduledBatch(
   error?: string;
   contentItemIds?: string[];
   campaignId?: string;
+  /** Some posts may have been made: the draft must not be offered again. */
+  partial?: boolean;
 }> {
   try {
     const { supabase, accountId } = await requireEntitledContext('publish');
@@ -674,29 +648,86 @@ export async function createScheduledBatch(
       return { error: invalid };
     }
 
-    // Verify the draft row exists and belongs to this account
-    const { data: draftRow, error: draftError } = await supabase
+    // Claim the draft first, so it cannot be scheduled twice. It sits in Trash
+    // while the posts are made, so a run that is cut off never leaves it in
+    // Drafts ready to send again.
+    const claimedAt = new Date().toISOString();
+    const { data: claimed, error: claimError } = await supabase
       .from('content_items')
-      .select('id')
+      .update({ deleted_at: claimedAt })
       .eq('id', draftContentId)
       .eq('account_id', accountId)
-      .single();
-
-    if (draftError || !draftRow) {
-      if (draftError) logger.error('createScheduledBatch draft lookup failed', toLoggableError(draftError), { accountId });
-      return { error: 'We could not find this draft. Please start again from Create.' };
+      .eq('status', 'draft')
+      .is('platform', null)
+      .is('deleted_at', null)
+      .select('id, body_draft')
+      .maybeSingle();
+    if (claimError) {
+      logger.error('createScheduledBatch draft claim failed', toLoggableError(claimError), { accountId });
+      return { error: CONTENT_MESSAGES.scheduleFailed };
     }
+    if (!claimed) {
+      const { data: binned, error: lookupError } = await supabase
+        .from('content_items')
+        .select('deleted_at, body_draft')
+        .eq('id', draftContentId)
+        .eq('account_id', accountId)
+        .eq('status', 'draft')
+        .is('platform', null)
+        .not('deleted_at', 'is', null)
+        .maybeSingle();
+      if (lookupError) logger.error('createScheduledBatch draft lookup failed', toLoggableError(lookupError), { accountId });
+      if (!binned) return { error: 'We could not find this draft. Please start again from Create.' };
+      // A claim marks the draft, a delete by hand does not. A moment old counts
+      // as a claim whose mark is not written yet.
+      const { deleted_at: binnedAt, body_draft: body } = binned as { deleted_at?: string; body_draft?: { claimedAt?: string } };
+      const at = Date.parse(binnedAt ?? '');
+      const beingScheduled = Date.parse(body?.claimedAt ?? '') === at || Date.now() - at < 10_000;
+      return { error: beingScheduled ? CONTENT_MESSAGES.draftBusy : CONTENT_MESSAGES.draftBinned };
+    }
+    const claimedBody = (claimed as { body_draft?: Record<string, unknown> | null }).body_draft;
+    const { error: markError } = await supabase
+      .from('content_items')
+      .update({ body_draft: { ...claimedBody, claimedAt } })
+      .eq('id', draftContentId)
+      .eq('account_id', accountId)
+      .eq('deleted_at', claimedAt);
+    if (markError) logger.error('createScheduledBatch could not mark the claimed draft', toLoggableError(markError), { accountId });
 
-    const scheduled = await scheduleContentBatch(supabase, accountId, {
-      contentType,
-      brief,
-      selectedMediaIds,
-      slotCopies,
-      platforms,
-      mode,
-      facebookPostLinks: await facebookPostLinksFor({ accountId, contentType, brief, slotCopies, platforms }),
-    });
+    let scheduled: Awaited<ReturnType<typeof scheduleContentBatch>>;
+    try {
+      scheduled = await scheduleContentBatch(supabase, accountId, {
+        contentType,
+        brief,
+        selectedMediaIds,
+        slotCopies,
+        platforms,
+        mode,
+        facebookPostLinks: await facebookPostLinksFor({ accountId, contentType, brief, slotCopies, platforms }),
+      });
+    } catch (error) {
+      // What was written is unknown, so the draft stays in Trash.
+      unstable_rethrow(error);
+      logger.error('createScheduledBatch stopped part way', toLoggableError(error), { accountId });
+      return { error: CONTENT_MESSAGES.scheduleUnknown, partial: true };
+    }
     if (!scheduled.success || !scheduled.contentItemIds) {
+      // Some posts were kept: offering the whole draft again would send them twice.
+      if (scheduled.partial) {
+        return {
+          error: scheduled.error ? `${scheduled.error} ${CONTENT_MESSAGES.draftInTrash}` : CONTENT_MESSAGES.scheduleUnknown,
+          partial: true,
+        };
+      }
+      const { error: releaseError } = await supabase
+        .from('content_items')
+        .update({ deleted_at: null })
+        .eq('id', draftContentId)
+        .eq('account_id', accountId)
+        .eq('deleted_at', claimedAt);
+      if (releaseError) {
+        logger.error('createScheduledBatch could not return the draft from Trash', toLoggableError(releaseError), { accountId });
+      }
       return { error: scheduled.error ?? CONTENT_MESSAGES.scheduleFailed };
     }
     const contentItemIds = scheduled.contentItemIds;
@@ -704,12 +735,16 @@ export async function createScheduledBatch(
     const placements = scheduled.placements ?? [];
 
     // Clean up the original wizard draft row
-    await supabase
+    const { error: cleanUpError } = await supabase
       .from('content_items')
       .delete()
       .eq('id', draftContentId)
       .eq('account_id', accountId)
-      .eq('status', 'draft');
+      .eq('status', 'draft')
+      .is('platform', null);
+    if (cleanUpError) {
+      logger.error('createScheduledBatch could not remove the finished draft', toLoggableError(cleanUpError), { accountId });
+    }
 
     // Audit the scheduling action (best-effort — never block scheduling on the
     // audit write).

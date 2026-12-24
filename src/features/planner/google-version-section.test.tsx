@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { ReactNode } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GoogleVersionSection } from "@/features/planner/google-version-section";
@@ -203,15 +203,15 @@ describe("<GoogleVersionSection />", () => {
   });
 
   it("asks before skipping, and does nothing if the person says no", async () => {
-    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
-    vi.stubGlobal("confirm", confirm);
     mocks.skipGoogleVersion.mockResolvedValue({ success: true, version: makeVersion({ state: "skipped" }) });
     renderReady(makeVersion());
 
     fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
     expect(mocks.skipGoogleVersion).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Skip it" }));
     await waitFor(() => expect(mocks.skipGoogleVersion).toHaveBeenCalledWith({ contentId: CONTENT_ID }));
     await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith("Google version skipped", expect.any(Object)));
   });

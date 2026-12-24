@@ -7,7 +7,6 @@ import { DateTime } from 'luxon';
 import { Calendar, List, Image, Plus } from 'lucide-react';
 
 import type { ContentItem } from '@/types/content';
-import type { MaterialisedSlot } from '@/lib/scheduling/materialise';
 import type { PlannerActivityItem } from '@/features/planner/activity-feed';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 
@@ -31,7 +30,6 @@ export interface PlannerShellProps {
   items: ContentItem[];
   /** Google posts as tiles, shown beside the content items. */
   googleItems?: ContentItem[];
-  materialisedSlots: MaterialisedSlot[];
   month?: string;
   initialView: 'cal' | 'list';
   initialShowImages: boolean;
@@ -52,7 +50,6 @@ export interface PlannerShellProps {
 export function PlannerShell({
   items,
   googleItems,
-  materialisedSlots,
   month,
   initialView,
   initialShowImages,
@@ -212,6 +209,13 @@ export function PlannerShell({
             className="max-md:[&_button]:min-h-11"
           />
 
+          <Button variant="ghost" size="sm" className="max-md:min-h-11" asChild>
+            <Link href="/planner/drafts">Drafts</Link>
+          </Button>
+          <Button variant="ghost" size="sm" className="max-md:min-h-11" asChild>
+            <Link href="/planner/trash">Trash</Link>
+          </Button>
+
           {/* Today button */}
           <Button variant="secondary" size="sm" className="max-md:min-h-11" type="button" onClick={handleTodayClick}>
             Today
@@ -242,7 +246,6 @@ export function PlannerShell({
           <PlannerCalendar
             items={items}
             googleItems={googleItems}
-            materialisedSlots={materialisedSlots}
             month={displayedMonth}
             showImages={showImages}
             initialStatus={initialStatus}
@@ -252,7 +255,6 @@ export function PlannerShell({
           <PlannerAgenda
             items={items}
             googleItems={googleItems}
-            materialisedSlots={materialisedSlots}
             month={displayedMonth}
             statusFilter={initialStatus ? [initialStatus as PlannerStatusFilterValue] : undefined}
           />

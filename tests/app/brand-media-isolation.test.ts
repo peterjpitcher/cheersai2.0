@@ -275,13 +275,18 @@ describe('tournament media', () => {
 
   it("does not delete another brand's media or file with a fixture's posts", async () => {
     seedPost();
+    // Generated pictures live under the tournament's folder; only those are removed.
+    const generated = 'tournaments/tournament-1/fixture-1/instagram-feed.jpg';
+    byId('media_assets', ASSET_A)!.storage_path = generated;
+    byId('media_assets', ASSET_B)!.storage_path = generated.replace('feed', 'story');
+    state.db.rows('content_items')[0]!.prompt_context = { source: 'tournament', tournament_fixture_id: 'fixture-1', tournament_id: 'tournament-1' };
     const { deleteFixtureContentItems } = await import('@/lib/tournament/generate');
 
     await deleteFixtureContentItems(state.db.client as never, 'fixture-1', BRAND_A);
 
     expect(byId('media_assets', ASSET_A)).toBeUndefined();
     expect(byId('media_assets', ASSET_B)).toBeDefined();
-    expect(state.db.removed).toEqual([pathOf(ASSET_A, BRAND_A)]);
+    expect(state.db.removed).toEqual([generated]);
   });
 
   it("does not use another brand's media as a base image", async () => {

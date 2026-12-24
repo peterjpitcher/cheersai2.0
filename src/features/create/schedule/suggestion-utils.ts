@@ -238,3 +238,9 @@ export function buildPromotionSuggestions({
       return true;
     });
 }
+
+/** What the weekly dates are built from. Not today's date, which moves on its own. */
+export function weeklySeedSignature(brief: unknown): string {
+  const { daysOfWeek, time, endDate } = (brief ?? {}) as { daysOfWeek?: number[]; time?: string; endDate?: string };
+  return `${[...(daysOfWeek ?? [])].sort((a, b) => a - b).join(',')}|${time ?? ''}|${endDate ?? ''}`;
+}

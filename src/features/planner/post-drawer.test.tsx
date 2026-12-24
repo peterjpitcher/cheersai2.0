@@ -262,13 +262,13 @@ describe("<PostDrawer /> deleting", () => {
     ["posted", "It stays on Instagram"],
     ["scheduled", "It will not be published"],
   ] as const)("asks before deleting a %s item, and does nothing when the answer is no", async (status, wording) => {
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal("confirm", confirm);
     renderDrawer(makeContent({ status }));
 
     fireEvent.click(await screen.findByRole("button", { name: /delete/i }));
 
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining(wording));
+    const question = await screen.findByRole("dialog", { name: "Delete this post?" });
+    expect(question).toHaveTextContent(wording);
+    fireEvent.click(within(question).getByRole("button", { name: "Cancel" }));
     expect(deletePlannerContentMock).not.toHaveBeenCalled();
   });
 });

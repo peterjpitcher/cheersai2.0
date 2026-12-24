@@ -4,7 +4,6 @@ import { useCallback, useMemo, useState } from 'react';
 import { DateTime } from 'luxon';
 
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
-import type { MaterialisedSlot } from '@/lib/scheduling/materialise';
 import type { ContentItem } from '@/types/content';
 import type { CreatablePlatform } from '@/lib/platforms/registry';
 import type { CalendarDisplayItem } from '@/features/planner/calendar-cell';
@@ -27,7 +26,6 @@ export interface PlannerAgendaProps {
   items: ContentItem[];
   /** Google posts as rows, shown beside the content items. */
   googleItems?: ContentItem[];
-  materialisedSlots: MaterialisedSlot[];
   month?: string;
   statusFilter?: PlannerStatusFilterValue[];
   platformFilter?: CreatablePlatform[];
@@ -41,7 +39,6 @@ export interface PlannerAgendaProps {
 export function PlannerAgenda({
   items,
   googleItems,
-  materialisedSlots,
   month,
   statusFilter = [],
   platformFilter = [],
@@ -84,7 +81,7 @@ export function PlannerAgenda({
 
   // Merge, filter, and group items by day
   const dayGroups = useMemo<DayGroup[]>(() => {
-    const merged: CalendarDisplayItem[] = placeGoogleTiles<CalendarDisplayItem>([...items, ...(googleItems ?? []), ...materialisedSlots]);
+    const merged: CalendarDisplayItem[] = placeGoogleTiles<CalendarDisplayItem>([...items, ...(googleItems ?? [])]);
 
     // Apply filters
     const filtered = merged.filter(
@@ -134,7 +131,7 @@ export function PlannerAgenda({
     }
 
     return Array.from(groups.values());
-  }, [items, googleItems, materialisedSlots, statusFilter, platformFilter, calendarStart, calendarEnd, now]);
+  }, [items, googleItems,  statusFilter, platformFilter, calendarStart, calendarEnd, now]);
 
   if (dayGroups.length === 0) {
     return (
@@ -179,7 +176,7 @@ export function PlannerAgenda({
           <div className="space-y-2">
             {group.items.map((item) => (
               <PostRow
-                key={`${'sourceId' in item ? item.sourceId : item.id}-${item.scheduledAt?.getTime() ?? 0}`}
+                key={`${item.id}-${item.scheduledAt?.getTime() ?? 0}`}
                 item={item}
                 onOpen={handleItemClick}
               />

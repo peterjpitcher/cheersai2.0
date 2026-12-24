@@ -27,6 +27,7 @@ import { BannerOverlay } from '@/features/planner/banner-overlay';
 import { PLATFORM_LABELS } from '@/lib/platforms/registry';
 import { PlannerMediaSwapButton } from '@/features/planner/planner-media-swap-button';
 import { useToast } from '@/components/providers/toast-provider';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useNowMinute } from '@/lib/hooks/use-now-minute';
 import { extractCampaignTiming } from '@/lib/scheduling/campaign-timing';
 import { getProximityLabel } from '@/lib/scheduling/proximity-label';
@@ -73,14 +74,14 @@ function platformName(platform: string | null | undefined): string {
 }
 
 /** What deleting will do, which depends on whether the post has gone out. */
-function deleteQuestion(status: string | undefined, platform: string | null | undefined): string {
+function deleteConsequence(status: string | undefined, platform: string | null | undefined): string {
   if (status === 'posted') {
-    return `Delete this post here? It stays on ${platformName(platform)}: deleting only hides it in CheersAI.`;
+    return `It stays on ${platformName(platform)}: deleting only hides it in CheersAI.`;
   }
   if (status === 'scheduled' || status === 'queued') {
-    return 'Delete this post? It will not be published. It moves to Trash, where you can restore it.';
+    return 'It will not be published. It moves to Trash, where you can restore it.';
   }
-  return 'Delete this post? It moves to Trash, where you can restore it.';
+  return 'It moves to Trash, where you can restore it.';
 }
 
 export function PostDrawer({
@@ -158,6 +159,7 @@ function DrawerContent({
   const toast = useToast();
   const queryClient = useQueryClient();
   const [isPending, startTransition] = useTransition();
+  const { confirm, confirmDialog } = useConfirm();
   const canEdit = EDITABLE_STATUSES.has(content.status);
   const statusColours = STATUS_COLOURS[content.status] ?? STATUS_COLOURS.draft;
   const mediaPlacement = resolveMediaPlacement({ placement: content.placement });
@@ -187,8 +189,13 @@ function DrawerContent({
     router.refresh();
   }, [contentId, queryClient, router]);
 
-  const handleDelete = useCallback(() => {
-    if (!window.confirm(deleteQuestion(content?.status, content?.platform))) return;
+  const handleDelete = useCallback(async () => {
+    const confirmed = await confirm({
+      title: 'Delete this post?',
+      description: deleteConsequence(content?.status, content?.platform),
+      confirmLabel: 'Delete',
+    });
+    if (!confirmed) return;
     startTransition(async () => {
       try {
         const result = await deletePlannerContent({ contentId });
@@ -216,8 +223,8 @@ function DrawerContent({
 
         toast.success('Post moved to trash', {
           description: result.posted
-            ? `It stays on ${platformName(content?.platform)}. Undo within 10 seconds or restore later from the Trash section.`
-            : 'Undo within 10 seconds or restore later from the Trash section.',
+            ? `It stays on ${platformName(content?.platform)}. Undo within 10 seconds, or restore it later from Trash in the planner.`
+            : 'Undo within 10 seconds, or restore it later from Trash in the planner.',
           durationMs: 10_000,
           action: {
             label: 'Undo',
@@ -230,7 +237,7 @@ function DrawerContent({
         toast.error('Could not delete post', { description: msg });
       }
     });
-  }, [content, contentId, onDeleted, queryClient, router, toast]);
+  }, [confirm, content, contentId, onDeleted, queryClient, router, toast]);
 
   const handleArchiveFailure = useCallback(() => {
     startTransition(async () => {
@@ -406,6 +413,7 @@ function DrawerContent({
           {isPending ? 'Deleting…' : 'Delete post'}
         </button>
       </div>
+      {confirmDialog}
     </div>
   );
 }

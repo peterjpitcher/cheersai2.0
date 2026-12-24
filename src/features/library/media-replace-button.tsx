@@ -208,7 +208,8 @@ export function MediaReplaceButton({ asset, onAssetReplaced }: MediaReplaceButto
           <DialogHeader>
             <DialogTitle>Replace image</DialogTitle>
             <DialogDescription>
-              Upload a new image for {asset.fileName}.
+              Upload a new image for {asset.fileName}. Posts already sent keep the old picture, and so do Meta ads
+              that are already live.
             </DialogDescription>
           </DialogHeader>
 

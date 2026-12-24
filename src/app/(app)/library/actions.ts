@@ -8,10 +8,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL } from "@/lib/media/upload";
+import { replaceInWizardDrafts } from "@/lib/library/replace-in-drafts";
 import { expireLinkPage } from "@/lib/link-in-bio/cache";
 import { buildMediaFileName, generateMediaNameAndTags, MAX_MEDIA_TAGS } from "@/lib/ai/media-tagging";
 import { requireAuthContext } from "@/lib/auth/server";
 import { MEDIA_BUCKET } from "@/lib/constants";
+import { assertEditable, claimForEdit, readPublishJobs } from "@/lib/content/assert-editable";
+import { postIdsWithSentJobs } from "@/lib/content/sent-posts";
+import { findAssetUse, type AssetUseReason } from "@/lib/library/asset-use";
+import { listMediaAssets } from "@/lib/library/data";
 import { normaliseTag, normaliseTags } from "@/lib/library/tags";
 import { SYSTEM_MEDIA_TAGS } from "@/lib/library/system-tags";
 import { createServiceSupabaseClient } from "@/lib/supabase/service";
@@ -57,6 +62,7 @@ type ReplacementMediaAssetRow = {
 
 type ContentVariantMediaRow = {
   id: string;
+  content_item_id: string;
   media_ids: string[] | null;
 };
 
@@ -561,15 +567,18 @@ interface DeleteMediaAssetInput {
 
 type DeleteMediaAssetResult =
   | { status: "deleted" }
+  /** Used only by posts already sent, so hidden and their picture kept. */
+  | { status: "hidden" }
   | { status: "not_found" }
-  | { status: "in_use"; reason: "campaign" | "content" }
+  | { status: "in_use"; reason: AssetUseReason }
   | { status: "check_failed" };
 
 type DeleteMediaAssetAttempt = DeleteMediaAssetResult & { assetId: string; fileName?: string };
 
 export type BulkDeleteMediaAssetsResult = {
   deleted: Array<{ assetId: string; fileName?: string }>;
-  inUse: Array<{ assetId: string; reason: "campaign" | "content"; fileName?: string }>;
+  inUse: Array<{ assetId: string; reason: AssetUseReason; fileName?: string }>;
+  hidden: Array<{ assetId: string; fileName?: string }>;
   notFound: string[];
   errors: Array<{ assetId: string; message: string }>;
 };
@@ -590,7 +599,7 @@ export async function deleteMediaAsset(input: DeleteMediaAssetInput): Promise<De
 
   const result = await deleteAssetRecord({ supabase, accountId, assetId: input.assetId });
 
-  if (result.status === "deleted") {
+  if (result.status === "deleted" || result.status === "hidden") {
     for (const path of REVALIDATE_PATHS) {
       revalidatePath(path);
     }
@@ -691,8 +700,11 @@ export async function replaceMediaAssetEverywhere(input: { oldAssetId: string; n
 
   const nowIso = new Date().toISOString();
 
-  const variants = await replaceContentVariantMediaIds({ supabase, accountId, oldAssetId, newAssetId });
-  const attachments = await replaceContentMediaAttachments({ supabase, accountId, oldAssetId, newAssetId });
+  // Posts already sent or being sent keep the picture they have. Drafts and Trash are updated.
+  const editable = await claimPostsUsing({ supabase, accountId, assetId: oldAssetId });
+  const variants = await replaceContentVariantMediaIds({ supabase, accountId, oldAssetId, newAssetId, editable });
+  const attachments = await replaceContentMediaAttachments({ supabase, accountId, oldAssetId, newAssetId, editable });
+  const drafts = await replaceInWizardDrafts(supabase, accountId, oldAssetId, newAssetId);
 
   const campaigns = await runMutationReturningCount(
     supabase
@@ -743,6 +755,7 @@ export async function replaceMediaAssetEverywhere(input: { oldAssetId: string; n
 
   const meta = await replaceMetaCampaignMediaReferences({ supabase, accountId, oldAssetId, newAssetId });
   const updatedReferences =
+    drafts +
     variants +
     attachments.updated +
     attachments.deduped +
@@ -833,20 +846,89 @@ async function syncReplacementAssetToMediaLibrary({
   });
 }
 
+interface PostUsingAsset {
+  content_item_id: string;
+  content_items: { status: string; deleted_at: string | null } | null;
+}
+
+/** Every post of this brand that uses the picture, with what state it is in. */
+async function postsUsing(
+  supabase: SupabaseClient,
+  accountId: string,
+  assetId: string,
+): Promise<PostUsingAsset[]> {
+  const columns = "content_item_id, content_items!inner(account_id, status, deleted_at)";
+  const variants = await supabase
+    .from("content_variants")
+    .select(columns)
+    .eq("content_items.account_id", accountId)
+    .contains("media_ids", [assetId])
+    .returns<PostUsingAsset[]>();
+  if (variants.error) {
+    throw variants.error;
+  }
+  const attachments = await supabase
+    .from("content_media_attachments")
+    .select(columns)
+    .eq("content_items.account_id", accountId)
+    .eq("media_id", assetId)
+    .returns<PostUsingAsset[]>();
+  if (attachments.error) {
+    throw attachments.error;
+  }
+  return [...(variants.data ?? []), ...(attachments.data ?? [])];
+}
+
+/**
+ * The posts using the picture that may still be changed, each claimed so the
+ * sender cannot take one in between.
+ */
+async function claimPostsUsing({
+  supabase,
+  accountId,
+  assetId,
+}: {
+  supabase: SupabaseClient;
+  accountId: string;
+  assetId: string;
+}): Promise<Set<string>> {
+  const posts = new Map(
+    (await postsUsing(supabase, accountId, assetId)).map((row) => [row.content_item_id, row.content_items]),
+  );
+  const sent = await postIdsWithSentJobs(supabase, Array.from(posts.keys()), accountId);
+  const claimed = new Set<string>();
+
+  for (const [contentId, post] of posts) {
+    if (!post || sent.has(contentId)) continue;
+    const jobs = await readPublishJobs(supabase, contentId);
+    // Trash is judged as if restored: it can come back, and must have the new picture.
+    if (assertEditable({ ...post, deleted_at: null, jobs })) continue;
+    // Nothing sends a post in Trash, so there is nothing to claim it from.
+    if (post.deleted_at) {
+      claimed.add(contentId);
+      continue;
+    }
+    if (await claimForEdit(supabase, accountId, contentId)) claimed.add(contentId);
+  }
+  return claimed;
+}
+
 async function replaceContentVariantMediaIds({
   supabase,
   accountId,
   oldAssetId,
   newAssetId,
+  editable,
 }: {
   supabase: SupabaseClient;
   accountId: string;
   oldAssetId: string;
   newAssetId: string;
+  editable: Set<string>;
 }): Promise<number> {
   const { data, error } = await supabase
     .from("content_variants")
-    .select("id, media_ids, content_items!inner(account_id)")
+    .select("id, content_item_id, media_ids, content_items!inner(account_id)")
     .eq("content_items.account_id", accountId)
     .contains("media_ids", [oldAssetId])
     .returns<ContentVariantMediaRow[]>();
@@ -857,6 +939,9 @@ async function replaceContentVariantMediaIds({
 
   let updated = 0;
   for (const variant of data ?? []) {
+    if (!editable.has(variant.content_item_id)) {
+      continue;
+    }
     const mediaIds = variant.media_ids ?? [];
     const nextMediaIds = replaceMediaIdList(mediaIds, oldAssetId, newAssetId);
     if (nextMediaIds === mediaIds) {
@@ -880,11 +965,13 @@ async function replaceContentMediaAttachments({
   accountId,
   oldAssetId,
   newAssetId,
+  editable,
 }: {
   supabase: SupabaseClient;
   accountId: string;
   oldAssetId: string;
   newAssetId: string;
+  editable: Set<string>;
 }): Promise<{ updated: number; deduped: number }> {
   const { data, error } = await supabase
     .from("content_media_attachments")
@@ -897,7 +984,7 @@ async function replaceContentMediaAttachments({
     throw error;
   }
 
-  const oldRows = data ?? [];
+  const oldRows = (data ?? []).filter((row) => editable.has(row.content_item_id));
   if (!oldRows.length) {
     return { updated: 0, deduped: 0 };
   }
@@ -944,6 +1031,7 @@ async function replaceContentMediaAttachments({
   return { updated: idsToUpdate.length, deduped: idsToDelete.length };
 }
 
+/** Posts still to go out that use the old picture. Sent ones keep it, rightly. */
 async function countRemainingPlannedPostReferences({
   supabase,
   accountId,
@@ -953,29 +1041,10 @@ async function countRemainingPlannedPostReferences({
   accountId: string;
   oldAssetId: string;
 }): Promise<number> {
-  const { data: variantRows, error: variantError } = await supabase
-    .from("content_variants")
-    .select("id, content_items!inner(account_id)")
-    .eq("content_items.account_id", accountId)
-    .contains("media_ids", [oldAssetId])
-    .returns<IdRow[]>();
-
-  if (variantError) {
-    throw variantError;
-  }
-
-  const { data: attachmentRows, error: attachmentError } = await supabase
-    .from("content_media_attachments")
-    .select("id, content_items!inner(account_id)")
-    .eq("media_id", oldAssetId)
-    .eq("content_items.account_id", accountId)
-    .returns<IdRow[]>();
-
-  if (attachmentError) {
-    throw attachmentError;
-  }
-
-  return (variantRows?.length ?? 0) + (attachmentRows?.length ?? 0);
+  const rows = await postsUsing(supabase, accountId, oldAssetId);
+  return rows.filter(
+    (row) => !row.content_items?.deleted_at && !["posted", "published"].includes(row.content_items?.status ?? ""),
+  ).length;
 }
 
 async function replaceMetaCampaignMediaReferences({
@@ -1176,6 +1245,7 @@ async function performBulkDeletion({
   const summary: BulkDeleteMediaAssetsResult = {
     deleted: [],
     inUse: [],
+    hidden: [],
     notFound: [],
     errors: [],
   };
@@ -1189,6 +1259,8 @@ async function performBulkDeletion({
       const result = await deleteAssetRecord({ supabase, accountId, assetId });
       if (result.status === "deleted") {
         summary.deleted.push({ assetId: result.assetId, fileName: result.fileName });
+      } else if (result.status === "hidden") {
+        summary.hidden.push({ assetId: result.assetId, fileName: result.fileName });
       } else if (result.status === "in_use") {
         summary.inUse.push({ assetId: result.assetId, reason: result.reason, fileName: result.fileName });
       } else if (result.status === "check_failed") {
@@ -1207,7 +1279,7 @@ async function performBulkDeletion({
     }
   }
 
-  if (summary.deleted.length && revalidatePaths.length) {
+  if ((summary.deleted.length || summary.hidden.length) && revalidatePaths.length) {
     for (const path of revalidatePaths) {
       revalidatePath(path);
     }
@@ -1242,39 +1314,28 @@ async function deleteAssetRecord({
 
   const fileName = assetRow.file_name ?? undefined;
 
-  const { data: campaignRef, error: campaignError } = await supabase
-    .from("campaigns")
-    .select("id")
-    .eq("account_id", accountId)
-    .eq("hero_media_id", assetId)
-    .limit(1)
-    .maybeSingle();
-
-  if (campaignError) {
-    console.error(`[library] in use check failed for ${assetId}`, campaignError);
+  let use;
+  try {
+    use = await findAssetUse(supabase, accountId, assetId);
+  } catch (error) {
+    console.error(`[library] in use check failed for ${assetId}`, error);
     return { status: "check_failed", assetId, fileName };
   }
 
-  if (campaignRef) {
-    return { status: "in_use", reason: "campaign", assetId, fileName };
+  if (use.state === "in_use") {
+    return { status: "in_use", reason: use.reason, assetId, fileName };
   }
 
-  const { data: variantRef, error: variantError } = await supabase
-    .from("content_variants")
-    .select("id, content_items!inner(account_id, status)")
-    .eq("content_items.account_id", accountId)
-    .in("content_items.status", ["draft", "scheduled", "queued", "publishing"])
-    .contains("media_ids", [assetId])
-    .limit(1)
-    .maybeSingle();
-
-  if (variantError) {
-    console.error(`[library] in use check failed for ${assetId}`, variantError);
-    return { status: "check_failed", assetId, fileName };
-  }
-
-  if (variantRef) {
-    return { status: "in_use", reason: "content", assetId, fileName };
+  if (use.state === "sent_only") {
+    const { error: hideError } = await supabase
+      .from("media_assets")
+      .update({ hidden_at: new Date().toISOString() })
+      .eq("id", assetId)
+      .eq("account_id", accountId);
+    if (hideError) {
+      throw hideError;
+    }
+    return { status: "hidden", assetId, fileName };
   }
 
   const storagePaths = new Set<string>();
@@ -1291,21 +1352,33 @@ async function deleteAssetRecord({
     }
   }
 
+  // The rows first: if the database refuses, the files are still there.
+  const { error: deleteError } = await supabase
+    .from("media_assets")
+    .delete()
+    .eq("id", assetId)
+    .eq("account_id", accountId);
+  if (deleteError) {
+    throw deleteError;
+  }
+  const { error: libraryError } = await supabase
+    .from("media_library")
+    .delete()
+    .eq("id", assetId)
+    .eq("account_id", accountId);
+  if (libraryError) {
+    console.error(`[library] failed to delete the library copy of ${assetId}`, libraryError);
+  }
+
   if (storagePaths.size) {
     const { error: storageError } = await supabase.storage
       .from(MEDIA_BUCKET)
       .remove(Array.from(storagePaths));
     if (storageError) {
+      // Left over files are harmless; the picture is already gone from the app.
       console.error(`[library] failed to delete storage objects for ${assetId}`, storageError);
     }
   }
-
-  await supabase
-    .from("media_assets")
-    .delete()
-    .eq("id", assetId)
-    .eq("account_id", accountId)
-    .throwOnError();
   // A public page may have been showing it.
   expireLinkPage(accountId);
 
@@ -1483,4 +1556,40 @@ export async function backfillMediaAspectClass(): Promise<{ updated: number; fai
   revalidatePath("/create");
 
   return { updated, failed };
+}
+
+/** Pictures hidden from the library, newest first. */
+export async function listHiddenMediaAssets(): Promise<MediaAssetSummary[]> {
+  await requireAuthContext();
+  return listMediaAssets({
+    hiddenOnly: true,
+    excludeTags: ["Tournament"],
+    excludeStoragePathPrefixes: ["tournaments/"],
+    limit: 250,
+  });
+}
+
+export async function unhideMediaAssets(input: { assetIds: string[] }): Promise<{ shownIds: string[] }> {
+  const { accountId } = await requireAuthContext();
+  const supabase = createServiceSupabaseClient();
+  const assetIds = Array.from(new Set(input.assetIds.filter(Boolean)));
+  if (!assetIds.length) {
+    return { shownIds: [] };
+  }
+
+  const { data, error } = await supabase
+    .from("media_assets")
+    .update({ hidden_at: null })
+    .eq("account_id", accountId)
+    .in("id", assetIds)
+    .select("id");
+  if (error) {
+    throw error;
+  }
+
+  const shownIds = (data ?? []).map((row) => row.id as string);
+  for (const path of REVALIDATE_PATHS) {
+    revalidatePath(path);
+  }
+  return { shownIds };
 }

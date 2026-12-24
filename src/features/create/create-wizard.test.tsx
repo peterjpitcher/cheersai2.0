@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { UseFormReturn, FieldValues } from 'react-hook-form';
 
-import { createScheduledBatch } from '@/app/actions/content';
+import { createDraft, createScheduledBatch, getDraft } from '@/app/actions/content';
 import { ToastProvider } from '@/components/providers/toast-provider';
 import { CreateWizard } from '@/features/create/create-wizard';
 import { contentBriefSubmissionSchema } from '@/features/create/schemas/content-schemas';
@@ -17,6 +17,9 @@ import type { ScheduleSlot } from '@/types/content';
 
 const REFUSAL = 'Connect LinkedIn before scheduling this post.';
 
+const draftSave = vi.hoisted(() => vi.fn(async (): Promise<{ error?: string }> => ({})));
+const autosave = vi.hoisted(() => ({}) as { conflict?: boolean; lastError?: string });
+const seeds = vi.hoisted(() => [] as Array<string | null | undefined>);
 const platforms = vi.hoisted(() => ({ ticked: ['linkedin'] as string[] }));
 const scheduled = vi.hoisted(() => ({
   slot: { key: 'manual:1', date: '2027-12-31', time: '11:00', source: 'manual' as const },
@@ -42,7 +45,7 @@ vi.mock('@/features/create/create-modal-actions', () => ({
   getCreateModalData: vi.fn(async () => ({ mediaAssets: [] })),
 }));
 vi.mock('@/lib/content/draft-autosave', () => ({
-  useAutoSaveDraft: () => ({ save: vi.fn(), isSaving: false }),
+  useAutoSaveDraft: () => ({ save: draftSave, adopt: vi.fn(), isSaving: false, ...autosave }),
 }));
 vi.mock('@/app/actions/ai-generate', () => ({
   generateContent: vi.fn(async () => ({
@@ -58,7 +61,8 @@ vi.mock('@/app/actions/ai-generate', () => ({
   regenerateWithModifier: vi.fn(),
 }));
 vi.mock('@/features/create/steps/brief-step', () => ({
-  BriefStep: ({ form }: { form: UseFormReturn<FieldValues> }) => (
+  BriefStep: ({ form, onContentTypeChange }: { form: UseFormReturn<FieldValues>; onContentTypeChange: (type: 'instant_post') => void }) => (
+    <><button type="button" onClick={() => onContentTypeChange('instant_post')}>Change type</button>
     <button
       type="button"
       onClick={() => {
@@ -67,7 +71,7 @@ vi.mock('@/features/create/steps/brief-step', () => ({
       }}
     >
       Fill brief
-    </button>
+    </button></>
   ),
 }));
 // Attaches one picture, which an Instagram post needs.
@@ -84,10 +88,12 @@ vi.mock('@/features/create/steps/schedule-step', () => ({
   ScheduleStep: ({
     onPublishModeChange,
     onSlotsChange,
+    weeklySeed,
   }: {
+    weeklySeed?: string | null;
     onPublishModeChange: (mode: 'now' | 'schedule') => void;
     onSlotsChange: (slots: ScheduleSlot[]) => void;
-  }) => (
+  }) => (seeds.push(weeklySeed), (
     <button
       type="button"
       onClick={() => {
@@ -97,7 +103,7 @@ vi.mock('@/features/create/steps/schedule-step', () => ({
     >
       Pick a date
     </button>
-  ),
+  )),
 }));
 
 afterEach(() => {
@@ -184,5 +190,191 @@ describe('<CreateWizard /> instant post, Schedule', () => {
     }
     next();
     expect(await screen.findByText(/Step 2 of 4/)).toBeInTheDocument();
+  });
+});
+
+describe('<CreateWizard /> keeping the work', () => {
+  const renderWizard = (initialDraftId?: string): void => {
+    render(
+      <ToastProvider>
+        <CreateWizard accountId="acc-1" onClose={vi.fn()} initialDraftId={initialDraftId} />
+      </ToastProvider>,
+    );
+  };
+
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('makes one draft for two quick presses of Next, and puts it in the address', async () => {
+    window.history.replaceState(null, '', '/create');
+    platforms.ticked = ['linkedin'];
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: 'Fill brief' }));
+
+    next();
+    next();
+    await screen.findByText(/Step 2 of 4/);
+
+    expect(createDraft).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe('?draft=draft-1');
+  });
+
+  it('resumes a saved draft at the step it reached', async () => {
+    vi.mocked(getDraft).mockResolvedValue({
+      data: {
+        bodyDraft: { step: 2, contentType: 'instant_post', brief: { contentType: 'instant_post', title: 'Saved', platforms: ['facebook'] } },
+        aiGenerationParams: null,
+      } as never,
+    });
+    renderWizard('draft-9');
+
+    expect(await screen.findByText(/Step 3 of 4/)).toBeInTheDocument();
+  });
+
+  it('shows why a draft would not load, and never a blank form that could save over it', async () => {
+    vi.mocked(getDraft).mockResolvedValue({ error: 'We could not load your draft. Please try again.' });
+    renderWizard('draft-9');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('We could not load your draft.');
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+    expect(createDraft).not.toHaveBeenCalled();
+  });
+});
+
+describe('<CreateWizard /> Save as Draft', () => {
+  it('stays put and says why when the save fails', async () => {
+    platforms.ticked = ['linkedin'];
+    const onDraftSaved = vi.fn();
+    render(
+      <ToastProvider>
+        <CreateWizard accountId="acc-1" onClose={vi.fn()} onDraftSaved={onDraftSaved} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Fill brief' }));
+    next();
+    await screen.findByText(/Step 2 of 4/);
+    next();
+    fireEvent.click(await screen.findByRole('button', { name: 'Pick a date' }));
+    next();
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate Content' }));
+    await screen.findByRole('button', { name: /Approve this post/ });
+
+    draftSave.mockResolvedValue({ error: 'We could not save your draft. Please try again.' });
+    fireEvent.click(screen.getByRole('button', { name: /save as draft/i }));
+
+    expect(await screen.findByText('Failed to save draft')).toBeInTheDocument();
+    expect(screen.queryByText('Draft saved')).toBeNull();
+    expect(onDraftSaved).not.toHaveBeenCalled();
+  });
+});
+
+describe('<CreateWizard /> when saving or scheduling fails', () => {
+  it('unlocks Next and says why when the draft cannot be created', async () => {
+    platforms.ticked = ['linkedin'];
+    vi.mocked(createDraft).mockRejectedValueOnce(new Error('network'));
+    render(
+      <ToastProvider>
+        <CreateWizard accountId="acc-1" onClose={vi.fn()} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Fill brief' }));
+
+    next();
+
+    expect(await screen.findByText('We could not save your draft. Please try again.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+  });
+
+  it.each([
+    ['saves again and stays when nothing was scheduled', false],
+    ['closes when some posts were made, so they are not offered again', true],
+  ])('%s', async (_name, partial) => {
+    platforms.ticked = ['linkedin'];
+    const onClose = vi.fn();
+    vi.mocked(createScheduledBatch).mockResolvedValue({ error: REFUSAL, partial });
+    render(
+      <ToastProvider>
+        <CreateWizard accountId="acc-1" onClose={onClose} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Fill brief' }));
+    next();
+    await screen.findByText(/Step 2 of 4/);
+    next();
+    fireEvent.click(await screen.findByRole('button', { name: 'Pick a date' }));
+    next();
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate Content' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Approve this post/ }));
+    draftSave.mockClear();
+
+    fireEvent.click(screen.getByRole('button', { name: /Schedule approved \(1\)/ }));
+
+    await screen.findByText(REFUSAL);
+    expect(onClose).toHaveBeenCalledTimes(partial ? 1 : 0);
+    // One save before scheduling, and another after a clean failure.
+    expect(draftSave).toHaveBeenCalledTimes(partial ? 1 : 2);
+  });
+});
+
+describe('<CreateWizard /> resumed drafts', () => {
+  const weekly = { contentType: 'weekly_recurring', title: 'Quiz', daysOfWeek: [2], time: '19:00', endDate: '2027-02-28' };
+  const slots = [{ key: 's', date: '2027-01-05', time: '19:00', source: 'suggestion' }];
+
+  function resume(state: object): void {
+    vi.mocked(getDraft).mockResolvedValue({
+      data: { bodyDraft: { step: 2, contentType: 'weekly_recurring', brief: weekly, ...state }, aiGenerationParams: null } as never,
+    });
+    seeds.length = 0;
+    render(
+      <ToastProvider>
+        <CreateWizard accountId="acc-1" onClose={vi.fn()} initialDraftId="draft-9" />
+      </ToastProvider>,
+    );
+  }
+
+  afterEach(() => {
+    delete autosave.conflict;
+    delete autosave.lastError;
+  });
+
+  it.each([
+    ['passes down the seed the draft was saved with', { weeklySeed: 'saved', selectedSlots: slots }, 'saved'],
+    ['counts an older draft with dates as seeded', { selectedSlots: slots }, '2|19:00|2027-02-28'],
+    ['seeds an older draft that has no dates', {}, null],
+  ])('%s', async (_name, state, expected) => {
+    resume(state);
+
+    await screen.findByText(/Step 3 of 4/);
+    expect(seeds.at(-1)).toBe(expected);
+  });
+
+  it('forgets the seed when the type of post changes', async () => {
+    resume({ weeklySeed: 'saved', selectedSlots: slots });
+    await screen.findByText(/Step 3 of 4/);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Change type' }));
+    seeds.length = 0;
+    platforms.ticked = ['linkedin'];
+    fireEvent.click(screen.getByRole('button', { name: 'Fill brief' }));
+
+    next();
+    await screen.findByText(/Step 2 of 4/);
+    next();
+    await screen.findByText(/Step 3 of 4/);
+
+    expect(seeds.at(-1)).toBeNull();
+  });
+
+  it('says a draft was changed elsewhere and loads the newer one', async () => {
+    autosave.conflict = true;
+    autosave.lastError = 'This draft was changed somewhere else.';
+    resume({});
+    await screen.findByText(/Step 3 of 4/);
+    expect(screen.getByRole('alert')).toHaveTextContent('changed somewhere else');
+    vi.mocked(getDraft).mockClear();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load the newer one' }));
+
+    await waitFor(() => expect(getDraft).toHaveBeenCalledWith('draft-9'));
   });
 });

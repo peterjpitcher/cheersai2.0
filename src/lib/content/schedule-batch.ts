@@ -22,7 +22,8 @@ import { isSendPlatform } from '@/lib/platform-send/model';
 import { PIN_MESSAGES } from '@/lib/publishing/pin';
 import { sendMediaProblem } from '@/lib/publishing/send-media';
 import { hasTimePassed, metaFeedPostIssues, POST_MESSAGES } from '@/lib/publishing/post-rules';
-import { isMetaPlatform } from '@/lib/platforms/registry';
+import { isMetaPlatform, PLATFORM_LABELS } from '@/lib/platforms/registry';
+import { formatUkShortDateTime } from '@/lib/utils/date';
 
 /**
  * Scheduling a batch of posts: the one path that writes planner content for
@@ -37,7 +38,9 @@ const logger = createLogger('schedule-batch');
 export const SCHEDULE_MESSAGES = {
   scheduleFailed: 'We could not schedule your posts, so nothing was scheduled. Please try again.',
   mediaCheckFailed: 'We could not check your selected images. Please try again.',
-  partlySending: 'We could not schedule everything. Some posts had already started sending, so they were kept. Check the planner before trying again.',
+  partlySending: 'We could not schedule everything. Some posts had already started sending, so they were kept.',
+  checkPlanner: 'The rest were not scheduled. Check the planner before making them again.',
+  unknownOutcome: 'We could not schedule everything and could not clear up. Check the planner before making these posts again.',
 } as const;
 
 export interface ScheduleSlotCopy {
@@ -73,6 +76,8 @@ export interface ScheduleBatchResult {
   contentItemIds?: string[];
   campaignId?: string;
   placements?: Array<'feed' | 'story'>;
+  /** Posts were left behind, or may have been: do not offer the same batch again. */
+  partial?: boolean;
 }
 
 function isPlacement(value: unknown): value is 'feed' | 'story' {
@@ -166,7 +171,7 @@ async function rollbackCreatedScheduledBatch({
   accountId,
   campaignId,
   deleteCampaign,
-}: RollbackOptions): Promise<number> {
+}: RollbackOptions): Promise<{ kept: string[]; failed: boolean }> {
   const db = supabase as SupabaseClient;
   let kept: string[] = [];
 
@@ -180,7 +185,8 @@ async function rollbackCreatedScheduledBatch({
     // 3. Delete content_variants
     await db.from('content_variants').delete().in('content_item_id', ids);
     // 4. Delete content_items
-    await db.from('content_items').delete().in('id', ids);
+    const { error } = await db.from('content_items').delete().in('id', ids);
+    if (error) throw error;
     // 5. Delete the campaign, unless a kept post still belongs to it
     if (deleteCampaign && campaignId && !kept.length) {
       await db.from('campaigns').delete().eq('id', campaignId);
@@ -191,8 +197,9 @@ async function rollbackCreatedScheduledBatch({
       '[createScheduledBatch] ROLLBACK FAILED. Manual cleanup needed.',
       { contentItemIds, campaignId, error: rollbackErr },
     );
+    return { kept, failed: true };
   }
-  return kept.length;
+  return { kept, failed: false };
 }
 
 /** "That time has passed", naming the posts it applies to. */
@@ -693,7 +700,7 @@ export async function scheduleContentBatch(
     // Roll back the content_items (and campaign) we just inserted so a failed
     // variant write does not leave orphaned rows with no variant — those would
     // otherwise fail every publish attempt and clutter the planner.
-    await rollbackCreatedScheduledBatch({
+    const rolledBack = await rollbackCreatedScheduledBatch({
       supabase,
       contentItemIds: insertedItems.map((i) => i.id),
       accountId,
@@ -701,7 +708,9 @@ export async function scheduleContentBatch(
       deleteCampaign: createdCampaign,
     });
     logger.error('createScheduledBatch variant insert failed', toLoggableError(variantError), { accountId });
-    return { error: SCHEDULE_MESSAGES.scheduleFailed };
+    return rolledBack.failed
+      ? { error: SCHEDULE_MESSAGES.unknownOutcome, partial: true }
+      : { error: SCHEDULE_MESSAGES.scheduleFailed };
   }
 
   // Insert content_media_attachments for v2 compatibility. Attachments are keyed
@@ -759,7 +768,7 @@ export async function scheduleContentBatch(
         publishError instanceof Error ? publishError.message : publishError,
       );
 
-      const kept = await rollbackCreatedScheduledBatch({
+      const { kept, failed } = await rollbackCreatedScheduledBatch({
         supabase,
         contentItemIds: insertedItems.map((i) => i.id),
         accountId,
@@ -767,7 +776,19 @@ export async function scheduleContentBatch(
         deleteCampaign: createdCampaign,
       });
 
-      return { error: kept ? SCHEDULE_MESSAGES.partlySending : SCHEDULE_MESSAGES.scheduleFailed };
+      if (failed) return { error: SCHEDULE_MESSAGES.unknownOutcome, partial: true };
+      if (!kept.length) return { error: SCHEDULE_MESSAGES.scheduleFailed };
+      // Name what was kept, so only the rest is made again.
+      const named = insertedItems.flatMap((inserted, position) => {
+        if (!kept.includes(inserted.id)) return [];
+        const made = slotPlatformIndex[position]!;
+        const when = slotCopies[made.slotIdx]!.scheduledAt;
+        return [`${PLATFORM_LABELS[made.platform]}, ${when ? formatUkShortDateTime(when) : 'now'}`];
+      });
+      return {
+        error: `${SCHEDULE_MESSAGES.partlySending} Kept: ${named.join('; ')}. ${SCHEDULE_MESSAGES.checkPlanner}`,
+        partial: true,
+      };
     }
   }
 

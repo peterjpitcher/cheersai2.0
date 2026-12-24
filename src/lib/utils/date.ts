@@ -144,3 +144,21 @@ export function formatUkDateTime(input: Date | string): string {
   const dt = toLondonDateTime(input);
   return dt.isValid ? dt.toFormat("dd/MM/yyyy, HH:mm:ss") : "";
 }
+
+/**
+ * "Fri 25 Dec, 11:00" on the Europe/London calendar, with the year only when it
+ * is not this year. Returns "" for an invalid date.
+ */
+export function formatUkShortDateTime(input: Date | string): string {
+  const dt = toLondonDateTime(input).setLocale("en-GB");
+  if (!dt.isValid) return "";
+  return `${formatUkShortDate(input)}, ${dt.toFormat("HH:mm")}`;
+}
+
+/** The same without the time: "Fri 25 Dec". */
+export function formatUkShortDate(input: Date | string): string {
+  const dt = toLondonDateTime(input).setLocale("en-GB");
+  if (!dt.isValid) return "";
+  const thisYear = dt.year === DateTime.now().setZone(DEFAULT_TIMEZONE).year;
+  return dt.toFormat(thisYear ? "ccc d LLL" : "ccc d LLL yyyy");
+}

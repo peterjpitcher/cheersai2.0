@@ -6,10 +6,9 @@ import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { createLogger } from '@/lib/logging';
 import { toLoggableError } from '@/lib/logging/to-error';
 import type { ContentItem } from '@/types/content';
-import { getContentForCalendar, getContentByAccount } from '@/lib/content/queries';
+import { getContentForCalendar } from '@/lib/content/queries';
 import { resolveThumbnails } from '@/lib/media/resolve-thumbnails';
 import { loadGoogleTiles } from '@/lib/google-posts/planner-tiles';
-import { materialiseRecurring } from '@/lib/scheduling/materialise';
 import { PlannerSkeleton } from '@/features/planner/planner-skeleton';
 import { requireAuthContext } from '@/lib/auth/server';
 import { getFailedPublishCount, listActiveFailedPosts, listPlannerNotifications, type ActiveFailedPost } from '@/lib/planner/notifications';
@@ -208,15 +207,11 @@ async function PlannerCalendarLoader({
   const startDate = calendarStart.toISO()!;
   const endDate = calendarEnd.toISO()!;
 
-  // Fetch scheduled items and recurring campaigns in parallel. A failed read
-  // says so rather than showing an empty calendar.
+  // Every post on the calendar is its own row, weekly ones included. A failed
+  // read says so rather than showing an empty calendar.
   let calendarItems: ContentItem[];
-  let recurringItems: ContentItem[];
   try {
-    [calendarItems, recurringItems] = await Promise.all([
-      getContentForCalendar(accountId, startDate, endDate),
-      getContentByAccount(accountId, { status: ['scheduled', 'approved', 'draft'] }),
-    ]);
+    calendarItems = await getContentForCalendar(accountId, startDate, endDate);
   } catch (error) {
     unstable_rethrow(error);
     createLogger('planner').error('Planner posts could not be loaded', toLoggableError(error), { accountId });
@@ -228,12 +223,9 @@ async function PlannerCalendarLoader({
   }
 
   // Resolve thumbnails for all content items via signed Storage URLs
-  const allContentIds = [
-    ...calendarItems.map((i) => i.id),
-    ...recurringItems.map((i) => i.id),
-  ];
+  const allContentIds = calendarItems.map((i) => i.id);
   const placementByContentId = new Map(
-    [...calendarItems, ...recurringItems].map((item) => [
+    calendarItems.map((item) => [
       item.id,
       item.placement ?? (item.contentType === 'story' ? 'story' : 'feed'),
     ]),
@@ -256,29 +248,14 @@ async function PlannerCalendarLoader({
       resolveThumbnails(ids, { accountId, placementByContentId: new Map(ids.map((id) => [id, 'feed' as const])) }),
   });
 
-  // Filter to weekly_recurring items for materialisation
-  const recurring = recurringItems.filter(
-    (item) => item.contentType === 'weekly_recurring',
-  );
-
-  // Materialise recurring items into individual calendar slots
-  const materialisedSlots = materialiseRecurring(
-    recurring,
-    calendarStart,
-    calendarEnd,
-    thumbnails,
-  );
-
   // Compute summary counts for header
-  const allItems = [...calendarItems, ...materialisedSlots];
-  const scheduledCount = allItems.filter((i) => i.status === 'scheduled' || i.status === 'approved').length;
-  const needAttentionCount = allItems.filter((i) => i.status === 'failed' || i.status === 'review').length;
+  const scheduledCount = calendarItems.filter((i) => i.status === 'scheduled' || i.status === 'approved').length;
+  const needAttentionCount = calendarItems.filter((i) => i.status === 'failed' || i.status === 'review').length;
 
   return (
     <PlannerShell
       items={calendarItems}
       googleItems={googleItems}
-      materialisedSlots={materialisedSlots}
       month={month}
       initialView={view === 'list' ? 'list' : 'cal'}
       initialShowImages={showImages}

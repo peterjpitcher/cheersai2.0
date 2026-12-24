@@ -31,7 +31,7 @@ describe("<PlannerCalendar />", () => {
     render(
       <PlannerCalendar
         items={[]}
-        materialisedSlots={[]}
+       
         month="2026-05"
         showImages
         onMonthChange={onMonthChange}
@@ -59,7 +59,7 @@ describe("<PlannerCalendar />", () => {
       thumbnailUrl: null,
     });
 
-    render(<PlannerCalendar items={[]} googleItems={[tile]} materialisedSlots={[]} month="2026-05" showImages={false} />);
+    render(<PlannerCalendar items={[]} googleItems={[tile]} month="2026-05" showImages={false} />);
 
     // The channel badge names Google, so the tile is told apart from the Facebook and Instagram ones.
     expect(screen.getByLabelText("Channel: Google")).toBeInTheDocument();
@@ -79,7 +79,7 @@ describe("<PlannerCalendar />", () => {
     render(
       <PlannerCalendar
         items={[]}
-        materialisedSlots={[]}
+       
         showImages
       />,
     );

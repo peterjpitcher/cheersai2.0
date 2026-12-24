@@ -15,8 +15,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/billing/entitlement-server', () => ({
   requireEntitledContext: vi.fn(async () => {
     const chain: Record<string, unknown> = {};
-    for (const method of ['from', 'select', 'eq', 'delete']) chain[method] = vi.fn(() => chain);
-    chain.single = vi.fn(async () => ({ data: { id: 'draft-1' }, error: null }));
+    for (const method of ['from', 'select', 'eq', 'is', 'update', 'delete']) chain[method] = vi.fn(() => chain);
+    chain.maybeSingle = vi.fn(async () => ({ data: { id: 'draft-1' }, error: null }));
     chain.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ data: null, error: null }).then(resolve);
     return { supabase: chain, accountId: 'acc-1' };
   }),

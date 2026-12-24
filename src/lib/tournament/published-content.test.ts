@@ -34,6 +34,9 @@ function fakeDb(rows: Record<string, Row[]>, failing: string[] = []) {
         return builder;
       },
       contains: () => builder,
+      not: () => builder,
+      limit: () => builder,
+      maybeSingle: () => Promise.resolve({ data: null, error: null }),
       in: (column: string, list: unknown[]) => {
         if (column === 'id') ids = list;
         filters.push((row) => list.includes(row[column]));
@@ -52,7 +55,10 @@ function fakeDb(rows: Record<string, Row[]>, failing: string[] = []) {
         if (failing.includes(table)) return Promise.resolve({ data: null, error: { message: `${table} unavailable` } }).then(resolve);
         if (op === 'delete') deleted.push({ table, ids });
         if (op === 'update') updated.push({ table, values });
-        const data = op === 'select' ? (rows[table] ?? []).filter((row) => filters.every((filter) => filter(row))) : null;
+        // A delete answers with the ids it was asked for, as if every one existed.
+        const data = op === 'select'
+          ? (rows[table] ?? []).filter((row) => filters.every((filter) => filter(row)))
+          : op === 'delete' ? ids.map((id) => ({ id })) : null;
         return Promise.resolve({ data, error: null }).then(resolve);
       },
     };
@@ -110,7 +116,7 @@ describe('deleteFixtureContentItems, keeping what has gone out', () => {
     const count = await deleteFixtureContentItems(db, 'f1', 'account-1', true);
 
     expect(count).toBe(1);
-    expect(deleted).toEqual([{ table: 'content_items', ids: ['pending-story'] }]);
+    expect(deleted.filter((entry) => entry.table === 'content_items')).toEqual([{ table: 'content_items', ids: ['pending-story'] }]);
   });
 
   it('keeps a post a worker is sending right now', async () => {
@@ -126,7 +132,7 @@ describe('deleteFixtureContentItems, keeping what has gone out', () => {
 
     await deleteFixtureContentItems(db, 'f1', 'account-1', true);
 
-    expect(deleted).toEqual([{ table: 'content_items', ids: ['pending-story'] }]);
+    expect(deleted.filter((entry) => entry.table === 'content_items')).toEqual([{ table: 'content_items', ids: ['pending-story'] }]);
   });
 
   it('deletes nothing when it cannot tell which posts have gone out', async () => {
