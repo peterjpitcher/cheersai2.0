@@ -51,8 +51,17 @@ vi.mock('@/lib/billing/entitlement-server', () => ({
   EntitlementError: class EntitlementError extends Error {},
 }));
 vi.mock('@/lib/campaigns/publish-lock', () => ({
-  claimPublish: async () => '2026-01-01T00:00:00.000Z',
+  // The claim returns the row, so this reads the next campaign the test has queued.
+  claimPublish: async (supabase: import('@supabase/supabase-js').SupabaseClient, campaignId: string) => {
+    const result = await supabase.from('meta_campaigns').select('*').eq('id', campaignId).eq('account_id', 'brand').single();
+    return result?.data ? { claim: '2026-01-01T00:00:00.000Z', row: result.data } : null;
+  },
   releasePublish: async () => undefined,
+  holdsClaim: async () => true,
+  claimStamps: (claim: string) => [claim],
+  noLivePublishFilter: () => '',
+  isPublishInProgress: () => false,
+  cancelClaim: async () => undefined,
 }));
 vi.mock('@/lib/campaigns/writes', () => ({ mustWrite: async () => undefined }));
 vi.mock('@/lib/campaigns/spend', () => ({ spendMatches: () => true }));
@@ -139,7 +148,7 @@ beforeEach(() => {
 
 describe('publishCampaign', () => {
   it('should return error if campaign not found', async () => {
-    mockSingle.mockResolvedValueOnce({ data: null, error: { message: 'not found' } });
+    mockSingle.mockResolvedValue({ data: null, error: { message: 'not found' } });
     const result = await publishCampaign('campaign-123');
     expect(result.error).toBeDefined();
   });
@@ -965,7 +974,7 @@ describe('publishCampaign', () => {
     }));
   });
 
-  it('preserves explicit ad set budgets when allocating daily budgets', async () => {
+  it('takes the split from the campaign budget, not from amounts stored on the ad sets', async () => {
     mockSingle.mockResolvedValueOnce({
       data: {
         id: 'campaign-123',
@@ -1036,7 +1045,7 @@ describe('publishCampaign', () => {
 
     expect(result.success).toBe(true);
     expect(marketing.createMetaAdSet).toHaveBeenNthCalledWith(1, expect.objectContaining({
-      dailyBudget: 7,
+      dailyBudget: 10,
     }));
     expect(marketing.createMetaAdSet).toHaveBeenNthCalledWith(2, expect.objectContaining({
       dailyBudget: 10,

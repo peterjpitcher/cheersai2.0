@@ -27,11 +27,22 @@ function selectBuilder(data: unknown, error: { message: string } | null = null) 
   return builder;
 }
 
+/** A write whose filters are chained and which resolves when awaited. */
+function writeChain(filters: Array<[string, unknown]> = [], error: { message: string } | null = null) {
+  const chain = {
+    eq: vi.fn((column: string, value: unknown) => (filters.push([column, value]), chain)),
+    is: vi.fn(() => chain),
+    or: vi.fn(() => chain),
+    then: (resolve: (value: unknown) => unknown) => Promise.resolve({ error }).then(resolve),
+  };
+  return chain;
+}
+
 function updateBuilder(table: string, updates: Array<{ table: string; payload: Record<string, unknown> }>) {
   return {
     update: vi.fn((payload: Record<string, unknown>) => {
       updates.push({ table, payload });
-      return { eq: vi.fn(async () => ({ error: null })) };
+      return writeChain();
     }),
   };
 }
@@ -285,13 +296,7 @@ function statusUpdateBuilder(
     update: vi.fn((payload: Record<string, unknown>) => {
       const filters: Array<[string, unknown]> = [];
       calls.push({ payload, filters });
-      const chain = {
-        eq: vi.fn((column: string, value: unknown) => {
-          filters.push([column, value]);
-          return filters.length === 3 ? Promise.resolve({ error }) : chain;
-        }),
-      };
-      return chain;
+      return writeChain(filters, error);
     }),
   };
 }

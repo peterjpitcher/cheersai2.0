@@ -653,7 +653,7 @@ export function detectChallengerStage(
   snapshot: Record<string, unknown> | null | undefined,
 ): ChallengerStage {
   if (!row) return 'S0';
-  if (row.meta_ad_id) return row.status === 'ACTIVE' && row.meta_status === 'ACTIVE' ? 'S6' : 'S4';
+  if (row.meta_ad_id) return row.status === 'ACTIVE' ? 'S6' : 'S4';
   if (row.meta_creative_id) return 'S3';
   if (findSnapshotVariants(snapshot, row.utm_content_key).length > 0) return 'S2';
   return 'S1';

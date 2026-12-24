@@ -95,8 +95,7 @@ describe('deleteCampaign', () => {
     const result = await deleteCampaign('c1');
 
     expect(result).toEqual({ error: expect.stringContaining('Not deleted') });
-    expect(db.tables.meta_campaigns![0]).toMatchObject({ status: 'ACTIVE' });
-    expect(db.tables.meta_campaigns![0]!.archived_at).toBeUndefined();
+    expect(db.tables.meta_campaigns![0]).toMatchObject({ status: 'NEEDS_ATTENTION', archived_at: null });
   });
 
   it('treats a campaign Meta no longer has as stopped', async () => {
@@ -120,13 +119,13 @@ describe('deleteCampaign', () => {
   it('refuses while the campaign is being published', async () => {
     const db = setUp({ status: 'DRAFT', meta_campaign_id: null, publish_started_at: new Date().toISOString() });
 
-    await expect(deleteCampaign('c1')).resolves.toEqual({ error: expect.stringContaining('being published') });
+    await expect(deleteCampaign('c1')).resolves.toEqual({ error: expect.stringContaining('Something else is running') });
     expect(db.tables.meta_campaigns).toHaveLength(1);
   });
 
   it('says the ads are stopped when the row cannot be hidden', async () => {
     const db = setUp({});
-    db.fail({ table: 'meta_campaigns', operation: 'update' });
+    db.fail({ table: 'meta_campaigns', operation: 'update', when: (payload) => typeof payload.archived_at === 'string' });
 
     await expect(deleteCampaign('c1')).resolves.toEqual({ error: expect.stringContaining('stopped on Meta') });
   });

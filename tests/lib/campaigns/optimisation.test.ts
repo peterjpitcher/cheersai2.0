@@ -1112,6 +1112,16 @@ describe('runMetaCampaignOptimisation action recording', () => {
     }
   });
 
+  it('still works on an ad Meta reports as having issues, which may be running', async () => {
+    const campaigns = fatiguedCampaignFixture();
+    campaigns[0]!.meta_status = 'WITH_ISSUES';
+    const harness = optimisationRunHarness({ campaigns, historyRows: fatiguedHistoryDbRows('ad-1') });
+
+    await runMetaCampaignOptimisation({ accountId: 'account-1', supabase: harness.supabase });
+
+    expect(harness.actionInserts.length).toBeGreaterThan(0);
+  });
+
   it('records a planned creative_fatigue action on the first run', async () => {
     const harness = optimisationRunHarness({
       campaigns: fatiguedCampaignFixture(),

@@ -1,42 +1,62 @@
 import { loadMetaAccess } from '@/lib/campaigns/meta-access';
 import { stopOnMeta } from '@/lib/campaigns/meta-state';
-import { isPublishInProgress, noLivePublishFilter } from '@/lib/campaigns/publish-lock';
+import { claimPublish, releasePublish } from '@/lib/campaigns/publish-lock';
 import { mustWrite } from '@/lib/campaigns/writes';
 import type { createServiceSupabaseClient } from '@/lib/supabase/service';
 
 type SupabaseClientLike = ReturnType<typeof createServiceSupabaseClient>;
 
-const BUSY = 'This campaign is being published. Wait a few minutes, then try again.';
+const BUSY = 'Something else is running on this campaign. Wait a few minutes, then try again.';
 
 /**
  * Remove a campaign without ever leaving it spending out of sight. One that reached Meta is
  * paused there, read back, and only then hidden (the row and its history are kept). One that
- * never reached Meta is deleted.
+ * never reached Meta is deleted. Refused while a publish, resume or edit is in flight.
  */
 export async function removeCampaign(
   supabase: SupabaseClientLike,
   accountId: string,
   campaignId: string,
 ): Promise<{ success: true } | { error: string }> {
-  const { data: campaign, error } = await supabase
-    .from('meta_campaigns')
-    .select('id, meta_campaign_id, publish_started_at, archived_at')
-    .eq('id', campaignId)
-    .eq('account_id', accountId)
-    .maybeSingle<{ id: string; meta_campaign_id: string | null; publish_started_at: string | null; archived_at: string | null }>();
+  let claimed: { claim: string; row: { meta_campaign_id: string | null } } | null;
+  try {
+    claimed = await claimPublish(supabase, campaignId, accountId, { columns: 'id, meta_campaign_id' });
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : 'Could not delete the campaign.' };
+  }
+  if (!claimed) {
+    const { data, error } = await supabase
+      .from('meta_campaigns')
+      .select('id, archived_at')
+      .eq('id', campaignId)
+      .eq('account_id', accountId)
+      .maybeSingle<{ id: string; archived_at: string | null }>();
+    if (error) return { error: `Could not load the campaign: ${error.message}` };
+    return { error: !data || data.archived_at ? 'Campaign not found.' : BUSY };
+  }
 
-  if (error) return { error: `Could not load the campaign: ${error.message}` };
-  if (!campaign || campaign.archived_at) return { error: 'Campaign not found.' };
-  if (isPublishInProgress(campaign.publish_started_at)) return { error: BUSY };
+  const { claim, row } = claimed;
+  try {
+    return await remove(supabase, accountId, campaignId, claim, row.meta_campaign_id);
+  } finally {
+    await releasePublish(supabase, campaignId, accountId, claim);
+  }
+}
 
-  if (!campaign.meta_campaign_id) {
+async function remove(
+  supabase: SupabaseClientLike,
+  accountId: string,
+  campaignId: string,
+  claim: string,
+  metaCampaignId: string | null,
+): Promise<{ success: true } | { error: string }> {
+  if (!metaCampaignId) {
     const { data: deleted, error: deleteError } = await supabase
       .from('meta_campaigns')
       .delete()
       .eq('id', campaignId)
       .eq('account_id', accountId)
-      .is('meta_campaign_id', null)
-      .or(noLivePublishFilter())
+      .eq('publish_started_at', claim)
       .select('id');
     if (deleteError) return { error: deleteError.message };
     if (!deleted?.length) return { error: BUSY };
@@ -48,25 +68,26 @@ export async function removeCampaign(
     return { error: `Not deleted: the ads could not be stopped on Meta. ${access.error}` };
   }
 
-  const stop = await stopOnMeta(campaign.meta_campaign_id, access.accessToken, access.adAccountId);
+  const stop = await stopOnMeta(metaCampaignId, access.accessToken, access.adAccountId);
   if (!stop.stopped) {
-    return {
-      error: `Not deleted: Meta did not confirm that the ads are stopped, so they may still be spending. ${stop.reason}`,
-    };
+    const message = `Not deleted: Meta did not confirm that the ads are stopped, so they may still be spending. ${stop.reason}`;
+    const { error } = await supabase
+      .from('meta_campaigns')
+      .update({ status: 'NEEDS_ATTENTION', archived_at: null, publish_error: message })
+      .eq('id', campaignId)
+      .eq('account_id', accountId);
+    if (error) console.error('[removeCampaign] Could not record the unconfirmed stop', { campaignId, error: error.message });
+    return { error: message };
   }
 
   try {
     await mustWrite(
       supabase
         .from('meta_campaigns')
-        .update({
-          archived_at: new Date().toISOString(),
-          status: 'PAUSED',
-          meta_status: 'PAUSED',
-          publish_started_at: null,
-        })
+        .update({ archived_at: new Date().toISOString(), status: 'PAUSED', meta_status: 'PAUSED' })
         .eq('id', campaignId)
         .eq('account_id', accountId)
+        .eq('publish_started_at', claim)
         .select('id'),
       'the removal',
     );

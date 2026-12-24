@@ -17,6 +17,10 @@ interface CampaignActionsProps {
   /** What publishing or resuming would spend. */
   terms: SpendTerms;
   campaignKind: string;
+  /** The end date has passed. */
+  finished?: boolean;
+  /** Meta last reported it as possibly delivering. */
+  metaOn?: boolean;
 }
 
 type ActionName = 'sync' | 'pause' | 'publish' | 'resume' | 'check';
@@ -27,7 +31,7 @@ const QUIET = { border: '1px solid var(--c-line)', backgroundColor: 'var(--c-car
 const STOP = { border: '1px solid var(--c-orange)', backgroundColor: 'var(--c-orange-soft)', color: 'var(--c-orange-hi)' };
 const GO = { backgroundColor: 'var(--c-orange)', color: 'white' };
 
-export function CampaignActions({ campaignId, status, hasMetaCampaign, isOwner, terms, campaignKind }: CampaignActionsProps) {
+export function CampaignActions({ campaignId, status, hasMetaCampaign, isOwner, terms, campaignKind, finished = false, metaOn = false }: CampaignActionsProps) {
   const toast = useToast();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -65,7 +69,10 @@ export function CampaignActions({ campaignId, status, hasMetaCampaign, isOwner, 
     </button>
   );
 
-  const canPause = isOwner && hasMetaCampaign && ['ACTIVE', 'NEEDS_ATTENTION', 'DRAFT'].includes(status);
+  // Finished ones have nothing to pause unless Meta says they are still on.
+  const over = finished && (status === 'ACTIVE' || status === 'PAUSED' || status === 'COMPLETED');
+  const canPause = isOwner && hasMetaCampaign &&
+    (over ? metaOn : ['ACTIVE', 'NEEDS_ATTENTION', 'DRAFT'].includes(status));
   const canCheck = hasMetaCampaign && ['NEEDS_ATTENTION', 'DRAFT'].includes(status);
 
   return (
@@ -79,7 +86,7 @@ export function CampaignActions({ campaignId, status, hasMetaCampaign, isOwner, 
       {canPause &&
         button('pause', 'Pause campaign', 'Pausing…', STOP, () =>
           run('pause', () => pauseCampaign(campaignId), 'Campaign paused', 'Pause failed'))}
-      {isOwner && status === 'PAUSED' && hasMetaCampaign &&
+      {isOwner && status === 'PAUSED' && hasMetaCampaign && !over &&
         button('resume', 'Resume campaign', 'Resuming…', GO, () => {
           if (confirmSpend('Resume')) {
             run('resume', () => resumeCampaign(campaignId, terms), 'Campaign resumed', 'Resume failed');

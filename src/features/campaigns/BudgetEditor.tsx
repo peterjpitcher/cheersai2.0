@@ -32,7 +32,7 @@ export function BudgetEditor({ campaignId, terms, campaignKind, canChangeEndDate
     setSaving(true);
     try {
       const result = await updateCampaignBudget(campaignId, { budgetAmount: next.budgetAmount, endDate: next.endDate });
-      if (result.success) toast.success('Budget saved');
+      if (result.success) toast.success(result.message ?? 'Budget saved');
       else toast.error('Change not saved', { description: result.error });
       router.refresh();
     } catch {

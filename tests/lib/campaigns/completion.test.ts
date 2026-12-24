@@ -45,7 +45,8 @@ afterEach(() => vi.useRealTimers());
 describe('a campaign past its end date', () => {
   it.each([
     ['23:30 on the last day in London', '2027-03-31T22:30:00Z', 'ACTIVE'],
-    ['just after midnight in London, still the last day in UTC', '2027-03-31T23:30:00Z', 'COMPLETED'],
+    ['just after midnight in London on the eighth day, still the seventh in UTC', '2027-04-07T23:30:00Z', 'COMPLETED'],
+    ['late on the seventh day after', '2027-04-07T22:30:00Z', 'ACTIVE'],
   ])('at %s', async (_name, now, expected) => {
     vi.setSystemTime(new Date(now));
     const db = setUp({});
@@ -55,14 +56,25 @@ describe('a campaign past its end date', () => {
     expect(status(db)).toBe(expected);
   });
 
-  it('stays as it is while Meta reports spend since the end date', async () => {
+  it('needs attention while Meta reports spend since the end date', async () => {
     vi.setSystemTime(new Date('2027-04-05T12:00:00Z'));
     vi.mocked(fetchMetaObjectInsights).mockResolvedValue(insights(5));
     const db = setUp({});
 
     await sync(db);
 
-    expect(status(db)).toBe('ACTIVE');
+    expect(status(db)).toBe('NEEDS_ATTENTION');
+  });
+
+  it('completes a paused campaign with earlier spend after the end date, and does not flag it again', async () => {
+    vi.setSystemTime(new Date('2027-04-10T12:00:00Z'));
+    vi.mocked(fetchMetaObjectInsights).mockResolvedValue({ ...insights(5), status: 'PAUSED' });
+    const db = setUp({ status: 'PAUSED' });
+
+    await sync(db);
+    await sync(db);
+
+    expect(status(db)).toBe('COMPLETED');
   });
 
   it('never completes a food booking campaign, which gains new weeks', async () => {

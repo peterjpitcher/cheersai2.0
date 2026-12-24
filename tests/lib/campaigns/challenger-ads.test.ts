@@ -392,10 +392,11 @@ describe('detectChallengerStage', () => {
     expect(detectChallengerStage({ ...row, meta_creative_id: 'creative-1', meta_ad_id: 'ad-1', status: 'PAUSED', meta_status: 'PAUSED' }, snapshot)).toBe('S4');
   });
 
-  it('is S6 only when both statuses are ACTIVE', () => {
+  it('is S6 when the row says the ad is on, whatever effective status Meta reports', () => {
     const live = { ...row, meta_creative_id: 'creative-1', meta_ad_id: 'ad-1', status: 'ACTIVE', meta_status: 'ACTIVE' };
     expect(detectChallengerStage(live, snapshot)).toBe('S6');
-    expect(detectChallengerStage({ ...live, meta_status: 'PAUSED' }, snapshot)).toBe('S4');
+    expect(detectChallengerStage({ ...live, meta_status: 'WITH_ISSUES' }, snapshot)).toBe('S6');
+    expect(detectChallengerStage({ ...live, status: 'PAUSED' }, snapshot)).toBe('S4');
   });
 });
 

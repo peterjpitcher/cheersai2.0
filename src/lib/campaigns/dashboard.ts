@@ -1,3 +1,4 @@
+import { DateTime } from 'luxon';
 import {
   EMPTY_EVENT_BOOKING_INSIGHTS,
   type EventBookingInsights,
@@ -10,6 +11,7 @@ import {
   sortAdSetsByStartDate,
   sortAdsByPerformance,
 } from '@/lib/campaigns/performance-matrix';
+import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import type {
   Ad,
   AdSet,
@@ -193,7 +195,7 @@ export function applyFirstPartyBookingCount(
 }
 
 export function getCampaignDeliveryStatus(
-  campaign: Pick<Campaign, 'status' | 'metaStatus' | 'endDate'>,
+  campaign: Pick<Campaign, 'status' | 'metaStatus' | 'endDate'> & { campaignKind?: Campaign['campaignKind'] },
   now: Date = new Date(),
 ): CampaignDashboardDeliveryStatus {
   const metaStatus = normaliseMetaStatus(campaign.metaStatus);
@@ -226,11 +228,12 @@ export function getCampaignDeliveryStatus(
   }
 
   if (campaignHasFinished(campaign, now)) {
+    const meta = metaLabel && isOnAtMeta(campaign.metaStatus) ? `Meta still reports it as ${metaLabel}` : `Meta: ${metaLabel}`;
     return {
       kind: 'finished',
       source: 'schedule',
       label: 'Finished',
-      detail: metaLabel ? `Ended ${campaign.endDate} | Meta: ${metaLabel}` : `Ended ${campaign.endDate}`,
+      detail: metaLabel ? `Ended ${campaign.endDate} | ${meta}` : `Ended ${campaign.endDate}`,
       active: false,
       finished: true,
       priority: 4,
@@ -519,22 +522,21 @@ function normaliseMetaStatus(value: string | null): string | null {
   return normalised.length > 0 ? normalised : null;
 }
 
-function campaignHasFinished(
-  campaign: Pick<Campaign, 'status' | 'metaStatus' | 'endDate'>,
-  now: Date,
-): boolean {
-  if (!campaign.endDate) return false;
-  if (campaign.status === 'DRAFT') return false;
-
-  const today = dateOnly(now);
-  return campaign.endDate < today;
+/** Meta's effective statuses under which something may still be delivering. */
+export function isOnAtMeta(metaStatus: string | null | undefined): boolean {
+  return ['ACTIVE', 'IN_PROCESS', 'WITH_ISSUES'].includes(metaStatus?.trim().toUpperCase() ?? '');
 }
 
-function dateOnly(value: Date): string {
-  const year = value.getFullYear();
-  const month = String(value.getMonth() + 1).padStart(2, '0');
-  const day = String(value.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+export function campaignHasFinished(
+  campaign: Pick<Campaign, 'status' | 'endDate'> & { campaignKind?: Campaign['campaignKind'] },
+  now: Date = new Date(),
+): boolean {
+  // A food booking campaign gains new weeks past its first end date.
+  if (!campaign.endDate || campaign.campaignKind === 'food_booking') return false;
+  if (campaign.status === 'DRAFT') return false;
+
+  const today = DateTime.fromJSDate(now).setZone(DEFAULT_TIMEZONE).toISODate();
+  return Boolean(today) && campaign.endDate < (today as string);
 }
 
 function formatStatusLabel(value: string | CampaignStatus): string {

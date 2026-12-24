@@ -1,0 +1,639 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`check > overlapped by check 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`check > overlapped by delete 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`check > overlapped by edit 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`check > overlapped by pause 1`] = `
+[
+  "second ran, shown NEEDS_ATTENTION, Meta off",
+]
+`;
+
+exports[`check > overlapped by publish 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`check > overlapped by resume 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`check > overlapped by sync 1`] = `
+[
+  "second ran, shown PAUSED, Meta off",
+]
+`;
+
+exports[`check of a half published draft > overlapped by check 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`check of a half published draft > overlapped by delete 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`check of a half published draft > overlapped by edit 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`check of a half published draft > overlapped by pause 1`] = `
+[
+  "second ran, shown NEEDS_ATTENTION, Meta off",
+]
+`;
+
+exports[`check of a half published draft > overlapped by publish 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`check of a half published draft > overlapped by resume 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`check of a half published draft > overlapped by sync 1`] = `
+[
+  "second ran, shown PAUSED, Meta off",
+]
+`;
+
+exports[`delete > overlapped by check 1`] = `
+[
+  "second refused, shown removed, Meta off",
+]
+`;
+
+exports[`delete > overlapped by delete 1`] = `
+[
+  "second refused, shown removed, Meta off",
+]
+`;
+
+exports[`delete > overlapped by edit 1`] = `
+[
+  "second refused, shown removed, Meta off",
+]
+`;
+
+exports[`delete > overlapped by pause 1`] = `
+[
+  "second ran, shown NEEDS_ATTENTION, Meta off",
+]
+`;
+
+exports[`delete > overlapped by publish 1`] = `
+[
+  "second refused, shown removed, Meta off",
+]
+`;
+
+exports[`delete > overlapped by resume 1`] = `
+[
+  "second refused, shown removed, Meta off",
+]
+`;
+
+exports[`delete > overlapped by sync 1`] = `
+[
+  "second ran, shown removed, Meta off",
+]
+`;
+
+exports[`delete of a half published draft > overlapped by check 1`] = `
+[
+  "second refused, shown removed, Meta off",
+]
+`;
+
+exports[`delete of a half published draft > overlapped by delete 1`] = `
+[
+  "second refused, shown removed, Meta off",
+]
+`;
+
+exports[`delete of a half published draft > overlapped by edit 1`] = `
+[
+  "second refused, shown removed, Meta off",
+]
+`;
+
+exports[`delete of a half published draft > overlapped by pause 1`] = `
+[
+  "second ran, shown NEEDS_ATTENTION, Meta off",
+]
+`;
+
+exports[`delete of a half published draft > overlapped by publish 1`] = `
+[
+  "second refused, shown removed, Meta off",
+]
+`;
+
+exports[`delete of a half published draft > overlapped by resume 1`] = `
+[
+  "second refused, shown removed, Meta off",
+]
+`;
+
+exports[`delete of a half published draft > overlapped by sync 1`] = `
+[
+  "second ran, shown removed, Meta off",
+]
+`;
+
+exports[`delete of a paused campaign > overlapped by check 1`] = `
+[
+  "second refused, shown removed, Meta off",
+]
+`;
+
+exports[`delete of a paused campaign > overlapped by delete 1`] = `
+[
+  "second refused, shown removed, Meta off",
+]
+`;
+
+exports[`delete of a paused campaign > overlapped by edit 1`] = `
+[
+  "second refused, shown removed, Meta off",
+]
+`;
+
+exports[`delete of a paused campaign > overlapped by pause 1`] = `
+[
+  "second ran, shown NEEDS_ATTENTION, Meta off",
+]
+`;
+
+exports[`delete of a paused campaign > overlapped by publish 1`] = `
+[
+  "second refused, shown removed, Meta off",
+]
+`;
+
+exports[`delete of a paused campaign > overlapped by resume 1`] = `
+[
+  "second refused, shown removed, Meta off",
+]
+`;
+
+exports[`delete of a paused campaign > overlapped by sync 1`] = `
+[
+  "second ran, shown removed, Meta off",
+]
+`;
+
+exports[`edit > overlapped by check 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`edit > overlapped by delete 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`edit > overlapped by edit 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`edit > overlapped by pause 1`] = `
+[
+  "second ran, shown NEEDS_ATTENTION, Meta off",
+  "second ran, shown PAUSED, Meta off",
+]
+`;
+
+exports[`edit > overlapped by publish 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`edit > overlapped by resume 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`edit > overlapped by sync 1`] = `
+[
+  "second ran, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`edit of a paused campaign > overlapped by check 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`edit of a paused campaign > overlapped by delete 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`edit of a paused campaign > overlapped by edit 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`edit of a paused campaign > overlapped by pause 1`] = `
+[
+  "second ran, shown NEEDS_ATTENTION, Meta off",
+  "second ran, shown PAUSED, Meta off",
+]
+`;
+
+exports[`edit of a paused campaign > overlapped by publish 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`edit of a paused campaign > overlapped by resume 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`edit of a paused campaign > overlapped by sync 1`] = `
+[
+  "second ran, shown PAUSED, Meta off",
+]
+`;
+
+exports[`pause > overlapped by check 1`] = `
+[
+  "second ran, shown NEEDS_ATTENTION, Meta off",
+  "second ran, shown PAUSED, Meta off",
+]
+`;
+
+exports[`pause > overlapped by delete 1`] = `
+[
+  "second ran, shown removed, Meta off",
+]
+`;
+
+exports[`pause > overlapped by edit 1`] = `
+[
+  "second ran, shown PAUSED, Meta off",
+]
+`;
+
+exports[`pause > overlapped by pause 1`] = `
+[
+  "second ran, shown NEEDS_ATTENTION, Meta off",
+]
+`;
+
+exports[`pause > overlapped by publish 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`pause > overlapped by resume 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`pause > overlapped by sync 1`] = `
+[
+  "second ran, shown NEEDS_ATTENTION, Meta off",
+  "second ran, shown PAUSED, Meta off",
+]
+`;
+
+exports[`pause of a half published draft > overlapped by check 1`] = `
+[
+  "second ran, shown NEEDS_ATTENTION, Meta off",
+]
+`;
+
+exports[`pause of a half published draft > overlapped by delete 1`] = `
+[
+  "second ran, shown removed, Meta off",
+]
+`;
+
+exports[`pause of a half published draft > overlapped by edit 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`pause of a half published draft > overlapped by pause 1`] = `
+[
+  "second ran, shown NEEDS_ATTENTION, Meta off",
+]
+`;
+
+exports[`pause of a half published draft > overlapped by publish 1`] = `
+[
+  "second ran, shown NEEDS_ATTENTION, Meta off",
+  "second ran, shown NEEDS_ATTENTION, Meta on",
+]
+`;
+
+exports[`pause of a half published draft > overlapped by resume 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`pause of a half published draft > overlapped by sync 1`] = `
+[
+  "second ran, shown PAUSED, Meta off",
+]
+`;
+
+exports[`pause of a paused campaign > overlapped by check 1`] = `
+[
+  "second ran, shown PAUSED, Meta off",
+]
+`;
+
+exports[`pause of a paused campaign > overlapped by delete 1`] = `
+[
+  "second ran, shown removed, Meta off",
+]
+`;
+
+exports[`pause of a paused campaign > overlapped by edit 1`] = `
+[
+  "second ran, shown PAUSED, Meta off",
+]
+`;
+
+exports[`pause of a paused campaign > overlapped by pause 1`] = `
+[
+  "second ran, shown PAUSED, Meta off",
+]
+`;
+
+exports[`pause of a paused campaign > overlapped by publish 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`pause of a paused campaign > overlapped by resume 1`] = `
+[
+  "second ran, shown NEEDS_ATTENTION, Meta off",
+  "second ran, shown NEEDS_ATTENTION, Meta on",
+]
+`;
+
+exports[`pause of a paused campaign > overlapped by sync 1`] = `
+[
+  "second ran, shown PAUSED, Meta off",
+]
+`;
+
+exports[`publish > overlapped by check 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`publish > overlapped by delete 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`publish > overlapped by edit 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`publish > overlapped by pause 1`] = `
+[
+  "second ran, shown DRAFT, Meta off",
+]
+`;
+
+exports[`publish > overlapped by publish 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`publish > overlapped by resume 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`publish > overlapped by sync 1`] = `
+[
+  "second ran, shown ACTIVE, Meta on",
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`publish of a half published draft > overlapped by check 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`publish of a half published draft > overlapped by delete 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`publish of a half published draft > overlapped by edit 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`publish of a half published draft > overlapped by pause 1`] = `
+[
+  "second ran, shown DRAFT, Meta off",
+]
+`;
+
+exports[`publish of a half published draft > overlapped by publish 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`publish of a half published draft > overlapped by resume 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`publish of a half published draft > overlapped by sync 1`] = `
+[
+  "second ran, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`resume > overlapped by check 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`resume > overlapped by delete 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`resume > overlapped by edit 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`resume > overlapped by pause 1`] = `
+[
+  "second ran, shown NEEDS_ATTENTION, Meta off",
+  "second ran, shown PAUSED, Meta off",
+]
+`;
+
+exports[`resume > overlapped by publish 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`resume > overlapped by resume 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`resume > overlapped by sync 1`] = `
+[
+  "second ran, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`sync > overlapped by check 1`] = `
+[
+  "second ran, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`sync > overlapped by delete 1`] = `
+[
+  "second ran, shown removed, Meta off",
+]
+`;
+
+exports[`sync > overlapped by edit 1`] = `
+[
+  "second ran, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`sync > overlapped by pause 1`] = `
+[
+  "second ran, shown PAUSED, Meta off",
+]
+`;
+
+exports[`sync > overlapped by publish 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`sync > overlapped by resume 1`] = `
+[
+  "second refused, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`sync > overlapped by sync 1`] = `
+[
+  "second ran, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`sync of a paused campaign > overlapped by check 1`] = `
+[
+  "second ran, shown PAUSED, Meta off",
+]
+`;
+
+exports[`sync of a paused campaign > overlapped by delete 1`] = `
+[
+  "second ran, shown removed, Meta off",
+]
+`;
+
+exports[`sync of a paused campaign > overlapped by edit 1`] = `
+[
+  "second ran, shown PAUSED, Meta off",
+]
+`;
+
+exports[`sync of a paused campaign > overlapped by pause 1`] = `
+[
+  "second ran, shown PAUSED, Meta off",
+]
+`;
+
+exports[`sync of a paused campaign > overlapped by publish 1`] = `
+[
+  "second refused, shown PAUSED, Meta off",
+]
+`;
+
+exports[`sync of a paused campaign > overlapped by resume 1`] = `
+[
+  "second ran, shown ACTIVE, Meta on",
+]
+`;
+
+exports[`sync of a paused campaign > overlapped by sync 1`] = `
+[
+  "second ran, shown PAUSED, Meta off",
+]
+`;

@@ -58,8 +58,17 @@ vi.mock('@/lib/billing/entitlement-server', () => ({
   EntitlementError: class EntitlementError extends Error {},
 }));
 vi.mock('@/lib/campaigns/publish-lock', () => ({
-  claimPublish: async () => '2026-01-01T00:00:00.000Z',
+  // The claim returns the row, so this reads the next campaign the test has queued.
+  claimPublish: async (supabase: import('@supabase/supabase-js').SupabaseClient, campaignId: string) => {
+    const result = await supabase.from('meta_campaigns').select('*').eq('id', campaignId).eq('account_id', 'brand').single();
+    return result?.data ? { claim: '2026-01-01T00:00:00.000Z', row: result.data } : null;
+  },
   releasePublish: async () => undefined,
+  holdsClaim: async () => true,
+  claimStamps: (claim: string) => [claim],
+  noLivePublishFilter: () => '',
+  isPublishInProgress: () => false,
+  cancelClaim: async () => undefined,
 }));
 vi.mock('@/lib/campaigns/writes', () => ({ mustWrite: async () => undefined }));
 vi.mock('@/lib/campaigns/spend', () => ({ spendMatches: () => true }));

@@ -115,3 +115,33 @@ export function allocateAdSetBudgets(campaign: BudgetCampaign, adSets: BudgetAdS
 
   return budgets;
 }
+
+/**
+ * Each ad set's share in pence, from the fixed stage weights and the campaign total alone.
+ * Amounts already stored on the ad sets are ignored: they may be out of date.
+ */
+export function splitBudgetPence(campaign: BudgetCampaign, adSets: BudgetAdSet[]): Map<string, number> {
+  const shares = allocateAdSetBudgets(campaign, adSets.map((adSet) => ({ ...adSet, budget_amount: null })));
+  return new Map(Array.from(shares, ([id, pounds]) => [id, Math.round(pounds * 100)]));
+}
+
+/**
+ * The one check between a split and Meta: what the ad sets would spend must be exactly the
+ * confirmed amount. Daily budgets for stages that run one after another each carry the whole
+ * daily amount; every other split must add up to it.
+ */
+export function splitError(
+  campaign: BudgetCampaign,
+  adSets: BudgetAdSet[],
+  confirmedPence: number,
+  pences: number[],
+): string | null {
+  const wholeEach = campaign.budget_type === 'DAILY' && hasSequentialNonOverlappingSchedule(campaign, adSets);
+  const matches = wholeEach
+    ? pences.every((pence) => pence === confirmedPence)
+    : pences.reduce((total, pence) => total + pence, 0) === confirmedPence;
+  if (pences.length === adSets.length && pences.length > 0 && pences.every((pence) => pence >= 100) && matches) {
+    return null;
+  }
+  return 'The budget is too small to share between the ad sets without spending more than it. Raise the budget.';
+}

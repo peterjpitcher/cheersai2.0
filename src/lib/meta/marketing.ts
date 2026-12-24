@@ -1113,18 +1113,23 @@ export async function updateMetaBudget(
   await metaPost<Record<string, unknown>>(`/${objectId}`, accessToken, body);
 }
 
-/** The budget (in pence) and end time Meta holds for a campaign or ad set. */
+/**
+ * The budget (in pence) and end time Meta holds. A campaign calls its end `stop_time` and an
+ * ad set `end_time`, and Meta rejects a request for a field the object does not have.
+ */
 export async function readMetaBudget(
   objectId: string,
   accessToken: string,
+  type: 'campaign' | 'adset',
 ): Promise<{ dailyBudgetMinor: number | null; lifetimeBudgetMinor: number | null; endTime: string | null }> {
+  const endField = type === 'campaign' ? 'stop_time' : 'end_time';
   const response = await metaGet<Record<string, unknown>>(`/${objectId}`, accessToken, {
-    fields: 'daily_budget,lifetime_budget,end_time',
+    fields: `daily_budget,lifetime_budget,${endField}`,
   });
   return {
     dailyBudgetMinor: normaliseMetaNumber(response.daily_budget),
     lifetimeBudgetMinor: normaliseMetaNumber(response.lifetime_budget),
-    endTime: asTrimmedString(response.end_time) ?? asTrimmedString(response.stop_time),
+    endTime: asTrimmedString(response[endField]),
   };
 }
 

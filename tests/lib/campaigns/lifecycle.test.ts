@@ -56,7 +56,7 @@ function setUp(campaign: Row = {}, ad: Row = {}) {
       budget_type: 'LIFETIME', budget_amount: 100, start_date: '2999-01-01', end_date: '2999-01-10', ...campaign,
     }],
     ad_sets: [{
-      id: 's1', campaign_id: 'c1', meta_adset_id: 'ms', budget_amount: 100,
+      id: 's1', campaign_id: 'c1', name: 'Stage', meta_adset_id: 'ms', budget_amount: 100,
       phase_start: '2999-01-01', phase_end: '2999-01-10', ads_stop_time: null,
     }],
     ads: [{ id: 'a1', adset_id: 's1', meta_ad_id: 'ma', status: 'ACTIVE', meta_status: 'ACTIVE', ...ad }],
@@ -162,8 +162,8 @@ describe('pauseCampaign', () => {
     expect(row(db)).toMatchObject({ status: 'PAUSED', meta_status: 'PAUSED' });
   });
 
-  it('returns an unfinished publish to a draft and releases its claim', async () => {
-    const db = setUp({ status: 'NEEDS_ATTENTION', publish_started_at: new Date().toISOString() }, { meta_ad_id: null, status: 'DRAFT' });
+  it('returns an unfinished publish whose run has died to a draft', async () => {
+    const db = setUp({ status: 'NEEDS_ATTENTION', publish_started_at: '2020-01-01T00:00:00.000Z' }, { meta_ad_id: null, status: 'DRAFT' });
 
     await pauseCampaign('c1');
 
@@ -263,7 +263,7 @@ describe('updateCampaignBudget', () => {
     meta.ms2 = { status: 'ACTIVE', budget: 6000, endTime: null };
     db.tables.ad_sets![0] = { ...db.tables.ad_sets![0]!, budget_amount: 40, phase_start: '2020-01-01', phase_end: firstEnd };
     db.tables.ad_sets!.push({
-      id: 's2', campaign_id: 'c1', meta_adset_id: 'ms2', budget_amount: 60,
+      id: 's2', campaign_id: 'c1', name: 'Stage', meta_adset_id: 'ms2', budget_amount: 60,
       phase_start: '2999-01-05', phase_end: '2999-01-10', ads_stop_time: null,
     });
     return db;
@@ -310,12 +310,14 @@ describe('updateCampaignBudget', () => {
     expect((await updateCampaignBudget('c1', { budgetAmount: 40, endDate: '2999-01-10' })).error).toContain('finished stages');
   });
 
-  it('refuses when a published ad set has no recorded budget to change', async () => {
+  it('sends the confirmed total even when no ad set budget is recorded here', async () => {
     const db = setUp({ status: 'ACTIVE' });
     db.tables.ad_sets![0]!.budget_amount = null;
 
-    expect((await updateCampaignBudget('c1', change)).error).toContain('Ads Manager');
-    expect(row(db).budget_amount).toBe(100);
+    await expect(updateCampaignBudget('c1', change)).resolves.toEqual({ success: true });
+
+    expect(meta.ms!.budget).toBe(6000);
+    expect(db.tables.ad_sets![0]!.budget_amount).toBe(60);
   });
 
   it.each([

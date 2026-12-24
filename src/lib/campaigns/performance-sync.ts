@@ -5,6 +5,7 @@ import { getMetaAdAccountTokens } from '@/lib/meta/ad-account-tokens';
 import { fetchMetaObjectInsights, type CampaignInsights } from '@/lib/meta/marketing';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { isSchemaMissingErrorWithWarning } from '@/lib/supabase/errors';
+import { noLivePublishFilter } from '@/lib/campaigns/publish-lock';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 
 type SupabaseClientLike = ReturnType<typeof createServiceSupabaseClient>;
@@ -97,7 +98,7 @@ export async function syncMetaCampaignPerformance(
   const capturedOn = DateTime.now().setZone(DEFAULT_TIMEZONE).toISODate() ?? syncedAt.slice(0, 10);
   const campaignInsights = await fetchMetaObjectInsights(campaign.meta_campaign_id, adAccount.access_token, dateRange);
 
-  await updatePerformanceMetrics(supabase, 'meta_campaigns', campaign.id, campaignInsights, syncedAt);
+  await updateCampaignMetrics(supabase, campaign, campaignInsights, syncedAt);
   const status = await followMetaCampaignStatus(supabase, campaign, campaignInsights.status);
 
   let adSetsSynced = 0;
@@ -145,9 +146,7 @@ export async function syncMetaCampaignPerformance(
     }
   }
 
-  if (failed === 0) {
-    await completeFinishedCampaign(supabase, { ...campaign, status }, adAccount.access_token);
-  }
+  await settleEndedCampaign(supabase, { ...campaign, status }, adAccount.access_token, failed === 0);
 
   return {
     campaignSynced: true,
@@ -157,16 +156,20 @@ export async function syncMetaCampaignPerformance(
   };
 }
 
+/** Days after the end date before a campaign is Completed, so late bookings are still counted. */
+const COMPLETE_AFTER_DAYS = 7;
+
 /**
- * Mark a campaign Completed once its end date has passed in the brand's time zone, after the
- * sync above has taken its final figures. A food booking campaign gains new weeks, so it is
- * never completed here. Money spent since the end date means Meta does not agree that it has
- * ended (the dates were changed in Ads Manager, say), so it is left as it is.
+ * Deal with a campaign whose end date has passed in the brand's time zone. One that is still
+ * on and has spent since then needs attention: Meta does not agree that it has ended (the
+ * dates were changed in Ads Manager, say). Otherwise, a week on, it is Completed. A food booking campaign
+ * gains new weeks, so neither applies to it.
  */
-async function completeFinishedCampaign(
+async function settleEndedCampaign(
   supabase: SupabaseClientLike,
   campaign: SyncCampaignRow,
   accessToken: string,
+  allSynced: boolean,
 ) {
   if (campaign.status !== 'ACTIVE' && campaign.status !== 'PAUSED') return;
   if (!campaign.end_date || campaign.campaign_kind === 'food_booking' || !campaign.meta_campaign_id) return;
@@ -185,20 +188,35 @@ async function completeFinishedCampaign(
   const today = DateTime.now().setZone(brand?.timezone || DEFAULT_TIMEZONE).toISODate();
   if (!today || campaign.end_date >= today) return;
 
-  const dayAfterEnd = DateTime.fromISO(campaign.end_date).plus({ days: 1 }).toISODate();
+  const ended = DateTime.fromISO(campaign.end_date);
+  const dayAfterEnd = ended.plus({ days: 1 }).toISODate();
   if (!dayAfterEnd) return;
   const since = await fetchMetaObjectInsights(campaign.meta_campaign_id, accessToken, { since: dayAfterEnd, until: today });
-  if (since.spend > 0) {
-    console.warn('[performance-sync] campaign is past its end date but has spent since', { campaignId: campaign.id });
+
+  let patch: Record<string, unknown>;
+  // Only while it still reads as on. Once paused, money already spent is history, and flagging
+  // it every night would stop the campaign ever finishing.
+  if (since.spend > 0 && campaign.status === 'ACTIVE') {
+    patch = {
+      status: 'NEEDS_ATTENTION',
+      publish_error: 'Meta reports spend after the end date. Press Pause campaign, or check the dates in Ads Manager.',
+    };
+  } else if (allSynced && (ended.plus({ days: COMPLETE_AFTER_DAYS }).toISODate() ?? today) < today) {
+    patch = { status: 'COMPLETED' };
+  } else {
     return;
   }
 
+  // Only while nothing has touched it: an extension changes the end date, anything else the status.
   const { error } = await supabase
     .from('meta_campaigns')
-    .update({ status: 'COMPLETED' })
+    .update(patch)
     .eq('id', campaign.id)
     .eq('account_id', campaign.account_id)
-    .eq('status', campaign.status);
+    .eq('status', campaign.status)
+    .eq('end_date', campaign.end_date)
+    .is('archived_at', null)
+    .or(noLivePublishFilter());
   if (error) throw new Error(error.message);
 }
 
@@ -235,7 +253,9 @@ async function followMetaCampaignStatus(
     .update({ status: next })
     .eq('id', campaign.id)
     .eq('account_id', campaign.account_id)
-    .eq('status', campaign.status);
+    .eq('status', campaign.status)
+    .is('archived_at', null)
+    .or(noLivePublishFilter());
   if (error) {
     throw new Error(error.message);
   }
@@ -247,9 +267,31 @@ async function followMetaCampaignStatus(
   return next;
 }
 
+/**
+ * The campaign's own figures carry meta_status, which the screen reads, so they are written
+ * only if nothing has changed the campaign since it was loaded.
+ */
+async function updateCampaignMetrics(
+  supabase: SupabaseClientLike,
+  campaign: Pick<SyncCampaignRow, 'id' | 'account_id' | 'status'>,
+  insights: CampaignInsights,
+  syncedAt: string,
+) {
+  const { error } = await supabase
+    .from('meta_campaigns')
+    .update(buildMetricsUpdate(insights, syncedAt))
+    .eq('id', campaign.id)
+    .eq('account_id', campaign.account_id)
+    .eq('status', campaign.status ?? 'DRAFT')
+    .or(noLivePublishFilter());
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
 async function updatePerformanceMetrics(
   supabase: SupabaseClientLike,
-  table: 'meta_campaigns' | 'ad_sets' | 'ads',
+  table: 'ad_sets' | 'ads',
   id: string,
   insights: CampaignInsights,
   syncedAt: string,

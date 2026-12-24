@@ -29,8 +29,8 @@ describe('countCampaignsThatCanSpend', () => {
       ['select', 'id', { count: 'exact', head: true }],
       ['eq', 'account_id', 'brand-1'],
       ['is', 'archived_at', null],
-      ['or', 'status.eq.ACTIVE,status.eq.NEEDS_ATTENTION,meta_status.eq.ACTIVE,meta_status.eq.IN_PROCESS,meta_status.eq.WITH_ISSUES'],
-      ['or', 'end_date.is.null,end_date.gte.2026-10-01,status.eq.NEEDS_ATTENTION,campaign_kind.eq.food_booking'],
+      ['or', 'status.eq.ACTIVE,status.eq.NEEDS_ATTENTION,meta_status.eq.ACTIVE,meta_status.eq.IN_PROCESS,meta_status.eq.WITH_ISSUES,publish_started_at.gte.2026-09-30T23:20:00.000Z'],
+      ['or', 'end_date.is.null,end_date.gte.2026-10-01,status.eq.NEEDS_ATTENTION,campaign_kind.eq.food_booking,publish_started_at.gte.2026-09-30T23:20:00.000Z'],
     ]);
   });
 
@@ -39,7 +39,7 @@ describe('countCampaignsThatCanSpend', () => {
 
     await countCampaignsThatCanSpend(service, 'brand-1', new Date('2026-12-31T23:30:00Z'));
 
-    expect(calls.at(-1)).toEqual(['or', 'end_date.is.null,end_date.gte.2026-12-31,status.eq.NEEDS_ATTENTION,campaign_kind.eq.food_booking']);
+    expect(calls.at(-1)).toEqual(['or', 'end_date.is.null,end_date.gte.2026-12-31,status.eq.NEEDS_ATTENTION,campaign_kind.eq.food_booking,publish_started_at.gte.2026-12-31T23:20:00.000Z']);
   });
 
   it('treats a missing count as zero', async () => {

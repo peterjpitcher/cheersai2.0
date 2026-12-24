@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { DateTime } from 'luxon';
 
+import { staleBefore } from '@/lib/campaigns/publish-lock';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 
 /**
@@ -10,6 +11,7 @@ import { DEFAULT_TIMEZONE } from '@/lib/constants';
  *
  * Removed campaigns are left out: they were only hidden once Meta confirmed they were
  * stopped. A campaign can still spend when:
+ * - something holds its claim, so a publish, resume or edit may be switching it on; or
  * - it needs attention, whatever its dates, because nobody knows what Meta is doing; or
  * - it is a food booking campaign that is on, because weeks are added past its end date; or
  * - either view says it is on: `status` is the app's view and `meta_status` is
@@ -32,14 +34,16 @@ export async function countCampaignsThatCanSpend(
   const today = DateTime.fromJSDate(now).setZone(DEFAULT_TIMEZONE).toISODate();
   if (!today) throw new Error('meta_campaigns lookup failed: could not resolve today in London');
 
-  // Two or() filters are ANDed by PostgREST: (either status is ACTIVE) AND (no end date or not yet ended).
+  // A publish, resume or edit in flight can switch something on whatever the row says yet.
+  const running = `publish_started_at.gte.${staleBefore(now)}`;
+  // Two or() filters are ANDed by PostgREST: (may be on) AND (not certainly over).
   const { count, error } = await service
     .from('meta_campaigns')
     .select('id', { count: 'exact', head: true })
     .eq('account_id', accountId)
     .is('archived_at', null)
-    .or('status.eq.ACTIVE,status.eq.NEEDS_ATTENTION,meta_status.eq.ACTIVE,meta_status.eq.IN_PROCESS,meta_status.eq.WITH_ISSUES')
-    .or(`end_date.is.null,end_date.gte.${today},status.eq.NEEDS_ATTENTION,campaign_kind.eq.food_booking`);
+    .or(`status.eq.ACTIVE,status.eq.NEEDS_ATTENTION,meta_status.eq.ACTIVE,meta_status.eq.IN_PROCESS,meta_status.eq.WITH_ISSUES,${running}`)
+    .or(`end_date.is.null,end_date.gte.${today},status.eq.NEEDS_ATTENTION,campaign_kind.eq.food_booking,${running}`);
   if (error) throw new Error(`meta_campaigns lookup failed: ${error.message}`);
 
   return count ?? 0;
