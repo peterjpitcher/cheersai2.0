@@ -2,9 +2,10 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { AlertTriangle, X } from 'lucide-react';
 
-import { useFailedPublishCount } from '@/hooks/use-realtime-feed';
+import { useNotificationRefresh } from '@/hooks/use-realtime-feed';
 import { Button } from '@/components/ui/button';
 
 interface AttentionNeededBannerProps {
@@ -18,7 +19,10 @@ interface AttentionNeededBannerProps {
  * Dismissible per-session (useState, not localStorage).
  */
 export function AttentionNeededBanner({ accountId, initialCount }: AttentionNeededBannerProps) {
-  const count = useFailedPublishCount(accountId, initialCount);
+  const router = useRouter();
+  // The number is counted by the server; a new notice asks for it again.
+  useNotificationRefresh(accountId, () => router.refresh());
+  const count = initialCount;
   const [dismissed, setDismissed] = useState(false);
 
   if (count === 0 || dismissed) return null;

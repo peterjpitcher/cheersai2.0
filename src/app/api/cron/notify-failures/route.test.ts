@@ -1,455 +1,394 @@
 /**
- * Tests for the notify-failures cron route.
- * Covers auth, empty results, error field rendering, fallback text, dedup, and
- * failed writes. The real insertNotification runs against an in-memory
- * notifications table that enforces the live NOT NULL columns; mocking the
- * helper hid a missing `message` column for four months.
+ * The cron that tells owners about failed posts, run against an in-memory
+ * database: all five platforms, once each, however often it runs.
  */
 
-import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, type MockInstance } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { filteringDb, type Row } from '../../../../../tests/helpers/filtering-db';
 import { InMemoryNotificationsTable } from '../../../../../tests/helpers/in-memory-notifications';
 
-// --- Mocks ---
+const sendEmail = vi.hoisted(() => vi.fn());
+const service = vi.hoisted(() => ({ client: undefined as unknown }));
+const server = vi.hoisted(() => ({ OPERATOR_ALERT_EMAIL: 'ops@test.example' as string | undefined }));
+const operatorAlert = vi.hoisted(() => vi.fn());
 
-vi.mock('@/lib/supabase/service', () => ({
-  tryCreateServiceSupabaseClient: vi.fn(),
-}));
+vi.mock('@/env', () => ({ env: { server, client: { NEXT_PUBLIC_SITE_URL: 'https://app.test' } } }));
+vi.mock('@/lib/email/resend', () => ({ sendEmail }));
+vi.mock('@/lib/supabase/service', () => ({ tryCreateServiceSupabaseClient: () => service.client }));
+vi.mock('@/lib/notifications/operator-alerts', () => ({ alertRepeatedPublishFailures: operatorAlert }));
 
-vi.mock('@/lib/email/resend', () => ({
-  sendEmail: vi.fn(),
-}));
-
-vi.mock('@/lib/notifications/operator-alerts', () => ({
-  alertRepeatedPublishFailures: vi.fn().mockResolvedValue({ alerted: [], skipped: [] }),
-}));
-
-vi.mock('@/env', () => ({
-  env: {
-    client: { NEXT_PUBLIC_SITE_URL: 'https://app.test' },
-    server: { RESEND_API_KEY: 'test-key', RESEND_FROM: 'noreply@test.com' },
-  },
-}));
-
-import { tryCreateServiceSupabaseClient } from '@/lib/supabase/service';
-import { sendEmail } from '@/lib/email/resend';
 import { GET } from './route';
 
-// --- Helpers ---
+const NOW = new Date('2026-12-24T12:00:00.000Z');
+const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
 
 beforeAll(() => {
   process.env.CRON_SECRET = 'test-secret';
 });
 
-const ACCOUNT_ID = '6f1b1c1e-8c2a-4c47-9a53-1f2e3d4c5b6a';
-const JOB_ID = '3c2b1a09-8f7e-4d6c-9b5a-4f3e2d1c0b9a';
-const CONTENT_ITEM_ID = '7e6d5c4b-3a29-4180-9f7e-6d5c4b3a2918';
-
-let table: InMemoryNotificationsTable;
-let consoleError: MockInstance<typeof console.error>;
-
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
   vi.clearAllMocks();
-  table = new InMemoryNotificationsTable();
-  consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  sendEmail.mockResolvedValue(undefined);
+  operatorAlert.mockResolvedValue({ alerted: [], skipped: [] });
+  vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
 afterEach(() => {
-  consoleError.mockRestore();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
-function makeRequest(headers: Record<string, string> = {}): Request {
-  return new Request('http://localhost/api/cron/notify-failures', {
-    method: 'GET',
-    headers: new Headers(headers),
+const post = (id: string, platform: string, extra: Row = {}): Row => ({
+  id, account_id: 'acc-1', platform, placement: 'feed', deleted_at: null, status: 'failed', ...extra,
+});
+
+function world(tables: Record<string, Row[]>) {
+  const db = filteringDb({
+    accounts: [{ id: 'acc-1', email: 'owner@pub.test', display_name: 'Sam', archived_at: null, linkedin_enabled: true }],
+    posting_defaults: [],
+    notifications: [],
+    ...tables,
   });
+  service.client = db.client;
+  return db;
 }
 
-/**
- * Build a chainable mock Supabase client.
- *
- * `tableResults` maps table names to their query result, allowing different
- * tables to return different data in the same test. `notifications` is the
- * in-memory table.
- */
-function createMockDb(tableResults: Record<string, { data: unknown; error: unknown }>) {
-  const mockFrom = vi.fn((name: string) => {
-    if (name === 'notifications') return table.from(name);
-    const result = tableResults[name] ?? { data: null, error: null };
+async function run() {
+  const response = await GET(new Request('http://localhost/api/cron/notify-failures', { headers: { 'x-cron-secret': 'test-secret' } }));
+  return { status: response.status, body: await response.json() };
+}
 
-    // Build a chainable mock where every method returns `this` until a terminal
-    const chain: Record<string, ReturnType<typeof vi.fn>> = {};
-    const terminal = vi.fn().mockResolvedValue(result);
+type Email = { to: string; subject: string; html: string };
+const emails = () => sendEmail.mock.calls.map((call) => call[0] as Email);
+const ownerEmails = () => emails().filter((email) => email.to === 'owner@pub.test');
+const BROKEN = /undefined|\bnull\b|NaN|Invalid Date/;
 
-    // Terminal methods
-    chain.returns = terminal;
-    chain.single = terminal;
-    chain.maybeSingle = terminal;
+const metaJob = (extra: Row = {}): Row => ({
+  id: 'job-1', content_item_id: 'c-1', account_id: 'acc-1', status: 'failed', resolved_at: null, error_message: null,
+  last_error: 'Error validating access token (code 190)', error_code: null, updated_at: ago(2), ...extra,
+});
+const sendJob = (extra: Row = {}): Row => ({
+  id: 'job-1', content_item_id: 'c-1', state: 'failed', error_code: 'refused', last_error: 'The platform refused this post.',
+  updated_at: ago(2), ...extra,
+});
+const googleRow = (extra: Row = {}): Row => ({
+  id: 'job-1', content_item_id: 'c-1', state: 'failed', google_state: null, hold_reason: 'google_refused',
+  last_error: 'Google refused this post.', claimed_at: ago(3), sent_at: null, updated_at: ago(2), ...extra,
+});
 
-    // Chainable methods — each returns the chain
-    for (const method of ['select', 'eq', 'gt', 'is', 'filter', 'update', 'insert', 'in', 'limit']) {
-      chain[method] = vi.fn(() => chain);
+const PATHS: Array<[string, string, Record<string, Row[]>]> = [
+  ['Facebook', 'publish_failed', { content_items: [post('c-1', 'facebook')], publish_jobs: [metaJob()] }],
+  ['Instagram', 'story_publish_failed', { content_items: [post('c-1', 'instagram', { placement: 'story' })], publish_jobs: [metaJob()] }],
+  ['LinkedIn', 'platform_post_failed', { content_items: [post('c-1', 'linkedin')], platform_send_jobs: [sendJob()] }],
+  ['Pinterest', 'platform_post_failed', { content_items: [post('c-1', 'pinterest')], platform_send_jobs: [sendJob()] }],
+  ['Google', 'google_post_failed', { content_items: [post('c-1', 'facebook', { status: 'posted' })], gbp_posts: [googleRow()] }],
+];
+
+describe.each(PATHS)('a failed %s post', (name, category, tables) => {
+  it('gives one notice and one email, however often the cron runs', async () => {
+    const db = world(structuredClone(tables));
+
+    expect((await run()).status).toBe(200);
+    await run();
+
+    expect(db.tables.notifications).toHaveLength(1);
+    expect(db.tables.notifications![0]).toMatchObject({ category, metadata: expect.objectContaining({ contentId: 'c-1', email: 'sent' }) });
+    expect(ownerEmails()).toHaveLength(1);
+    const [email] = ownerEmails();
+    expect(email!.subject).toBe(`Your ${name} post was not published: action needed`);
+    expect(email!.html).toContain('https://app.test/planner/c-1');
+    expect(`${email!.subject}${email!.html}`).not.toMatch(BROKEN);
+  });
+
+  it('adds no second notice where the sender has raised one, and still emails', async () => {
+    const db = world(structuredClone(tables));
+    db.tables.notifications!.push({
+      id: 'n-1', account_id: 'acc-1', category, resource_id: name === 'Facebook' || name === 'Instagram' ? null : 'job-1',
+      metadata: name === 'Facebook' || name === 'Instagram' ? { jobId: 'job-1' } : null, created_at: ago(1), dismissed_at: null,
+    });
+
+    await run();
+
+    expect(db.tables.notifications).toHaveLength(1);
+    expect(ownerEmails()).toHaveLength(1);
+  });
+});
+
+describe('what is sent', () => {
+  it('tells the owner of an unconfirmed send and of a Google rejection in their own words', async () => {
+    world({
+      content_items: [post('c-1', 'linkedin'), post('c-2', 'facebook')],
+      platform_send_jobs: [sendJob({ state: 'uncertain' })],
+      gbp_posts: [googleRow({ id: 'g-1', content_item_id: 'c-2', state: 'sent', google_state: 'REJECTED', sent_at: ago(30) })],
+    });
+
+    await run();
+
+    expect(ownerEmails().map((email) => email.subject).sort()).toEqual([
+      'Did your LinkedIn post go out? Please check',
+      'Your Google post was not published: action needed',
+    ]);
+    for (const email of ownerEmails()) expect(email.html).not.toMatch(BROKEN);
+  });
+
+  it('never quotes the platform, and has no empty line when no reason was stored', async () => {
+    world({
+      content_items: [post('c-1', 'facebook'), post('c-2', 'facebook')],
+      publish_jobs: [metaJob(), metaJob({ id: 'job-2', content_item_id: 'c-2', last_error: null })],
+    });
+
+    await run();
+
+    expect(ownerEmails()).toHaveLength(2);
+    for (const email of ownerEmails()) {
+      expect(email.html).not.toContain('access token (code');
+      expect(email.html).not.toContain('<p></p>');
     }
-
-    return chain;
   });
 
-  return { from: mockFrom };
-}
+  it('copies the operator only for a failure the owner cannot put right', async () => {
+    world({ content_items: [post('c-1', 'facebook')], publish_jobs: [metaJob()] });
+    await run();
+    expect(emails().map((email) => email.to)).toEqual(['owner@pub.test']);
 
-// --- Tests ---
-
-describe('notify-failures cron route', () => {
-  describe('auth', () => {
-    it('should return 401 when no secret is provided', async () => {
-      const res = await GET(makeRequest());
-      expect(res.status).toBe(401);
-      const body = await res.json();
-      expect(body.error).toBe('Unauthorized');
-    });
-
-    it('should return 401 when wrong secret is provided', async () => {
-      const res = await GET(makeRequest({ 'x-cron-secret': 'wrong-secret' }));
-      expect(res.status).toBe(401);
-      const body = await res.json();
-      expect(body.error).toBe('Unauthorized');
-    });
+    sendEmail.mockClear();
+    world({ content_items: [post('c-1', 'facebook')], publish_jobs: [metaJob({ last_error: 'something odd happened' })] });
+    await run();
+    expect(emails().map((email) => email.to)).toEqual(['ops@test.example', 'owner@pub.test']);
   });
 
-  describe('no failed jobs', () => {
-    it('should return processed 0 when no failed jobs exist', async () => {
-      const mockDb = createMockDb({
-        publish_jobs: { data: [], error: null },
-      });
-      vi.mocked(tryCreateServiceSupabaseClient).mockReturnValue(mockDb as never);
+  it('sends nothing for a post waiting for an automatic retry', async () => {
+    const db = world({ content_items: [post('c-1', 'facebook', { status: 'scheduled' })], publish_jobs: [metaJob({ status: 'queued' })] });
 
-      const res = await GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
-      expect(res.status).toBe(200);
-      const body = await res.json();
-      expect(body).toEqual({ processed: 0, emailed: 0, skipped: 0, errors: 0, operatorAlert: { alerted: [], skipped: [] } });
-    });
+    await run();
+
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(db.tables.notifications).toEqual([]);
   });
 
-  describe('failed job with error_message', () => {
-    it('explains error_message in plain words and never quotes it or the error code', async () => {
-      const failedJob = {
-        id: JOB_ID,
-        error_message: 'Token expired',
-        error_code: 'AUTH_ERROR',
-        content_item_id: CONTENT_ITEM_ID,
-      };
-
-      const mockDb = createMockDb({
-        publish_jobs: { data: [failedJob], error: null },
-        content_items: { data: { account_id: ACCOUNT_ID, platform: 'instagram' }, error: null },
-        posting_defaults: { data: { notifications: { emailFailures: true } }, error: null },
-        accounts: { data: { email: 'owner@test.com', display_name: 'Alice' }, error: null },
-      });
-      vi.mocked(tryCreateServiceSupabaseClient).mockReturnValue(mockDb as never);
-      vi.mocked(sendEmail).mockResolvedValue(undefined);
-
-      const res = await GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
-      expect(res.status).toBe(200);
-      const body = await res.json();
-      expect(body.emailed).toBe(1);
-      expect(body.errors).toBe(0);
-
-      // The email says what happened and what to do, in plain words
-      expect(sendEmail).toHaveBeenCalledOnce();
-      const emailCall = vi.mocked(sendEmail).mock.calls[0][0];
-      expect(emailCall.to).toBe('owner@test.com');
-      expect(emailCall.html).toContain('Reconnect Instagram on the Connections page, then try again.');
-      expect(emailCall.html).not.toContain('Token expired');
-      expect(emailCall.html).not.toContain('AUTH_ERROR');
-      expect(emailCall.html).not.toContain('Error details');
-
-      // The in-app alert gets the same plain words
-      const alerts = table.rows.filter((row) => row.category === 'publish_failed');
-      expect(alerts).toHaveLength(1);
-      expect(alerts[0]).toMatchObject({
-        account_id: ACCOUNT_ID,
-        message: 'Instagram post failed to publish',
-        resource_type: 'content_item',
-        resource_id: CONTENT_ITEM_ID,
-      });
-      expect(alerts[0].body).toContain('Reconnect Instagram on the Connections page');
-      expect(alerts[0].body).not.toContain('Token expired');
-      expect(alerts[0].body).not.toContain('AUTH_ERROR');
+  it('respects the failure email setting, keeping the notice', async () => {
+    const db = world({
+      content_items: [post('c-1', 'linkedin')],
+      platform_send_jobs: [sendJob()],
+      posting_defaults: [{ account_id: 'acc-1', notifications: { emailFailures: false } }],
     });
+
+    await run();
+
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(db.tables.notifications).toHaveLength(1);
   });
 
-  describe('failed job with null error_message', () => {
-    it('should show fallback text when error_message is null', async () => {
-      const failedJob = {
-        id: JOB_ID,
-        error_message: null,
-        error_code: null,
-        content_item_id: CONTENT_ITEM_ID,
-      };
-
-      const mockDb = createMockDb({
-        publish_jobs: { data: [failedJob], error: null },
-        content_items: { data: { account_id: ACCOUNT_ID, platform: 'facebook' }, error: null },
-        posting_defaults: { data: { notifications: { emailFailures: true } }, error: null },
-        accounts: { data: { email: 'owner2@test.com', display_name: null }, error: null },
-      });
-      vi.mocked(tryCreateServiceSupabaseClient).mockReturnValue(mockDb as never);
-      vi.mocked(sendEmail).mockResolvedValue(undefined);
-
-      const res = await GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
-      expect(res.status).toBe(200);
-      const body = await res.json();
-      expect(body.emailed).toBe(1);
-
-      // Email should NOT contain an error details section (no error_message)
-      const emailCall = vi.mocked(sendEmail).mock.calls[0][0];
-      expect(emailCall.html).not.toContain('Error details');
-
-      // Notification body should use fallback
-      const alert = table.rows.find((row) => row.category === 'publish_failed');
-      expect(alert?.message).toBe('Facebook post failed to publish');
-      expect(alert?.body).toContain('Publishing failed');
+  it('counts an email sent the old way, and emails again for a later failure of the same job', async () => {
+    const db = world({ content_items: [post('c-1', 'facebook')], publish_jobs: [metaJob()] });
+    db.tables.notifications!.push({
+      id: 'n-old', account_id: 'acc-1', category: 'publish_failed_email_sent', metadata: { job_id: 'job-1' }, created_at: ago(1),
     });
+    await run();
+    expect(sendEmail).not.toHaveBeenCalled();
+
+    vi.setSystemTime(new Date(NOW.getTime() + 30 * 60_000));
+    db.tables.publish_jobs![0]!.updated_at = new Date().toISOString();
+    await run();
+    expect(ownerEmails()).toHaveLength(1);
+  });
+});
+
+describe('when something goes wrong', () => {
+  it('fails the run and tries again when the email cannot be sent', async () => {
+    const db = world({ content_items: [post('c-1', 'facebook')], publish_jobs: [metaJob()] });
+    sendEmail.mockRejectedValueOnce(new Error('rate limited'));
+
+    expect((await run()).status).toBe(500);
+    expect((await run()).status).toBe(200);
+
+    expect(sendEmail).toHaveBeenCalledTimes(2);
+    expect(db.tables.notifications).toHaveLength(1);
   });
 
-  describe('owner email wording', () => {
-    // Stored texts in the live formats. The publish-queue edge function writes
-    // last_error; its refusals and the Next.js path write error_message.
-    const FIXTURES = [
-      {
-        name: 'Instagram media fetch (last_error)',
-        job: {
-          last_error:
-            '[instagram_create_container] status=400 OAuthException: Only photo or video can be accepted as media type. (code 9004, subcode 2207052) trace=AbC123',
-          error_message: null,
-          error_code: null,
-        },
-        content: { platform: 'instagram', placement: 'story' },
-        plain: 'Instagram could not collect the image from us this time.',
-        hidden: ['OAuthException', 'code 9004', 'trace=', 'instagram_create_container'],
-      },
-      {
-        name: 'Facebook expired token (last_error)',
-        job: {
-          last_error:
-            '[facebook_feed_publish] status=400 OAuthException: Error validating access token: Session has expired. (code 190, subcode 463) trace=AbC123',
-          error_message: null,
-          error_code: null,
-        },
-        content: { platform: 'facebook', placement: 'feed' },
-        plain: 'Reconnect Facebook on the Connections page, then try again.',
-        hidden: ['Error validating access token', 'code 190', 'OAuthException'],
-      },
-      {
-        name: 'Facebook Page no longer reachable (last_error)',
-        job: {
-          last_error:
-            "GraphMethodException: Unsupported post request. Object with ID '100000000000000' does not exist, cannot be loaded due to missing permissions, or does not support this operation.",
-          error_message: null,
-          error_code: null,
-        },
-        content: { platform: 'facebook', placement: 'story' },
-        plain: 'Cheers can no longer reach your Facebook Page.',
-        hidden: ['GraphMethodException', '100000000000000'],
-      },
-      {
-        name: 'unknown text (last_error)',
-        job: { last_error: 'safeJson is not defined', error_message: null, error_code: null },
-        content: { platform: 'instagram', placement: 'feed' },
-        plain: 'Instagram did not accept this post. We will look into it; you can try again or contact Cheers support.',
-        hidden: ['safeJson'],
-      },
-      {
-        name: 'a refused post keeps its plain wording (error_message)',
-        job: {
-          last_error: null,
-          error_message: 'Not published: this post is still a draft. Approve it in the planner to schedule it.',
-          error_code: 'CONTENT_NOT_PUBLISHABLE',
-        },
-        content: { platform: 'facebook', placement: 'feed' },
-        plain: 'Not published: this post is still a draft. Approve it in the planner to schedule it.',
-        hidden: ['CONTENT_NOT_PUBLISHABLE'],
-      },
-    ];
+  it('fails the run when a notice cannot be stored, and the next run stores and sends it', async () => {
+    const db = world({ content_items: [post('c-1', 'facebook')], publish_jobs: [metaJob()] });
+    db.fail({ table: 'notifications', operation: 'insert' });
 
-    it.each(FIXTURES)('$name', async ({ job, content, plain, hidden }) => {
-      const mockDb = createMockDb({
-        publish_jobs: {
-          data: [{ id: JOB_ID, updated_at: '2026-10-03T11:01:00.000Z', content_item_id: CONTENT_ITEM_ID, ...job }],
-          error: null,
-        },
-        content_items: { data: { account_id: ACCOUNT_ID, ...content }, error: null },
-        posting_defaults: { data: { notifications: { emailFailures: true } }, error: null },
-        accounts: { data: { email: 'owner@venue.test', display_name: 'The Anchor & Co' }, error: null },
-      });
-      vi.mocked(tryCreateServiceSupabaseClient).mockReturnValue(mockDb as never);
-      vi.mocked(sendEmail).mockResolvedValue(undefined);
+    expect((await run()).status).toBe(500);
+    expect(sendEmail).not.toHaveBeenCalled();
+    await run();
 
-      const res = await GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
-      expect(await res.json()).toMatchObject({ emailed: 1, errors: 0 });
-
-      const { html, subject } = vi.mocked(sendEmail).mock.calls[0][0];
-      expect(html).toContain(plain.replace(/'/g, '&#39;'));
-      expect(html).toContain('Hi The Anchor &amp; Co,');
-      const rawText = job.last_error ?? job.error_message;
-      if (rawText && !rawText.startsWith('Not published')) {
-        expect(html).not.toContain(rawText);
-      }
-      for (const fragment of hidden) {
-        expect(html).not.toContain(fragment);
-      }
-      // A template that renders these has reached customers before.
-      for (const rendered of [html, subject]) {
-        expect(rendered).not.toMatch(/undefined|Invalid Date|NaN|\bnull\b/);
-      }
-
-      const alert = table.rows.find((row) => row.category === 'publish_failed');
-      expect(alert?.body).toContain(plain);
-      for (const fragment of hidden) {
-        expect(alert?.body).not.toContain(fragment);
-      }
-    });
+    expect(ownerEmails()).toHaveLength(1);
   });
 
-  describe('already-notified job', () => {
-    it('should skip jobs that have already been notified', async () => {
-      const failedJob = {
-        id: JOB_ID,
-        error_message: 'Some error',
-        error_code: null,
-        content_item_id: CONTENT_ITEM_ID,
-      };
+  it('fails the run when a job table cannot be read', async () => {
+    const db = world({});
+    db.fail({ table: 'platform_send_jobs', operation: 'select' });
 
-      const mockDb = createMockDb({
-        publish_jobs: { data: [failedJob], error: null },
-      });
-      // An earlier run already emailed about this job, so dedup should kick in
-      table.seed({
-        account_id: ACCOUNT_ID,
-        category: 'publish_failed_email_sent',
-        message: 'Failure email sent',
-        metadata: { job_id: JOB_ID },
-      });
-      vi.mocked(tryCreateServiceSupabaseClient).mockReturnValue(mockDb as never);
+    const { status, body } = await run();
 
-      const res = await GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
-      expect(res.status).toBe(200);
-      const body = await res.json();
-      expect(body.processed).toBe(1);
-      expect(body.skipped).toBe(1);
-      expect(body.emailed).toBe(0);
-
-      // Email should NOT have been sent
-      expect(sendEmail).not.toHaveBeenCalled();
-    });
+    expect(status).toBe(500);
+    expect(body.error).toContain('Send jobs could not be read');
   });
 
-  describe('duplicate emails', () => {
-    const sendableJob = () =>
-      createMockDb({
-        publish_jobs: { data: [{ id: JOB_ID, updated_at: '2026-01-01T00:00:00.000Z', error_message: null, error_code: null, content_item_id: CONTENT_ITEM_ID }], error: null },
-        content_items: { data: { account_id: ACCOUNT_ID, platform: 'facebook' }, error: null },
-        posting_defaults: { data: { notifications: { emailFailures: true } }, error: null },
-        accounts: { data: { email: 'owner9@test.com', display_name: null }, error: null },
-      });
+  it('sends one email when two runs overlap', async () => {
+    world({ content_items: [post('c-1', 'facebook')], publish_jobs: [metaJob()], notifications: [
+      { id: 'n-1', account_id: 'acc-1', category: 'publish_failed', metadata: { jobId: 'job-1' }, created_at: ago(1), dismissed_at: null },
+    ] });
 
-    it('records each sent email against the job so the next run skips it', async () => {
-      vi.mocked(tryCreateServiceSupabaseClient).mockReturnValue(sendableJob() as never);
-      vi.mocked(sendEmail).mockResolvedValue(undefined);
+    await Promise.all([run(), run()]);
 
-      await GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
-
-      expect(vi.mocked(sendEmail).mock.calls[0][0].subject).toBe('Post failed to publish: action needed');
-      expect(table.rows.find((row) => row.category === 'publish_failed_email_sent')).toMatchObject({
-        account_id: ACCOUNT_ID,
-        message: 'Failure email sent',
-        metadata: { job_id: JOB_ID },
-      });
-
-      // A second run finds the record and sends nothing more.
-      vi.mocked(sendEmail).mockClear();
-      const res = await GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
-      expect(await res.json()).toMatchObject({ emailed: 0, skipped: 1, errors: 0 });
-      expect(sendEmail).not.toHaveBeenCalled();
-    });
-
-    it('treats the immediate-failure email as already sent', async () => {
-      vi.mocked(tryCreateServiceSupabaseClient).mockReturnValue(sendableJob() as never);
-      table.seed({
-        account_id: ACCOUNT_ID,
-        category: 'publish_failed_immediate',
-        message: 'Immediate failure email sent',
-        metadata: { job_id: JOB_ID },
-      });
-
-      const res = await GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
-
-      expect(await res.json()).toMatchObject({ emailed: 0, skipped: 1 });
-      expect(sendEmail).not.toHaveBeenCalled();
-    });
+    expect(ownerEmails()).toHaveLength(1);
   });
 
-  describe('failed writes', () => {
-    it('fails the run when the in-app alert cannot be recorded, after emailing the owner', async () => {
-      const mockDb = createMockDb({
-        publish_jobs: { data: [{ id: JOB_ID, updated_at: '2026-01-01T00:00:00.000Z', error_message: 'Token expired', error_code: null, content_item_id: CONTENT_ITEM_ID }], error: null },
-        content_items: { data: { account_id: ACCOUNT_ID, platform: 'instagram' }, error: null },
-        posting_defaults: { data: { notifications: { emailFailures: true } }, error: null },
-        accounts: { data: { email: 'owner@test.com', display_name: null }, error: null },
-      });
-      vi.mocked(tryCreateServiceSupabaseClient).mockReturnValue(mockDb as never);
-      vi.mocked(sendEmail).mockResolvedValue(undefined);
-      table.insertError = 'connection to database lost';
+  it('refuses a caller without the secret', async () => {
+    const response = await GET(new Request('http://localhost/api/cron/notify-failures'));
+    expect(response.status).toBe(401);
+  });
+});
 
-      const res = await GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
-
-      expect(res.status).toBe(500);
-      // Two failed writes: the sent-email record and the in-app alert.
-      expect(await res.json()).toMatchObject({ processed: 1, emailed: 1, skipped: 0, errors: 2 });
-      expect(sendEmail).toHaveBeenCalledOnce();
-      expect(consoleError).toHaveBeenCalledWith(expect.stringContaining(`Failed to insert notification record for job ${JOB_ID}`));
-    });
-
-    it('fails the run when the email cannot be sent', async () => {
-      const mockDb = createMockDb({
-        publish_jobs: { data: [{ id: JOB_ID, updated_at: '2026-01-01T00:00:00.000Z', error_message: null, error_code: null, content_item_id: CONTENT_ITEM_ID }], error: null },
-        content_items: { data: { account_id: ACCOUNT_ID, platform: 'facebook' }, error: null },
-        posting_defaults: { data: { notifications: { emailFailures: true } }, error: null },
-        accounts: { data: { email: 'owner@test.com', display_name: null }, error: null },
-      });
-      vi.mocked(tryCreateServiceSupabaseClient).mockReturnValue(mockDb as never);
-      vi.mocked(sendEmail).mockRejectedValue(new Error('Resend API error: rate limited'));
-
-      const res = await GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
-
-      expect(res.status).toBe(500);
-      expect(await res.json()).toMatchObject({ emailed: 0, skipped: 0, errors: 1 });
-    });
+describe('the badge', () => {
+  const open = (id: string, extra: Row = {}): Row => ({
+    id, account_id: 'acc-1', category: 'publish_failed', resource_id: null,
+    metadata: { jobId: `job-${id}`, contentId: `c-${id}`, email: 'sent' }, created_at: ago(60), read_at: null,
+    dismissed_at: null, ...extra,
+  });
+  const job = (id: string, status: string, extra: Row = {}): Row => ({
+    id: `job-${id}`, content_item_id: `c-${id}`, account_id: 'acc-1', status, resolved_at: null, updated_at: ago(3000), ...extra,
   });
 
-  describe('a job that failed again after being re-armed', () => {
-    it('emails about the new failure even though an earlier failure of the same job was emailed', async () => {
-      // The earlier email went out before the job's latest failure.
-      table.seed({
-        account_id: ACCOUNT_ID,
-        category: 'publish_failed_email_sent',
-        message: 'Earlier failure',
-        metadata: { job_id: JOB_ID },
-        created_at: '2025-12-31T00:00:00.000Z',
-      });
-      const mockDb = createMockDb({
-        publish_jobs: { data: [{ id: JOB_ID, updated_at: '2026-01-01T00:00:00.000Z', error_message: 'Token expired', error_code: null, content_item_id: CONTENT_ITEM_ID }], error: null },
-        content_items: { data: { account_id: ACCOUNT_ID, platform: 'instagram' }, error: null },
-        accounts: { data: { email: 'owner@venue.test', display_name: 'The Venue' }, error: null },
-        posting_defaults: { data: { notifications: { emailFailures: true } }, error: null },
-      });
-      vi.mocked(tryCreateServiceSupabaseClient).mockReturnValue(mockDb as never);
-      vi.mocked(sendEmail).mockResolvedValue(undefined);
-
-      const res = await GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
-      const body = await res.json();
-      expect(body).toMatchObject({ emailed: 1, skipped: 0, errors: 0 });
-      expect(sendEmail).toHaveBeenCalledOnce();
+  it('keeps one for each problem still open, and drops the rest', async () => {
+    const db = world({
+      content_items: [
+        ...['open', 'sent', 'retried', 'archived'].map((id) => post(`c-${id}`, 'facebook')),
+        post('c-deleted', 'facebook', { deleted_at: ago(1) }),
+      ],
+      publish_jobs: [
+        job('open', 'failed'), job('sent', 'succeeded'), job('retried', 'queued'),
+        job('archived', 'failed', { resolved_at: ago(1) }), job('deleted', 'failed'),
+      ],
+      booking_conversion_events: [],
+      notifications: [
+        ...['open', 'sent', 'retried', 'archived', 'deleted'].map((id) => open(id)),
+        open('bookings', { category: 'capi_send_failed', metadata: null }),
+        open('old-hold', { category: 'publish_held', metadata: null, created_at: '2026-12-20T10:00:00.000Z' }),
+      ],
     });
+
+    await run();
+
+    const unread = db.tables.notifications!.filter((row) => !row.read_at).map((row) => row.id);
+    expect(unread).toEqual(['open', 'old-hold']);
+  });
+
+  it('keeps the bookings notice while a booking is still refused', async () => {
+    const db = world({
+      booking_conversion_events: [{ booking_id: 'b-1', account_id: 'acc-1', capi_status: 'failed', occurred_at: ago(60) }],
+      notifications: [open('bookings', { category: 'capi_send_failed', metadata: null })],
+    });
+
+    await run();
+
+    expect(db.tables.notifications![0]!.read_at).toBeNull();
+  });
+
+  it('sends nothing once the owner answers "Leave it" to an unconfirmed post', async () => {
+    world({
+      content_items: [post('c-1', 'facebook')],
+      publish_jobs: [metaJob({ resolved_at: ago(1), error_code: 'SEND_UNCONFIRMED_LEFT', updated_at: ago(1) })],
+    });
+
+    await run();
+
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe('who is emailed', () => {
+  it('copies the operator even when the owner has failure emails off, once', async () => {
+    world({
+      content_items: [post('c-1', 'facebook')],
+      publish_jobs: [metaJob({ last_error: 'something odd happened' })],
+      posting_defaults: [{ account_id: 'acc-1', notifications: { emailFailures: false } }],
+    });
+
+    await run();
+    await run();
+
+    expect(emails().map((email) => email.to)).toEqual(['ops@test.example']);
+    expect(`${emails()[0]!.subject}${emails()[0]!.html}`).not.toMatch(BROKEN);
+  });
+
+  it('passes the run for a brand with no email address', async () => {
+    world({
+      content_items: [post('c-1', 'linkedin')],
+      platform_send_jobs: [sendJob()],
+      accounts: [{ id: 'acc-1', email: null, display_name: null }],
+    });
+
+    expect((await run()).status).toBe(200);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe('a notice this raises', () => {
+  it.each(PATHS)('fits the live table for %s', async (_name, _category, tables) => {
+    const db = world(structuredClone(tables));
+    const ids = { account_id: '6f1b1c1e-8c2a-4c47-9a53-1f2e3d4c5b6a', resource_id: '3c2b1a09-8f7e-4d6c-9b5a-4f3e2d1c0b9a' };
+
+    await run();
+
+    const stored = db.tables.notifications![0]!;
+    const table = new InMemoryNotificationsTable();
+    expect(() => table.seed({ ...stored, id: undefined, ...ids })).not.toThrow();
+  });
+});
+
+describe('notices for problems that have gone', () => {
+  it('clears a failure once the post has gone out, and leaves older notices alone', async () => {
+    const db = world({
+      publish_jobs: [metaJob({ status: 'succeeded' })],
+      notifications: [
+        { id: 'n-1', account_id: 'acc-1', category: 'publish_failed', metadata: { jobId: 'job-1', email: 'sent' }, created_at: ago(60), read_at: null, dismissed_at: null },
+        { id: 'n-2', account_id: 'acc-1', category: 'publish_failed', metadata: { jobId: 'job-1' }, created_at: ago(90), read_at: null, dismissed_at: null },
+      ],
+    });
+
+    await run();
+
+    expect(db.tables.notifications![0]!.read_at).toBe(NOW.toISOString());
+    expect(db.tables.notifications![1]!.read_at).toBeNull();
+  });
+});
+
+describe('a connection that needs reconnecting', () => {
+  const notice = (extra: Row = {}): Row => ({
+    id: 'n-1', account_id: 'acc-1', category: 'connection_needs_action', resource_id: null,
+    metadata: { connectionId: 'conn-1' }, created_at: ago(2), read_at: null, dismissed_at: null, ...extra,
+  });
+  const connection = (status = 'needs_action'): Row => ({ id: 'conn-1', account_id: 'acc-1', provider: 'instagram', status });
+
+  it('is emailed once, and the notice cleared once reconnected', async () => {
+    const db = world({ social_connections: [connection()], notifications: [notice()] });
+
+    await run();
+    await run();
+
+    expect(db.tables.notifications).toHaveLength(1);
+    expect(ownerEmails()).toHaveLength(1);
+    expect(ownerEmails()[0]!.subject).toBe('Reconnect your Instagram account: posts cannot go out');
+    expect(ownerEmails()[0]!.html).toContain('https://app.test/connections');
+    expect(ownerEmails()[0]!.html).not.toMatch(BROKEN);
+
+    db.tables.social_connections![0]!.status = 'active';
+    await run();
+    expect(db.tables.notifications![0]!.dismissed_at).toBeTruthy();
+  });
+
+  it('says nothing about a half set up connection, which has no notice', async () => {
+    world({ social_connections: [connection()] });
+
+    await run();
+
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 });

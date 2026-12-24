@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   tryCreateServiceSupabaseClient: vi.fn(),
   loadConnectedAccounts: vi.fn(),
   syncAccountPostResults: vi.fn(),
+  insertNotification: vi.fn(async () => ({ status: 'inserted' })),
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
@@ -18,6 +19,7 @@ vi.mock('@/lib/analytics/post-results', () => ({
 }));
 vi.mock('@/lib/analytics/post-results-token', () => ({ tokenForPlatform: vi.fn() }));
 vi.mock('@/lib/meta/graph', () => ({ getMetaGraphApiBase: () => 'https://graph.facebook.com/v24.0' }));
+vi.mock('@/lib/notifications/insert', () => ({ insertNotification: mocks.insertNotification }));
 vi.mock('@/lib/logging', () => ({ createLogger: () => mocks.logger }));
 
 import { GET } from '@/app/api/cron/sync-post-results/route';
@@ -60,6 +62,17 @@ describe('sync-post-results cron', () => {
     expect(response.status).toBe(500);
     expect(mocks.syncAccountPostResults).toHaveBeenCalledTimes(2);
     expect(await response.json()).toMatchObject({ brands: 1, failures: 1 });
+  });
+
+  it('says so in the app and fails the run when Meta no longer accepts the token', async () => {
+    mocks.syncAccountPostResults.mockResolvedValueOnce({ posts: 2, written: 0, skipped: 2, refused: {}, deadTokens: ['facebook'] });
+
+    const response = await GET(request());
+
+    expect(response.status).toBe(500);
+    expect(mocks.insertNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: 'acc-1', category: 'post_results_stopped', title: 'Post results have stopped for Facebook' }),
+    );
   });
 
   it('fails the run when the connections cannot be read', async () => {

@@ -1,5 +1,6 @@
 import { requireAuthContext } from "@/lib/auth/server";
 import { isSchemaMissingError } from "@/lib/supabase/errors";
+import { createServiceSupabaseClient } from "@/lib/supabase/service";
 import { isUnconfirmedJob, UNCONFIRMED_MESSAGE } from "../../../supabase/functions/_shared/publish-unconfirmed";
 
 export interface PlannerNotificationHistoryItem {
@@ -35,31 +36,6 @@ export interface ActiveFailedPost {
   lastAttemptedAt: string | null;
 }
 
-type ActiveFailedJobRow = {
-  status: string;
-  error_code: string | null;
-  id: string;
-  last_error: string | null;
-  error_message?: string | null;
-  updated_at: string | null;
-  content_items:
-    | {
-        id: string;
-        platform: string | null;
-        placement: string | null;
-        scheduled_for: string | null;
-        status?: string | null;
-      }
-    | Array<{
-        id: string;
-        platform: string | null;
-        placement: string | null;
-        scheduled_for: string | null;
-        status?: string | null;
-      }>
-    | null;
-};
-
 const PROBLEM_NOTIFICATION_CATEGORIES = [
   "publish_unconfirmed",
   "publish_failed",
@@ -72,6 +48,13 @@ const PROBLEM_NOTIFICATION_CATEGORIES = [
   // Scheduled event posts that break the event-order rule (the daily check in
   // src/lib/content/event-order-check.ts): the owner has to move them.
   "event_order_conflict",
+  // Posts waiting on the brand's subscription.
+  "publish_held",
+  "platform_post_held",
+  // Bookings that could not be passed to Meta.
+  "capi_send_failed",
+  // Post results can no longer be read.
+  "post_results_stopped",
 ] as const;
 
 const PROBLEM_NOTIFICATION_FILTER = `urgency.eq.urgent,category.in.(${PROBLEM_NOTIFICATION_CATEGORIES.join(",")})`;
@@ -124,98 +107,164 @@ export async function listPlannerNotifications(limit = 50): Promise<PlannerNotif
   }
 }
 
-/**
- * Count publish jobs currently in 'failed' status for the authenticated account.
- * Used by the Attention Needed banner on the planner page.
- */
-export async function getFailedPublishCount(): Promise<number> {
+/** Everything that happened, dismissed notices included: the history page. */
+export async function listNotificationHistory(limit = 100): Promise<PlannerNotificationHistoryItem[]> {
   const { supabase, accountId } = await requireAuthContext();
 
-  try {
-    const { count, error } = await supabase
-      .from("publish_jobs")
-      .select("id, content_items!inner(id)", { count: "exact", head: true })
-      .eq("account_id", accountId)
-      // A send that could not be confirmed needs the owner too.
-      .in("status", ["failed", "uncertain"])
-      .is("resolved_at", null)
-      .is("content_items.deleted_at", null);
-
-    if (error) {
-      if (isSchemaMissingError(error)) {
-        return getFailedContentFallbackCount();
-      }
-      console.error("[notifications] getFailedPublishCount error:", error.message);
-      return 0;
-    }
-    return count ?? 0;
-  } catch (error) {
-    if (isSchemaMissingError(error)) return 0;
-    console.error("[notifications] getFailedPublishCount unexpected error:", error);
-    return 0;
-  }
-}
-
-async function getFailedContentFallbackCount(): Promise<number> {
-  const { supabase, accountId } = await requireAuthContext();
-
-  const { count, error } = await supabase
-    .from("content_items")
-    .select("*", { count: "exact", head: true })
+  const { data, error } = await supabase
+    .from("notifications")
+    .select("id, urgency, title, body, message, category, metadata, resource_type, resource_id, created_at, read_at, dismissed_at")
     .eq("account_id", accountId)
-    .eq("status", "failed")
-    .is("deleted_at", null);
+    // Bookkeeping rows from the old email job, not news.
+    .or("category.is.null,category.neq.publish_failed_email_sent")
+    .order("created_at", { ascending: false })
+    .limit(limit)
+    .returns<NotificationRow[]>();
 
   if (error) {
-    if (!isSchemaMissingError(error)) {
-      console.error("[notifications] failed content fallback count error:", error.message);
-    }
-    return 0;
-  }
-
-  return count ?? 0;
-}
-
-export async function listActiveFailedPosts(limit = 100): Promise<ActiveFailedPost[]> {
-  const { supabase, accountId } = await requireAuthContext();
-
-  try {
-    const { data, error } = await supabase
-      .from("publish_jobs")
-      .select("id, status, error_code, last_error, error_message, updated_at, content_items!inner(id, platform, placement, scheduled_for, status)")
-      .eq("account_id", accountId)
-      .in("status", ["failed", "uncertain"])
-      .is("resolved_at", null)
-      // An unconfirmed post stays "publishing" until the owner answers.
-      .in("content_items.status", ["failed", "publishing"])
-      .is("content_items.deleted_at", null)
-      .order("updated_at", { ascending: false })
-      .limit(limit)
-      .returns<ActiveFailedJobRow[]>();
-
-    if (error) {
-      if (isSchemaMissingError(error)) return [];
-      throw error;
-    }
-
-    return (data ?? []).flatMap((row) => {
-      const content = Array.isArray(row.content_items) ? row.content_items[0] : row.content_items;
-      if (!content?.id) return [];
-      const unconfirmed = isUnconfirmedJob(row);
-      if (!unconfirmed && content.status === "publishing") return [];
-      return [{
-        id: content.id,
-        platform: content.platform ?? "unknown",
-        placement: content.placement ?? "feed",
-        scheduledFor: content.scheduled_for,
-        lastError: unconfirmed ? UNCONFIRMED_MESSAGE : (row.last_error ?? row.error_message ?? null),
-        lastAttemptedAt: row.updated_at,
-      }];
-    });
-  } catch (error) {
     if (isSchemaMissingError(error)) return [];
     throw error;
   }
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    message: row.message ?? row.title,
+    category: row.category,
+    metadata: row.metadata,
+    createdAt: row.created_at,
+    readAt: row.read_at ?? row.dismissed_at,
+  }));
+}
+
+type FailedContentRow = {
+  id: string;
+  platform: string | null;
+  placement: string | null;
+  scheduled_for: string | null;
+  updated_at: string | null;
+};
+
+type JobRow = {
+  content_item_id: string;
+  status: string;
+  error_code: string | null;
+  last_error: string | null;
+  error_message: string | null;
+  resolved_at: string | null;
+  updated_at: string | null;
+};
+
+/**
+ * Every post that needs the owner because it did not go out, once each. The
+ * failed count, the failed list and the banner all come from this.
+ *
+ * Posts marked failed cover Facebook, Instagram, LinkedIn and Pinterest; a send
+ * that could not be confirmed and a failed Google version are added from their
+ * own job tables.
+ */
+export async function listActiveFailedPosts(limit = 100): Promise<ActiveFailedPost[]> {
+  const { supabase, accountId } = await requireAuthContext();
+  // Send and Google jobs are not readable by a signed-in user: read for this brand only.
+  const service = createServiceSupabaseClient();
+
+  const must = <T>({ data, error }: { data: T | null; error: { message: string; code?: string } | null }): T | null => {
+    if (error && !isSchemaMissingError(error)) throw new Error(`Failed posts could not be read: ${error.message}`);
+    return data;
+  };
+
+  const failed = (must(
+    await supabase
+      .from("content_items")
+      .select("id, platform, placement, scheduled_for, updated_at")
+      .eq("account_id", accountId)
+      .eq("status", "failed")
+      .is("deleted_at", null)
+      .order("updated_at", { ascending: false })
+      .limit(limit),
+  ) ?? []) as FailedContentRow[];
+
+  const open = (must(
+    await supabase
+      .from("publish_jobs")
+      .select("content_item_id, status, error_code, last_error, error_message, resolved_at, updated_at")
+      .eq("account_id", accountId)
+      .in("status", ["failed", "uncertain"])
+      .order("updated_at", { ascending: false })
+      .limit(500),
+  ) ?? []) as JobRow[];
+
+  const sends = (must(
+    await service
+      .from("platform_send_jobs")
+      .select("content_item_id, state, last_error, updated_at")
+      .eq("account_id", accountId)
+      .in("state", ["failed", "uncertain"])
+      .limit(500),
+  ) ?? []) as Array<{ content_item_id: string; state: string; last_error: string | null; updated_at: string | null }>;
+
+  const google = (must(
+    await service
+      .from("gbp_posts")
+      .select("content_item_id, last_error, updated_at")
+      .eq("account_id", accountId)
+      .eq("state", "failed")
+      .limit(500),
+  ) ?? []) as Array<{ content_item_id: string; last_error: string | null; updated_at: string | null }>;
+
+  // The posts those jobs belong to, when not already listed.
+  const wanted = [...open, ...sends, ...google].map((row) => row.content_item_id);
+  const listed = new Set(failed.map((row) => row.id));
+  const missing = [...new Set(wanted.filter((id) => !listed.has(id)))];
+  const others = missing.length
+    ? ((must(
+        await supabase
+          .from("content_items")
+          .select("id, platform, placement, scheduled_for, updated_at, status")
+          .eq("account_id", accountId)
+          .is("deleted_at", null)
+          .in("id", missing),
+      ) ?? []) as Array<FailedContentRow & { status: string }>)
+    : [];
+  const byId = new Map([...failed, ...others].map((row) => [row.id, row]));
+
+  const posts = new Map<string, ActiveFailedPost>();
+  const add = (id: string, lastError: string | null, lastAttemptedAt: string | null, platform?: string) => {
+    const content = byId.get(id);
+    const key = platform ? `${platform}:${id}` : id;
+    if (!content || posts.has(key)) return;
+    posts.set(key, {
+      id,
+      platform: platform ?? content.platform ?? "unknown",
+      placement: content.placement ?? "feed",
+      scheduledFor: content.scheduled_for,
+      lastError,
+      lastAttemptedAt,
+    });
+  };
+
+  for (const job of open) {
+    if (job.resolved_at) continue;
+    if (isUnconfirmedJob(job)) add(job.content_item_id, UNCONFIRMED_MESSAGE, job.updated_at);
+    else if (listed.has(job.content_item_id)) add(job.content_item_id, job.last_error ?? job.error_message, job.updated_at);
+  }
+  for (const job of sends) {
+    if (job.state === "uncertain" || listed.has(job.content_item_id)) add(job.content_item_id, job.last_error, job.updated_at);
+  }
+  // A failed post whose only jobs were archived has been dealt with.
+  const archived = new Set(open.filter((job) => job.resolved_at).map((job) => job.content_item_id));
+  for (const row of failed) {
+    if (!archived.has(row.id)) add(row.id, null, row.updated_at);
+  }
+  for (const row of google) add(row.content_item_id, row.last_error, row.updated_at, "google");
+
+  return [...posts.values()]
+    .sort((a, b) => Date.parse(b.lastAttemptedAt ?? "") - Date.parse(a.lastAttemptedAt ?? ""))
+    .slice(0, limit);
+}
+
+/** The number of posts in the failed list: the banner and the list cannot disagree. */
+export async function getFailedPublishCount(): Promise<number> {
+  return (await listActiveFailedPosts(500)).length;
 }
 
 /**

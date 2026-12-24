@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { createGraphGet, loadConnectedAccounts, syncAccountPostResults } from "@/lib/analytics/post-results";
 import { tokenForPlatform } from "@/lib/analytics/post-results-token";
 import { createLogger } from "@/lib/logging";
+import { insertNotification } from "@/lib/notifications/insert";
 import { getMetaGraphApiBase } from "@/lib/meta/graph";
 import { verifyCronAuth } from "@/lib/security/cron-auth";
 import { tryCreateServiceSupabaseClient } from "@/lib/supabase/service";
@@ -54,6 +55,23 @@ async function syncPostResults(): Promise<{ status: number; body: Record<string,
       totals.posts += summary.posts;
       totals.written += summary.written;
       totals.skipped += summary.skipped;
+      for (const platform of summary.deadTokens ?? []) {
+        // Said in the app and in the run. The connection itself is left alone:
+        // publishing may hold a different token, and it must not be stopped.
+        totals.failures += 1;
+        logger.warn("Meta no longer accepts the access token", { accountId, platform });
+        const name = platform === "instagram" ? "Instagram" : "Facebook";
+        const notice = await insertNotification({
+          supabase: db,
+          accountId,
+          category: "post_results_stopped",
+          title: `Post results have stopped for ${name}`,
+          body: "Reconnect it on the Connections page to see results again.",
+          resourceType: "account",
+          resourceId: accountId,
+        });
+        if (notice.status === "failed") logger.error("a notice could not be stored", new Error(notice.error), { accountId, platform });
+      }
       if (Object.keys(summary.refused).length) {
         // Usually the insights permissions: the owner reconnects Facebook and Instagram.
         logger.warn("Meta refused some results", { accountId, refused: summary.refused });

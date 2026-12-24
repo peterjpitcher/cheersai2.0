@@ -36,7 +36,21 @@ export async function alertRepeatedPublishFailures(
     .returns<Array<{ content_item_id: string }>>();
   if (jobsError) throw new Error(`publish_jobs lookup failed: ${jobsError.message}`);
 
-  const contentIds = [...new Set((failedJobs ?? []).map((job) => job.content_item_id))];
+  const sends = await service
+    .from('platform_send_jobs')
+    .select('content_item_id')
+    .in('state', ['failed', 'uncertain'])
+    .gt('updated_at', cutoff);
+  if (sends.error) throw new Error(`platform_send_jobs lookup failed: ${sends.error.message}`);
+  const google = await service.from('gbp_posts').select('content_item_id').eq('state', 'failed').gt('updated_at', cutoff);
+  if (google.error) throw new Error(`gbp_posts lookup failed: ${google.error.message}`);
+  const failures = [
+    ...(failedJobs ?? []),
+    ...((sends.data ?? []) as Array<{ content_item_id: string }>),
+    ...((google.data ?? []) as Array<{ content_item_id: string }>),
+  ];
+
+  const contentIds = [...new Set(failures.map((job) => job.content_item_id))];
   if (contentIds.length === 0) return { alerted: [], skipped: [] };
 
   const { data: items, error: itemsError } = await service
@@ -48,7 +62,7 @@ export async function alertRepeatedPublishFailures(
 
   const accountByContent = new Map((items ?? []).map((item) => [item.id, item.account_id]));
   const failuresByAccount = new Map<string, number>();
-  for (const job of failedJobs ?? []) {
+  for (const job of failures) {
     const accountId = accountByContent.get(job.content_item_id);
     if (accountId) failuresByAccount.set(accountId, (failuresByAccount.get(accountId) ?? 0) + 1);
   }

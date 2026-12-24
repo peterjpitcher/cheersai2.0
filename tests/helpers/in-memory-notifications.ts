@@ -81,6 +81,11 @@ class SelectQuery implements PromiseLike<QueryResult> {
     return this;
   }
 
+  is(column: string, value: unknown): this {
+    this.filters.push((row) => (row[column] ?? null) === value);
+    return this;
+  }
+
   limit(count: number): this {
     this.max = count;
     return this;
@@ -140,6 +145,17 @@ export class InMemoryNotificationsTable {
     }
     return {
       select: (columns = '*') => new SelectQuery(this, columns),
+      update: (changes: Row) => {
+        const filters: Array<(row: Row) => boolean> = [];
+        const builder = {
+          eq: (column: string, value: unknown) => (filters.push((row) => row[column] === value), builder),
+          then: (resolve: (value: { error: PgError | null }) => unknown) => {
+            this.rows.filter((row) => filters.every((matches) => matches(row))).forEach((row) => Object.assign(row, changes));
+            return Promise.resolve({ error: null }).then(resolve);
+          },
+        };
+        return builder;
+      },
       insert: async (input: Row | Row[]): Promise<{ data: null; error: PgError | null }> => {
         if (this.insertError) {
           return { data: null, error: { code: 'XX000', message: this.insertError } };

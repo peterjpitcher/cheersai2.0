@@ -1,6 +1,5 @@
 "use client";
 
-import { useCallback } from "react";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, Info, KeyRound } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
@@ -50,13 +49,14 @@ type Presenter = {
 // Mapping helpers: PlannerActivityItem <-> FeedEvent
 // ---------------------------------------------------------------------------
 
-const ERROR_TYPES: FeedEventType[] = ["publish_failure", "token_expiry", "media_derivative_failed"];
-const WARNING_TYPES: FeedEventType[] = ["publish_retry", "connection_change", "media_derivative_skipped", "event_order_conflict"];
+const ERROR_CATEGORY = /results_stopped|failed|rejected|unconfirmed|reconnect_needed|needs_action|expired|disconnected|publish_failure|token_expiry/;
+const WARNING_CATEGORY = /retry|held|expiring|skipped|processing|metadata_updated|connection_change|event_order/;
 
-function feedEventTypeToLevel(type: FeedEventType): "info" | "warning" | "error" {
-  if (ERROR_TYPES.includes(type)) return "error";
-  if (WARNING_TYPES.includes(type)) return "warning";
-  return "info";
+/** Worked out from the category, so every place that shows a notice agrees. */
+function categoryLevel(category: string | null | undefined): "info" | "warning" | "error" {
+  if (!category) return "info";
+  if (WARNING_CATEGORY.test(category)) return "warning";
+  return ERROR_CATEGORY.test(category) ? "error" : "info";
 }
 
 function mapFeedEventToActivityItem(event: FeedEvent): PlannerActivityItem {
@@ -64,7 +64,7 @@ function mapFeedEventToActivityItem(event: FeedEvent): PlannerActivityItem {
     id: event.id,
     message: event.message,
     timestamp: event.timestamp,
-    level: feedEventTypeToLevel(event.type),
+    level: categoryLevel(event.category),
     category: event.category,
     metadata: event.metadata,
     readAt: event.readAt,
@@ -95,14 +95,8 @@ interface PlannerActivityFeedProps {
 }
 
 export function PlannerActivityFeed({ accountId, initialEvents }: PlannerActivityFeedProps) {
-  const events = useRealtimeFeed(accountId, mapToFeedEvents(initialEvents));
+  const { events, remove } = useRealtimeFeed(accountId, mapToFeedEvents(initialEvents));
   const activityItems = events.map(mapFeedEventToActivityItem);
-
-  const handleDismiss = useCallback((notificationId: string) => {
-    // Dismissal is handled server-side; the item will disappear on next Realtime update
-    // or page navigation. No local state mutation needed since events come from the hook.
-    void notificationId;
-  }, []);
 
   let content: React.ReactNode;
 
@@ -121,7 +115,7 @@ export function PlannerActivityFeed({ accountId, initialEvents }: PlannerActivit
       </article>
     );
   } else {
-    content = activityItems.map((item) => <ActivityCard key={item.id} item={item} onDismiss={handleDismiss} />);
+    content = activityItems.map((item) => <ActivityCard key={item.id} item={item} onDismiss={remove} />);
   }
 
   return (
@@ -146,7 +140,10 @@ const WARNING_TONE: ToneStyle = LEVEL_TONE.warning;
 const ERROR_TONE: ToneStyle = LEVEL_TONE.error;
 const INFO_TONE: ToneStyle = LEVEL_TONE.info;
 
-export function resolvePresenter(item: PlannerActivityItem): Presenter {
+export function resolvePresenter(given: PlannerActivityItem): Presenter {
+  const item = { ...given, level: given.category ? categoryLevel(given.category) : given.level };
+  const contentId = typeof item.metadata?.contentId === "string" ? item.metadata.contentId
+    : typeof item.metadata?.content_item_id === "string" ? item.metadata.content_item_id : null;
   const defaultPresenter: Presenter = {
     tone: LEVEL_TONE[item.level],
     Icon: item.level === "error" ? AlertTriangle : item.level === "warning" ? AlertTriangle : Info,
@@ -159,6 +156,7 @@ export function resolvePresenter(item: PlannerActivityItem): Presenter {
     iconFg: "#FFFFFF",
     badge: item.level === "error" ? "Action required" : item.level === "warning" ? "Heads up" : "Activity",
     message: item.message,
+    action: contentId ? { href: `/planner/${contentId}`, label: "View post" } : undefined,
   };
 
   if (!item.category) {
@@ -166,6 +164,16 @@ export function resolvePresenter(item: PlannerActivityItem): Presenter {
   }
 
   switch (item.category) {
+    case "publish_held":
+    case "platform_post_held":
+      return { ...defaultPresenter, badge: "On hold" };
+    case "capi_send_failed":
+      return { ...defaultPresenter, badge: "Bookings not sent to Meta", action: { href: "/campaigns", label: "View campaigns" } };
+    case "post_results_stopped":
+    case "connection_expiring":
+    case "platform_reconnect_needed":
+    case "google_reconnect_needed":
+      return { ...defaultPresenter, action: { href: "/connections", label: "Reconnect" } };
     case "publish_success":
       return {
         tone: SUCCESS_TONE,

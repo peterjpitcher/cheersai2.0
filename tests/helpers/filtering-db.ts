@@ -45,7 +45,11 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
         return { data: null, error: { message: 'publish_jobs_status_check', code: '23514' } };
       }
       if (operation === 'insert' || operation === 'upsert') {
-        const added = (Array.isArray(payload) ? payload : [payload]).map((row) => ({ ...row }));
+        const added = (Array.isArray(payload) ? payload : [payload]).map((row) => ({
+          // What the database fills in for a notice.
+          ...(table === 'notifications' ? { id: `notice-${rows.length + 1}`, created_at: new Date().toISOString() } : {}),
+          ...row,
+        }));
         rows.push(...added);
         return { data: added, error: null };
       }

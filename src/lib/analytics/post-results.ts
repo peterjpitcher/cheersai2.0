@@ -203,6 +203,8 @@ export interface AccountResultsSummary {
   skipped: number;
   /** Each refused metric and how many posts it was refused for. */
   refused: Record<string, number>;
+  /** Platforms whose access token Meta no longer accepts. */
+  deadTokens?: ResultsPlatform[];
 }
 
 /**
@@ -238,7 +240,10 @@ export async function syncAccountPostResults(
       if (!(error instanceof PostResultsError)) throw error;
       summary.skipped += 1;
       deps.log?.('post results unavailable', { accountId, jobId: post.jobId, platform: post.platform, reason: error.message });
-      if (error.tokenProblem) tokens.set(post.platform, null);
+      if (error.tokenProblem) {
+        tokens.set(post.platform, null);
+        summary.deadTokens = [...(summary.deadTokens ?? []), post.platform];
+      }
       continue;
     }
     for (const metric of Object.keys(results.refused)) summary.refused[metric] = (summary.refused[metric] ?? 0) + 1;

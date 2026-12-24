@@ -7,7 +7,7 @@ import type { FeedEvent } from "@/types/notifications";
 
 // The live feed hands back what it was given; Supabase realtime is not under test here.
 vi.mock("@/hooks/use-realtime-feed", () => ({
-  useRealtimeFeed: (_accountId: string, initial: FeedEvent[]) => initial,
+  useRealtimeFeed: (_accountId: string, initial: FeedEvent[]) => ({ events: initial, remove: () => {} }),
 }));
 vi.mock("@/features/planner/dismiss-notification-button", () => ({
   DismissNotificationButton: () => null,

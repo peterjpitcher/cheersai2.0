@@ -22,7 +22,9 @@ export async function tokenForPlatform(
   if (!data || (data.status !== 'active' && data.status !== 'expiring')) return null;
   try {
     return await getDecryptedToken(data.id, 'access');
-  } catch {
-    return null;
+  } catch (error) {
+    // Nothing stored is "not connected"; a token that cannot be read is a fault.
+    if (error instanceof Error && error.message.startsWith('Token not found')) return null;
+    throw new Error(`the ${platform} token could not be read: ${error instanceof Error ? error.message : String(error)}`);
   }
 }

@@ -13,7 +13,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { classifyUrgency } from './routing';
+import { classifyUrgency, REPEATED_WARNING_CATEGORIES } from './routing';
 
 interface InsertNotificationParams {
   supabase: SupabaseClient; // service-role client
@@ -39,6 +39,8 @@ export type InsertNotificationResult =
  *
  * Idempotency: if resourceType and resourceId are provided, checks for an
  * existing notification with the same category + resource within the last 24h.
+ * A repeated warning that is still open is brought up to date instead of being
+ * stored again (and still counts as new once a day has passed).
  */
 export async function insertNotification(
   params: InsertNotificationParams,
@@ -66,6 +68,28 @@ export async function insertNotification(
 
     if (existing && existing.length > 0) {
       return { status: 'duplicate' };
+    }
+  }
+
+  if (resourceType && resourceId && REPEATED_WARNING_CATEGORIES.has(category)) {
+    const { data: open, error: openError } = await supabase
+      .from('notifications')
+      .select('id')
+      .eq('account_id', accountId)
+      .eq('category', category)
+      .eq('resource_type', resourceType)
+      .eq('resource_id', resourceId)
+      .is('dismissed_at', null)
+      .limit(1);
+    if (openError) return { status: 'failed', error: `Duplicate check failed: ${openError.message}` };
+    const openId = (open?.[0] as { id?: string } | undefined)?.id;
+    if (openId) {
+      const { error: updateError } = await supabase
+        .from('notifications')
+        .update({ title, message: title, body: body ?? null, created_at: new Date().toISOString() })
+        .eq('id', openId)
+        .eq('account_id', accountId);
+      return updateError ? { status: 'failed', error: updateError.message } : { status: 'inserted' };
     }
   }
 

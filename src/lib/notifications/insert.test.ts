@@ -123,3 +123,25 @@ describe('insertNotification', () => {
     expect(table.rows).toHaveLength(0);
   });
 });
+
+describe('repeated warnings', () => {
+  const account = '6f1b1c1e-8c2a-4c47-9a53-1f2e3d4c5b6a';
+  const resource = '3c2b1a09-8f7e-4d6c-9b5a-4f3e2d1c0b9a';
+  const store = (table: InMemoryNotificationsTable, category: string, title: string) =>
+    insertNotification({
+      supabase: table as never, accountId: account, category, title, resourceType: 'campaign', resourceId: resource,
+    });
+
+  it('brings an open warning up to date a day later instead of raising another', async () => {
+    const table = new InMemoryNotificationsTable();
+    table.seed({
+      account_id: account, category: 'event_order_conflict', message: '2 posts', resource_type: 'campaign',
+      resource_id: resource, created_at: new Date(Date.now() - 25 * 3_600_000).toISOString(),
+    });
+
+    await store(table, 'event_order_conflict', '3 posts');
+
+    expect(table.rows).toHaveLength(1);
+    expect(table.rows[0]!.message).toBe('3 posts');
+  });
+});

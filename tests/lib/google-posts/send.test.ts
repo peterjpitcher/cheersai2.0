@@ -231,6 +231,27 @@ describe('the Facebook post decides', () => {
     expect(version(versionId)).toMatchObject({ state: 'skipped', hold_reason: reason });
   });
 
+  it('brings back a version skipped for a binned post once the post is due to go out again', async () => {
+    const { postId, versionId } = await prepare();
+    Object.assign(post(postId), { deleted_at: '2026-11-16T11:00:00.000Z' });
+    world.clock.set('2026-11-16T12:01:00.000Z');
+    await send();
+    expect(version(versionId).state).toBe('skipped');
+
+    Object.assign(post(postId), { deleted_at: null, status: 'scheduled', scheduled_for: '2026-11-17T12:00:00.000Z' });
+    await send();
+    expect(version(versionId)).toMatchObject({ state: 'pending', hold_reason: null });
+  });
+
+  it('leaves a version a person chose not to send', async () => {
+    const { postId, versionId } = await prepare();
+    Object.assign(version(versionId), { state: 'skipped', hold_reason: 'skipped_by_person' });
+    post(postId).status = 'scheduled';
+    post(postId).scheduled_for = '2026-11-17T12:00:00.000Z';
+    await send();
+    expect(version(versionId).state).toBe('skipped');
+  });
+
   it.each(['failed', 'posted', 'publishing'])('still sends when the Facebook post is %s (Google is independent)', async (status) => {
     const { postId, versionId } = await prepare();
     post(postId).status = status;
