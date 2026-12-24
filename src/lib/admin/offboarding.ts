@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { countCampaignsThatCanSpend } from '@/lib/campaigns/live-spend';
 import { MEDIA_BUCKET } from '@/lib/constants';
 import { deleteMetaAdAccountTokens } from '@/lib/meta/ad-account-tokens';
+import { clearStoredConnectionKey } from '@/lib/management-app/stored-key';
 
 /**
  * Brand offboarding (spec §4.7, decision D5): operator-run, never a customer
@@ -138,11 +139,7 @@ export async function offboardBrand(
     .update({ feed_api_key: null, updated_at: nowIso })
     .eq('account_id', accountId);
   if (feedError) throw new Error(`tournaments update failed: ${feedError.message}`);
-  // api_key is NOT NULL; a blank key reads as "not configured".
-  const { error: managementError } = await service
-    .from('management_app_connections')
-    .update({ api_key: '', enabled: false })
-    .eq('account_id', accountId);
+  const { error: managementError } = await clearStoredConnectionKey(service, accountId);
   if (managementError) throw new Error(`management_app_connections update failed: ${managementError.message}`);
 
   const purgeAfter = new Date(now.getTime() + PURGE_AFTER_DAYS * 24 * 60 * 60 * 1000).toISOString();

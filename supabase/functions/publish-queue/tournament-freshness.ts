@@ -1,10 +1,36 @@
 import { nationsContentContractIssue } from '../_shared/nations-content-contract.ts';
 import { coveredFixtureIds, expectedFixtureRevision } from '../_shared/tournament-roundup.ts';
+import { decryptVaultToken } from './vault-decrypt.ts';
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const FIXTURE_COLUMNS = 'content_revision, showing, screening_decision, broadcast_decision, broadcast_checked_at, screening_confirmed_at, teams_confirmed, planned_end_at, kick_off_at, match_state, booking_url';
 
 const MANAGEMENT_ORIGIN = 'https://management.orangejelly.co.uk';
+
+function readDenoEnv(name: string): string | undefined {
+  const runtime = (globalThis as { Deno?: { env: { get(name: string): string | undefined } } }).Deno;
+  return runtime?.env.get(name);
+}
+
+/**
+ * The management app key from either column, the encrypted one first (see
+ * src/lib/management-app/stored-key.ts). Null when it is stored but cannot be
+ * decrypted. The key and the stored value are never logged.
+ */
+async function storedApiKey(connection: Record<string, unknown>, accountId: string): Promise<string | null> {
+  if (!connection.api_key_encrypted) return String(connection.api_key ?? '').trim();
+  try {
+    const payload = JSON.parse(String(connection.api_key_encrypted));
+    const key = await decryptVaultToken(
+      { ciphertext: payload.ciphertext, iv: payload.iv, tag: payload.tag, key_version: payload.keyVersion },
+      readDenoEnv('TOKEN_VAULT_KEY') ?? '',
+    );
+    return key.trim() || null;
+  } catch {
+    console.error('[publish-queue] the stored management app key could not be decrypted', { accountId });
+    return null;
+  }
+}
 
 /**
  * The API key goes only to an allowed https origin. Mirrors
@@ -13,8 +39,7 @@ const MANAGEMENT_ORIGIN = 'https://management.orangejelly.co.uk';
  */
 function isAllowedManagementUrl(url: URL): boolean {
   if (url.protocol !== 'https:' || url.username || url.password || url.port) return false;
-  const runtime = (globalThis as { Deno?: { env: { get(name: string): string | undefined } } }).Deno;
-  const extra = (runtime?.env.get('MANAGEMENT_APP_ALLOWED_ORIGINS') ?? '').split(',').map(value => value.trim().replace(/\/+$/, ''));
+  const extra = (readDenoEnv('MANAGEMENT_APP_ALLOWED_ORIGINS') ?? '').split(',').map(value => value.trim().replace(/\/+$/, ''));
   return url.origin === MANAGEMENT_ORIGIN || extra.includes(url.origin);
 }
 
@@ -48,14 +73,17 @@ export async function legacyTournamentContentIssue(db: SupabaseClient, accountId
     }
     const date = londonDate(games[0].kickOffAt);
     if (games.some(game => londonDate(game.kickOffAt) !== date)) return 'Screening changed or ended. Review and regenerate.';
-    const { data: connection, error: connectionError } = await db.from('management_app_connections').select('base_url, api_key, enabled').eq('account_id', accountId).maybeSingle();
-    if (connectionError || !connection?.enabled || !connection.api_key) return 'Opening and kitchen times unavailable. Review required.';
+    const { data: connection, error: connectionError } = await db.from('management_app_connections').select('base_url, api_key, api_key_encrypted, enabled').eq('account_id', accountId).maybeSingle();
+    if (connectionError || !connection?.enabled) return 'Opening and kitchen times unavailable. Review required.';
+    const apiKey = await storedApiKey(connection, accountId);
+    if (apiKey === null) return 'Management app key could not be read. Review required.';
+    if (!apiKey) return 'Opening and kitchen times unavailable. Review required.';
     const contractIssue = nationsContentContractIssue(context, String(context.tournament_fixture_id), date, games[0].bookingUrl);
     if (contractIssue) return contractIssue;
     const url = new URL('/api/business/screening-hours', connection.base_url);
     if (!isAllowedManagementUrl(url)) return 'Management connection invalid. Review required.';
     url.searchParams.set('dates', date);
-    const response = await fetch(url, { headers: { 'X-API-Key': connection.api_key }, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000) });
+    const response = await fetch(url, { headers: { 'X-API-Key': apiKey }, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000) });
     if (!response.ok) return 'Opening and kitchen times unavailable. Review required.';
     const payload = await response.json();
     const days = payload?.data?.days;

@@ -16,11 +16,19 @@ vi.mock('@/lib/management-app/data', () => ({
 }));
 
 import { testManagementConnectionSettings, updateManagementConnectionSettings } from '@/app/(app)/settings/actions';
+import { MANAGEMENT_KEY_DECRYPT_MESSAGE, ManagementKeyDecryptError } from '@/lib/management-app/stored-key';
 
 describe('management connection actions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     auth.mockResolvedValue({ role: 'member', accountId: 'a1' });
+  });
+
+  it('tells the owner when the stored key cannot be decrypted', async () => {
+    auth.mockResolvedValue({ role: 'owner', accountId: 'a1' });
+    getConfig.mockRejectedValue(new ManagementKeyDecryptError());
+
+    expect(await testManagementConnectionSettings()).toEqual({ ok: false, message: MANAGEMENT_KEY_DECRYPT_MESSAGE });
   });
 
   it('refuses a member who saves or tests, doing nothing', async () => {

@@ -49,6 +49,7 @@ import {
 } from '@/lib/meta/marketing';
 import { redactMetaAccessTokens } from '@/lib/meta/redact';
 import type { createServiceSupabaseClient } from '@/lib/supabase/service';
+import { ManagementKeyDecryptError, readStoredConnection } from '@/lib/management-app/stored-key';
 
 type SupabaseClientLike = ReturnType<typeof createServiceSupabaseClient>;
 
@@ -981,21 +982,25 @@ async function loadAccountContext(run: Run): Promise<AccountContext> {
   }
 
   // The in-app helper needs a signed-in request, so the connection is read directly.
-  const { data: connection, error: connectionError } = await supabase
-    .from('management_app_connections')
-    .select('base_url, api_key, enabled')
-    .eq('account_id', WEEKDAY_ACCOUNT_ID)
-    .maybeSingle<{ base_url: string | null; api_key: string | null; enabled: boolean | null }>();
-  const apiKey = connection?.api_key?.trim();
-  if (apiKey) run.secrets.add(apiKey);
-  if (connectionError) {
-    context.problems.push(`the management app connection could not be loaded (${connectionError.message})`);
-  } else if (!connection || !apiKey || !connection.base_url?.trim()) {
-    context.problems.push('the management app connection is not configured');
-  } else if (!connection.enabled) {
-    context.problems.push('the management app connection is disabled');
-  } else {
-    context.management = { baseUrl: connection.base_url.trim(), apiKey };
+  // Run from a script, so no encrypted copy is saved and a dry run writes nothing.
+  try {
+    const { data: connection, error: connectionError } = await readStoredConnection(supabase, WEEKDAY_ACCOUNT_ID, {
+      backfill: false,
+    });
+    const apiKey = connection?.apiKey;
+    if (apiKey) run.secrets.add(apiKey);
+    if (connectionError) {
+      context.problems.push(`the management app connection could not be loaded (${connectionError.message})`);
+    } else if (!connection || !apiKey || !connection.baseUrl?.trim()) {
+      context.problems.push('the management app connection is not configured');
+    } else if (!connection.enabled) {
+      context.problems.push('the management app connection is disabled');
+    } else {
+      context.management = { baseUrl: connection.baseUrl.trim(), apiKey };
+    }
+  } catch (error) {
+    if (!(error instanceof ManagementKeyDecryptError)) throw error;
+    context.problems.push(`the management app connection could not be loaded (${error.message})`);
   }
 
   return context;

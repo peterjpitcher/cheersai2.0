@@ -289,6 +289,7 @@ describe("getPublicWebsiteEvents: the brand's import switch still fails closed",
   it.each([
     ["the import switch", () => { db.switchError = { message: "connection reset" }; }],
     ["the management connection", () => { db.connectionError = { message: "connection reset" }; }],
+    ["the stored management key", () => { db.connection = { ...db.connection, api_key_encrypted: "not-a-payload" }; }],
   ])("shows nothing, and ignores the last good list, when %s cannot be read", async (_label, breakLookup) => {
     managementLists(QUIZ);
     expect(await namesShown(brand)).toEqual([QUIZ.name]);

@@ -2,6 +2,7 @@ import { NATIONS_TEMPLATE_VERSION, nationsContentLinks } from '../../../supabase
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { legacyTournamentContentIssue } from '../../../supabase/functions/publish-queue/tournament-freshness';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { encryptPayload } from '../../../src/lib/token-vault/crypto';
 const ctx = { screening_template_version: NATIONS_TEMPLATE_VERSION, ...nationsContentLinks('f', '2026-11-07'), source: 'tournament', tournament_id: 't', tournament_fixture_id: 'f', tournament_updated_at: 'updated', screening_revision: 3, screening_hours_fingerprint: 'fp' };
 function database(revision = 3, changes: Record<string, unknown> = {}, baseUrl = 'https://management.example.test'): SupabaseClient {
   const rows: Record<string, unknown> = {
@@ -123,5 +124,46 @@ describe('match-day round-up delivery gate', () => {
   it('holds the post when a listed game no longer exists', async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-04T12:00:00Z')); stubHours();
     expect(await legacyTournamentContentIssue(roundupDatabase({ f: game }), 'a', roundupCtx)).toContain('Screening changed');
+  });
+});
+
+describe('the management key in the delivery gate', () => {
+  const vaultKey = 'ab'.repeat(32);
+  const key = 'sentinel-edge-key';
+  const encrypted = JSON.stringify(encryptPayload(key, Buffer.from(vaultKey, 'hex'), 1));
+
+  function gate(connection: Record<string, unknown>, envVaultKey = vaultKey) {
+    vi.stubGlobal('Deno', { env: { get: (name: string) => ({ TOKEN_VAULT_KEY: envVaultKey, MANAGEMENT_APP_ALLOWED_ORIGINS: 'https://management.example.test' })[name] } });
+    const send = vi.fn().mockResolvedValue({ ok: false });
+    vi.stubGlobal('fetch', send);
+    const rows = database();
+    const db = { from: (table: string) => table === 'management_app_connections'
+      ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { base_url: 'https://management.example.test', enabled: true, ...connection }, error: null }) }) }) }
+      : rows.from(table) } as unknown as SupabaseClient;
+    return { send, result: legacyTournamentContentIssue(db, 'a', ctx) };
+  }
+
+  it.each([
+    ['the encrypted column only', { api_key: '', api_key_encrypted: encrypted }],
+    ['both columns, the encrypted one first', { api_key: 'older-key', api_key_encrypted: encrypted }],
+    ['the plain column only', { api_key: key, api_key_encrypted: null }],
+  ])('sends the key from %s', async (_name, connection) => {
+    const { send, result } = gate(connection);
+    await result;
+    expect(send).toHaveBeenCalledWith(expect.any(URL), expect.objectContaining({ headers: { 'X-API-Key': key } }));
+  });
+
+  it.each([
+    ['is not a payload', key, vaultKey],
+    ['was encrypted with another key', encrypted, 'cd'.repeat(32)],
+    ['cannot be read without a vault key', encrypted, ''],
+  ])('holds the post when the stored value %s, without logging it', async (_name, value, envVaultKey) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { send, result } = gate({ api_key: key, api_key_encrypted: value }, envVaultKey);
+    expect(await result).toBe('Management app key could not be read. Review required.');
+    expect(send).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(key);
+    log.mockRestore();
   });
 });

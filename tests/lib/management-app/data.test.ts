@@ -45,6 +45,7 @@ describe("management app connection data", () => {
     createServiceSupabaseClientMock.mockReset();
     isSchemaMissingErrorMock.mockReset();
     fromMock.mockReset();
+    vi.stubEnv("TOKEN_VAULT_KEY", "0".repeat(64));
 
     requireAuthContextMock.mockResolvedValue({
       features: { paidAds: true, tournaments: true, managementImport: true, googlePosts: false },
@@ -193,6 +194,76 @@ describe("management app connection data", () => {
         expect.objectContaining({ base_url: "https://management.orangejelly.co.uk", api_key: "stored-key" }),
         { onConflict: "account_id" },
       );
+    });
+
+    const broken = { ...stored, api_key: "", api_key_encrypted: "not-a-payload" };
+
+    function brokenConnection() {
+      const builder = createQueryBuilder();
+      builder.maybeSingle.mockResolvedValue({ data: broken, error: null });
+      builder.single.mockResolvedValue({ data: stored, error: null });
+      fromMock.mockReturnValue(builder);
+      return builder;
+    }
+
+    it("says a stored key cannot be decrypted, and lets a new one replace it", async () => {
+      const builder = brokenConnection();
+      const { getManagementConnectionConfig, saveManagementConnection, ManagementConnectionInputError } = await import(
+        "@/lib/management-app/data"
+      );
+      await expect(getManagementConnectionConfig()).rejects.toThrow("could not be decrypted");
+
+      const kept = saveManagementConnection({ baseUrl: stored.base_url, enabled: true });
+      await expect(kept).rejects.toThrow("could not be decrypted");
+      await expect(saveManagementConnection({ baseUrl: stored.base_url, enabled: true })).rejects.toBeInstanceOf(
+        ManagementConnectionInputError,
+      );
+      expect(builder.upsert).not.toHaveBeenCalled();
+
+      await saveManagementConnection({ baseUrl: stored.base_url, apiKey: "new-key", enabled: true });
+      expect(builder.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ api_key: "new-key", api_key_encrypted: expect.any(String) }),
+        { onConflict: "account_id" },
+      );
+    });
+
+    it("keeps the key out of a failed write's error", async () => {
+      const failure = { code: "23514", message: "violates check: typed-key", details: "Failing row contains (typed-key)" };
+      const builder = createQueryBuilder();
+      builder.maybeSingle.mockResolvedValueOnce({ data: stored, error: null }).mockResolvedValue({ data: null, error: failure });
+      builder.single.mockResolvedValue({ data: null, error: failure });
+      fromMock.mockReturnValue(builder);
+      const { saveManagementConnection, updateManagementConnectionTestResult } = await import("@/lib/management-app/data");
+
+      for (const write of [
+        () => saveManagementConnection({ baseUrl: stored.base_url, apiKey: "typed-key", enabled: true }),
+        () => updateManagementConnectionTestResult({ status: "ok", message: "" }),
+      ]) {
+        const thrown = await write().then(() => null, (error: unknown) => error);
+        expect(thrown).toBeInstanceOf(Error);
+        expect((thrown as Error).message).toContain("23514");
+        expect(JSON.stringify(thrown, Object.getOwnPropertyNames(thrown))).not.toContain("typed-key");
+      }
+    });
+
+    it("never returns the key, plain or encrypted, to the browser", async () => {
+      const row = { ...stored, api_key_encrypted: "stored-payload" };
+      const builder = createQueryBuilder();
+      builder.maybeSingle.mockResolvedValue({ data: row, error: null });
+      builder.single.mockResolvedValue({ data: row, error: null });
+      fromMock.mockReturnValue(builder);
+      const { getManagementConnectionSummary, saveManagementConnection, updateManagementConnectionTestResult } =
+        await import("@/lib/management-app/data");
+
+      const results = [
+        await getManagementConnectionSummary(),
+        await saveManagementConnection({ baseUrl: stored.base_url, apiKey: "typed-key", enabled: true }),
+        await updateManagementConnectionTestResult({ status: "ok", message: "" }),
+      ];
+      for (const result of results) {
+        expect(result.hasApiKey).toBe(true);
+        expect(JSON.stringify(result)).not.toMatch(/stored-key|stored-payload|typed-key/);
+      }
     });
 
     it("lets only an owner save or record a test", async () => {

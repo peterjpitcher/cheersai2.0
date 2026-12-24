@@ -164,7 +164,7 @@ beforeEach(() => {
       { id: 'tx', account_id: OTHER, feed_api_key: 'feed-other' },
     ],
     management_app_connections: [
-      { account_id: BRAND, api_key: 'mgmt-brand', enabled: true },
+      { account_id: BRAND, api_key: 'mgmt-brand', api_key_encrypted: 'payload', enabled: true },
       { account_id: OTHER, api_key: 'mgmt-other', enabled: true },
     ],
     content_items: [
@@ -286,7 +286,7 @@ describe('offboardBrand', () => {
     expect(db.meta_ad_accounts[1]).toMatchObject({ setup_complete: true });
     expect(db.tournaments.map((r) => r.feed_api_key)).toEqual([null, 'feed-other']);
     expect(db.management_app_connections).toEqual([
-      { account_id: BRAND, api_key: '', enabled: false },
+      { account_id: BRAND, api_key: '', api_key_encrypted: null, enabled: false, updated_at: expect.any(String) },
       { account_id: OTHER, api_key: 'mgmt-other', enabled: true },
     ]);
     expect(db.accounts[0]).toMatchObject({ archived_at: NOW.toISOString(), offboarded_at: NOW.toISOString(), booking_ingest_secret: null, booking_ingest_secret_hash: null });

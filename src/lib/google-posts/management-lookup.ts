@@ -9,7 +9,9 @@
  * knows it, otherwise by an EXACT match of name (trimmed, case-insensitive),
  * date and start time among the listed events. No match, or more than one, is
  * "not matched"; so is any management failure (logged), which never stops the
- * Google version: it falls back to a STANDARD post.
+ * Google version: it falls back to a STANDARD post. The one exception is a
+ * stored management key that cannot be decrypted: that fails the brand's create
+ * step, so it is noticed and put right.
  *
  * The management API allows 60 calls a minute and this runs from a cron that
  * fires every minute, so each lookup object has a hard cap on calls, spaces
@@ -26,6 +28,7 @@ import type {
   ManagementEventListItem,
 } from "@/lib/management-app/client";
 import { mapManagementEventToEventCampaignPrefill } from "@/lib/management-app/mappers";
+import { readStoredConnection } from "@/lib/management-app/stored-key";
 import { resolveEventEnd } from "@/lib/scheduling/event-end";
 
 const logger = createLogger("google-posts");
@@ -74,7 +77,10 @@ export function noManagementLookup(reason: string): EventLookup {
   return { find: async () => ({ status: "not_matched", reason }), calls: () => 0 };
 }
 
-/** The brand's management connection, read with the service client, or null when it has none. */
+/**
+ * The brand's management connection, read with the service client, or null when it has none.
+ * Throws when the stored key cannot be decrypted, so the run reports the failure.
+ */
 export async function loadManagementConfig(db: SupabaseClient, accountId: string): Promise<ManagementApiConfig | null> {
   const { data: account, error: accountError } = await db
     .from("accounts")
@@ -83,13 +89,9 @@ export async function loadManagementConfig(db: SupabaseClient, accountId: string
     .maybeSingle<{ id: string; management_import_enabled: boolean | null }>();
   if (accountError || !account || account.management_import_enabled !== true) return null;
 
-  const { data: connection, error } = await db
-    .from("management_app_connections")
-    .select("base_url, api_key, enabled")
-    .eq("account_id", accountId)
-    .maybeSingle<{ base_url: string; api_key: string | null; enabled: boolean }>();
-  if (error || !connection?.enabled || !connection.api_key?.trim()) return null;
-  return { baseUrl: connection.base_url, apiKey: connection.api_key.trim() };
+  const { data: connection, error } = await readStoredConnection(db, accountId);
+  if (error || !connection?.enabled || !connection.apiKey) return null;
+  return { baseUrl: connection.baseUrl, apiKey: connection.apiKey };
 }
 
 const normaliseName = (value: string | null | undefined): string => (value ?? "").trim().replace(/\s+/g, " ").toLowerCase();

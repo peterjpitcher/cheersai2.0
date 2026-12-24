@@ -434,6 +434,7 @@
 | last_test_message | text | YES |  |
 | created_at | timestamptz | NO | now() |
 | updated_at | timestamptz | NO | now() |
+| api_key_encrypted | text | YES |  |
 
 > **RLS:** enabled (1 policies) | **FKs:** account_id -> accounts(id) CASCADE | **Audit:** created_at, updated_at
 

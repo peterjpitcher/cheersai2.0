@@ -1,6 +1,7 @@
 import { DateTime } from 'luxon';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchScreeningHours, unknownScreeningHours, type ScreeningDayHours } from '@/lib/management-app/screening-hours';
+import { readStoredConnection } from '@/lib/management-app/stored-key';
 import { resolveScreening, toScreeningFacts, type ScreeningProjection } from './screening';
 import type { Tournament, TournamentFixture, ScreeningFacts } from '@/types/tournament';
 // Owner-confirmed policy, 5 September 2026, recorded in the website docs/SSOT.md.
@@ -12,10 +13,10 @@ export async function projectTournamentFixtures(db: SupabaseClient, tournament: 
   const days = new Map<string, ScreeningDayHours>();
   if (dates.length) {
     try {
-      const { data, error } = await db.from('management_app_connections').select('base_url, api_key, enabled').eq('account_id', tournament.accountId).maybeSingle();
-      if (error || !data?.enabled || !data.api_key) throw new Error('Management connection unavailable');
+      const { data, error } = await readStoredConnection(db, tournament.accountId);
+      if (error || !data?.enabled || !data.apiKey) throw new Error('Management connection unavailable');
       for (let offset = 0; offset < dates.length; offset += 31) {
-        const response = await fetchScreeningHours(dates.slice(offset, offset + 31), { baseUrl: data.base_url, apiKey: data.api_key });
+        const response = await fetchScreeningHours(dates.slice(offset, offset + 31), { baseUrl: data.baseUrl, apiKey: data.apiKey });
         for (const day of response.days) days.set(day.date, day);
       }
     } catch { /* Fail closed per date; fixture facts remain useful when hours are unavailable. */ }

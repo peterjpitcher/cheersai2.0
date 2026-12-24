@@ -12,6 +12,7 @@ import {
   linkInBioTileReorderSchema,
 } from "@/features/settings/schema";
 import { checkManagementConnection } from "@/lib/management-app/connection-check";
+import { MANAGEMENT_KEY_DECRYPT_MESSAGE } from "@/lib/management-app/stored-key";
 import { OwnerRequiredError, requireOwnerContext } from "@/lib/auth/roles";
 import { requireAuthContext } from "@/lib/auth/server";
 import { DEFAULT_TIMEZONE } from "@/lib/constants";
@@ -298,6 +299,7 @@ const MANAGEMENT_TEST_MESSAGES = new Set([
   MANAGEMENT_BASE_URL_NOT_ALLOWED_MESSAGE,
   "Management app connection is not configured.",
   "Management app connection is disabled.",
+  MANAGEMENT_KEY_DECRYPT_MESSAGE,
   "Event artwork access failed. The API key needs read:events:artwork permission.",
   "Event artwork could not be checked. Check the management artwork API.",
 ]);

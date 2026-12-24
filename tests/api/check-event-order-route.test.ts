@@ -20,15 +20,29 @@ import { GET, POST } from '@/app/api/cron/check-event-order/route';
 
 function serviceWith(connections: unknown[] | null, error: { message: string } | null = null) {
   const filters: Array<[string, unknown]> = [];
-  const builder = {
-    select: vi.fn(() => builder),
-    eq: vi.fn((column: string, value: unknown) => {
-      filters.push([column, value]);
+  const service = {
+    from: vi.fn(() => {
+      let accountId: unknown;
+      const builder: Record<string, unknown> = {
+        select: () => builder,
+        eq: (column: string, value: unknown) => {
+          if (column === 'account_id') accountId = value;
+          else filters.push([column, value]);
+          return builder;
+        },
+        is: () => builder,
+        neq: () => builder,
+        update: () => builder,
+        returns: async () => ({ data: connections, error }),
+        maybeSingle: async () => ({
+          data: (connections as Array<{ account_id: string }> | null)?.find((row) => row.account_id === accountId) ?? null,
+          error: null,
+        }),
+        then: (resolve: (value: unknown) => unknown) => Promise.resolve({ error: null }).then(resolve),
+      };
       return builder;
     }),
-    returns: vi.fn().mockResolvedValue({ data: connections, error }),
   };
-  const service = { from: vi.fn(() => builder) };
   tryCreateServiceSupabaseClientMock.mockReturnValue(service);
   return { service, filters };
 }
@@ -105,6 +119,18 @@ describe('check-event-order cron', () => {
       expect.objectContaining({ message: 'events system unavailable' }),
       { accountId: 'acc-down' },
     );
+  });
+
+  it('counts a stored key that cannot be decrypted as a failure, and still checks the others', async () => {
+    serviceWith([
+      { account_id: 'acc-broken', base_url: 'https://broken.example.com', api_key: '', api_key_encrypted: 'not-a-payload' },
+      { account_id: 'acc-anchor', base_url: 'https://management.example.com', api_key: 'fixture-key-2' },
+    ]);
+    const response = await GET(request());
+
+    expect(response.status).toBe(500);
+    expect(checkAccountEventOrderMock).toHaveBeenCalledTimes(1);
+    expect(await response.json()).toMatchObject({ brands: 1, failures: 1 });
   });
 
   it('fails the run for an enabled connection with no address or key', async () => {
