@@ -14,7 +14,7 @@ export function renderTeamInvitationEmail(options: { acceptUrl: string; brandNam
 <p>Hi,</p>
 <p>You've been invited to join <strong>${escapeHtml(brand)}</strong> on Cheers by Orange Jelly, the social media tool for hospitality venues.</p>
 <p><a href="${escapeHtml(options.acceptUrl)}">Sign in to accept or decline</a></p>
-<p>You only get access if you accept. The invitation expires in 7 days. If you have forgotten your password, use "Forgot password" on the sign-in page.</p>
+<p>You only get access if you accept. The invitation expires in 7 days. If you have forgotten your password, or never set one, use "Forgot password" on the sign-in page.</p>
 <p>If you were not expecting this, you can ignore this email.</p>
 <p>Cheers by Orange Jelly</p>
 `.trim(),

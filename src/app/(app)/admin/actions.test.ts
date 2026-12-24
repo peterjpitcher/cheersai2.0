@@ -52,6 +52,7 @@ const state = {
 
 const insertCalls: Array<{ table: string; row: unknown }> = [];
 const updateCalls: unknown[] = [];
+const upsertCalls: Array<{ row: unknown; options: unknown }> = [];
 
 function buildSupabase() {
   const b: Record<string, unknown> = {};
@@ -64,7 +65,10 @@ function buildSupabase() {
     updateCalls.push(row);
     return b;
   };
-  b.upsert = () => Promise.resolve({ error: state.mutationError });
+  b.upsert = (row: unknown, options: unknown) => {
+    upsertCalls.push({ row, options });
+    return Promise.resolve({ error: state.mutationError });
+  };
   b.select = (_cols?: string, opts?: { head?: boolean }) => {
     if (opts?.head) return Promise.resolve(state.appAdminsCount);
     return b;
@@ -118,7 +122,7 @@ describe('admin actions — authorization', () => {
 describe('createBrand', () => {
   it('creates a brand and audits it', async () => {
     const { createBrand } = await import('./actions');
-    const result = await createBrand({ name: 'The Anchor', email: 'hi@anchor.pub', timezone: 'Europe/London' });
+    const result = await createBrand({ name: 'The Anchor', email: 'hi@anchor.pub' });
     expect(result).toEqual({ success: true });
     expect(mockLogAdminEvent).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'create_brand', targetAccountId: 'brand-1' }),
@@ -162,12 +166,6 @@ describe('createBrand', () => {
     const result = await createBrand({ name: '  ', email: 'hi@anchor.pub' });
     expect(result.error).toBeDefined();
     expect(result.success).toBeUndefined();
-  });
-
-  it('rejects an invalid timezone', async () => {
-    const { createBrand } = await import('./actions');
-    const result = await createBrand({ name: 'X', email: 'hi@anchor.pub', timezone: 'Mars/Olympus' });
-    expect(result.error).toBe('Invalid timezone');
   });
 });
 
@@ -518,5 +516,40 @@ describe('offboarding actions', () => {
     expect(await offboardBrandAction(A_BRAND, 'The New Venue')).toEqual({ error: "Cancel the brand's Stripe subscription first, then offboard." });
     expect((await purgeBrandAction(A_BRAND, 'The New Venue')).error).toMatch(/stopped part-way/);
     expect(mockLogAdminEvent).toHaveBeenCalledWith(expect.objectContaining({ action: 'purge_brand', result: 'failure' }));
+  });
+});
+
+describe('granting and removing brand access', () => {
+  it('adds a member by default and never changes the role someone already has', async () => {
+    upsertCalls.length = 0;
+    const { assignMembership } = await import('./actions');
+
+    expect(await assignMembership(A_USER, A_BRAND)).toEqual({ success: true });
+    expect(upsertCalls).toEqual([
+      {
+        row: expect.objectContaining({ user_id: A_USER, account_id: A_BRAND, role: 'member' }),
+        options: { onConflict: 'account_id,user_id', ignoreDuplicates: true },
+      },
+    ]);
+  });
+
+  it('says why the only owner cannot be removed', async () => {
+    state.mutationError = { code: '23514', message: 'a brand must keep at least one owner' };
+    const { revokeMembership } = await import('./actions');
+
+    expect(await revokeMembership(A_USER, A_BRAND)).toEqual({
+      error: 'They are the only owner of this brand. Make someone else an owner first.',
+    });
+  });
+});
+
+describe('new venue time zone', () => {
+  it('is London whatever else is sent', async () => {
+    insertCalls.length = 0;
+    const { createBrand } = await import('./actions');
+
+    await createBrand({ name: 'New Venue', email: 'a@b.test', timezone: 'America/New_York' } as never);
+
+    expect(insertCalls.find((call) => call.table === 'accounts')?.row).toMatchObject({ timezone: 'Europe/London' });
   });
 });

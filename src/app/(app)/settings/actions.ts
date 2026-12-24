@@ -14,6 +14,7 @@ import {
 import { checkManagementConnection } from "@/lib/management-app/connection-check";
 import { MANAGEMENT_KEY_DECRYPT_MESSAGE } from "@/lib/management-app/stored-key";
 import { runAction, type ActionResult } from "@/lib/actions/result";
+import { BrandSwitchedError } from "@/lib/auth/brand-guard";
 import { OwnerRequiredError, requireOwnerContext } from "@/lib/auth/roles";
 import { requireAuthContext } from "@/lib/auth/server";
 import { DEFAULT_TIMEZONE } from "@/lib/constants";
@@ -229,7 +230,11 @@ export async function updateManagementConnectionSettings(formData: unknown) {
     return { ok: true as const, summary };
   } catch (error) {
     unstable_rethrow(error);
-    if (error instanceof OwnerRequiredError || error instanceof ManagementConnectionInputError) {
+    if (
+      error instanceof OwnerRequiredError ||
+      error instanceof BrandSwitchedError ||
+      error instanceof ManagementConnectionInputError
+    ) {
       return { ok: false as const, message: error.message };
     }
     logger.error("save management connection failed", toLoggableError(error));
@@ -243,7 +248,9 @@ export async function testManagementConnectionSettings() {
     await requireOwnerContext();
   } catch (error) {
     unstable_rethrow(error);
-    if (error instanceof OwnerRequiredError) return { ok: false as const, message: error.message };
+    if (error instanceof OwnerRequiredError || error instanceof BrandSwitchedError) {
+      return { ok: false as const, message: error.message };
+    }
     throw error;
   }
 

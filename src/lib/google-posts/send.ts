@@ -27,6 +27,9 @@
  * Nothing logged here holds a token, a signed URL or the post's text.
  */
 
+import { isBillingEnforcementEnabled } from "@/lib/billing/enforcement";
+import { can } from "@/lib/billing/entitlement";
+import { getBrandEntitlement } from "@/lib/billing/entitlement-server";
 import { MEDIA_BUCKET } from "@/lib/constants";
 import type { GoogleAccessTokenResult } from "@/lib/connections/google-token";
 import { raiseGoogleAlert } from "@/lib/google-posts/alerts";
@@ -778,6 +781,25 @@ async function sendOne(ctx: RunContext, due: DueVersion): Promise<SendOutcome> {
   return "done";
 }
 
+/** True when the brand must not publish, or when that cannot be checked (nothing is sent). */
+async function isHeldForBilling(ctx: RunContext): Promise<boolean> {
+  const { db } = ctx.deps;
+  const { accountId } = ctx.brand;
+  try {
+    if (!(await isBillingEnforcementEnabled(db))) return false;
+    const state = await getBrandEntitlement(db, accountId, ctx.deps.now());
+    if (can(state, "publish")) return false;
+    logger.info("Google posts held for billing", { accountId, state });
+    return true;
+  } catch (error) {
+    ctx.summary.errors += 1;
+    logger.error("Google posts not sent: billing could not be checked", error instanceof Error ? new Error(error.message) : new Error("unknown"), {
+      accountId,
+    });
+    return true;
+  }
+}
+
 /**
  * One brand's sending step: stale claims, uncertain versions, then up to
  * SEND_BATCH due versions, stopping before the deadline.
@@ -794,6 +816,10 @@ export async function sendDueVersions(
   await reviveSkipped(ctx);
 
   const due = await findDue(ctx);
+  // The same hold as Facebook and Instagram: with billing enforcement on, a
+  // brand that may not publish sends nothing. Its posts wait, and one that is
+  // more than a day late by the time the brand is paid up is skipped.
+  if (due.length && (await isHeldForBilling(ctx))) return ctx.summary;
   for (const item of due) {
     // Room for one full create and a retry after a 401.
     if (!stillHasTime(ctx, 2 * GOOGLE_CREATE_TIMEOUT_MS + 2_000)) break;

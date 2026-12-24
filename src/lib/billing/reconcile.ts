@@ -35,6 +35,8 @@ import { createServiceSupabaseClient } from '@/lib/supabase/service';
  * (trial-card-check.ts, spec §4.7) cancels a new trial whose card has already
  * had a Cheers trial, records it in trial_card_checks and admin_audit, and
  * stores the cancelled subscription before finish() works out the state.
+ * The daily reconcile asks for readStripeOnly, which skips that check, so it
+ * can never cancel or change anything in Stripe.
  */
 
 const logger = createLogger('billing');
@@ -62,6 +64,11 @@ export interface ReconcileDeps {
   now?: () => Date;
   /** How the repeat-trial check waits for a parallel reconcile (tests pass a fast one). */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * Only read from Stripe: correct our rows and skip the repeat free-trial
+   * check, which can cancel a subscription.
+   */
+  readStripeOnly?: boolean;
 }
 
 const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -375,7 +382,8 @@ async function finish(
 }
 
 export async function reconcileBrandFromStripe(accountId: string, deps: ReconcileDeps = {}): Promise<ReconcileResult> {
-  assertBillingConfigured('reconcile');
+  // 'lookup' needs no trial card key: a read-only run never reads a card.
+  assertBillingConfigured(deps.readStripeOnly ? 'lookup' : 'reconcile');
   const service = deps.service ?? createServiceSupabaseClient();
   const stripe = deps.stripe ?? getStripe();
   const clock = deps.now ?? (() => new Date());
@@ -420,6 +428,16 @@ export async function reconcileBrandFromStripe(accountId: string, deps: Reconcil
     await writeSubscriptionRow(service, otherRow, false);
   }
   await cancelRowsStripeNoLongerLists(service, accountId, listedIds, olderStateAt, now);
+
+  if (deps.readStripeOnly) {
+    logger.info('reconciled brand from Stripe (read only)', { accountId, subscriptionId: current.id, status: row.status, outcome });
+    return finish(service, accountId, clock(), {
+      outcome: outcome === 'written' ? 'synced' : 'stale',
+      subscriptionId: current.id,
+      status: row.status,
+      trialRefused: false,
+    });
+  }
 
   // Repeat free trials, checked by card (spec §4.7): after the current row is
   // written, before finish(), so a refused trial is stored cancelled first.

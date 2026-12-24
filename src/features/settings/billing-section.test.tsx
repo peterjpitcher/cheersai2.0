@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "@/components/providers/toast-provider";
@@ -331,5 +331,31 @@ describe("BillingSection", () => {
   it("shows a load failure as an error", () => {
     renderSection(null);
     expect(screen.getByRole("alert")).toHaveTextContent("Billing details could not be loaded");
+  });
+});
+
+describe("returning from checkout when Stripe never confirms", () => {
+  it("shows the plan picker again and drops checkout=success from the address", async () => {
+    vi.useFakeTimers();
+    window.history.replaceState(null, "", "/settings?checkout=success");
+    renderSection(NEW_BRAND, { checkoutReturn: "success" });
+
+    for (let i = 0; i < 10; i += 1) await act(async () => void vi.advanceTimersByTime(4000));
+
+    expect(screen.getByRole("button", { name: /free trial/ })).toBeTruthy();
+    expect(screen.getByText(/has not confirmed your payment yet/)).toBeTruthy();
+    expect(window.location.search).toBe("");
+    vi.useRealTimers();
+  });
+});
+
+describe("a brand in payment grace", () => {
+  it("can ask Stripe again from the section", async () => {
+    mockCheckAgain.mockResolvedValue({ success: true });
+    renderSection({ ...REFUSED_TRIAL, state: "past_due_grace", trialRefusedRepeatCard: false });
+
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+
+    await waitFor(() => expect(mockCheckAgain).toHaveBeenCalledWith({ accountId: BRAND }));
   });
 });

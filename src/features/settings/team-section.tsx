@@ -12,6 +12,7 @@ import {
   cancelTeamInvitation,
   inviteTeamMember,
   removeTeamMember,
+  resendTeamInvite,
   setTeamMemberRole,
   type TeamMember,
 } from "@/app/(app)/settings/team-actions";
@@ -121,10 +122,24 @@ export function TeamSection({ members, invitations, canManage }: TeamSectionProp
               </p>
               <p className="text-xs" style={{ color: "var(--c-ink-3)" }}>
                 {ROLE_LABELS[member.role]}
+                {member.signedIn === false ? ". Invite not accepted" : ""}
+                {canManage && member.signedIn === null ? ". Could not check whether they have signed in" : ""}
               </p>
             </div>
             {canManage ? (
               <div className="flex flex-wrap gap-2">
+                {member.signedIn === false ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="max-md:min-h-11"
+                    disabled={isPending}
+                    onClick={() => run(() => resendTeamInvite(member.userId), "Invite sent again")}
+                  >
+                    Send again
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   variant="secondary"
@@ -217,7 +232,7 @@ export function TeamSection({ members, invitations, canManage }: TeamSectionProp
             <Label htmlFor="team-invite-role">Role</Label>
             <select
               id="team-invite-role"
-              className="h-10 rounded-[var(--r-xl)] border px-3 text-sm"
+              className="h-10 rounded-[var(--r-xl)] border px-3 text-sm max-md:h-11 max-md:text-base"
               style={{ borderColor: "var(--c-line)", backgroundColor: "var(--c-card)", color: "var(--c-ink)" }}
               value={role}
               onChange={(event) => setRole(event.target.value as BrandRole)}

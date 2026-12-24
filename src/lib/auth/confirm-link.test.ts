@@ -32,12 +32,12 @@ describe('parseConfirmLinkParams', () => {
     expect(parseConfirmLinkParams(paramsOf(link))).toEqual({ tokenHash: TOKEN, type: 'signup', next: '/signup/venue' });
   });
 
-  it('reads magic links, which go to the next path the login page gave, else the dashboard', () => {
+  it('reads magic links, which go to the next path the login page gave, else the planner', () => {
     const link = buildAuthConfirmUrl({ siteUrl: SITE, tokenHash: TOKEN, type: 'magiclink', next: '/planner' });
     expect(parseConfirmLinkParams(paramsOf(link))).toEqual({ tokenHash: TOKEN, type: 'magiclink', next: '/planner' });
     const bare = buildAuthConfirmUrl({ siteUrl: SITE, tokenHash: TOKEN, type: 'magiclink' });
-    expect(parseConfirmLinkParams(paramsOf(bare))?.next).toBe('/dashboard');
-    expect(parseConfirmLinkParams({ token_hash: TOKEN, type: 'magiclink', next: '//evil.example' })?.next).toBe('/dashboard');
+    expect(parseConfirmLinkParams(paramsOf(bare))?.next).toBe('/planner');
+    expect(parseConfirmLinkParams({ token_hash: TOKEN, type: 'magiclink', next: '//evil.example' })?.next).toBe('/planner');
   });
 
   it('verifies a sign-up link as a Supabase invite, and a magic link as a magic link (never the generic email type)', () => {
@@ -64,10 +64,10 @@ describe('parseConfirmLinkParams', () => {
   });
 
   it('only ever sends people to a same-origin path afterwards', () => {
-    expect(parseConfirmLinkParams({ token_hash: TOKEN, type: 'recovery', next: 'https://evil.example' })?.next).toBe('/dashboard');
-    expect(parseConfirmLinkParams({ token_hash: TOKEN, type: 'recovery', next: '//evil.example' })?.next).toBe('/dashboard');
-    expect(parseConfirmLinkParams({ token_hash: TOKEN, type: 'recovery', next: '/\t/evil.example' })?.next).toBe('/dashboard');
-    expect(parseConfirmLinkParams({ token_hash: TOKEN, type: 'recovery' })?.next).toBe('/dashboard');
+    expect(parseConfirmLinkParams({ token_hash: TOKEN, type: 'recovery', next: 'https://evil.example' })?.next).toBe('/planner');
+    expect(parseConfirmLinkParams({ token_hash: TOKEN, type: 'recovery', next: '//evil.example' })?.next).toBe('/planner');
+    expect(parseConfirmLinkParams({ token_hash: TOKEN, type: 'recovery', next: '/\t/evil.example' })?.next).toBe('/planner');
+    expect(parseConfirmLinkParams({ token_hash: TOKEN, type: 'recovery' })?.next).toBe('/planner');
     expect(parseConfirmLinkParams({ token_hash: TOKEN, type: 'recovery', next: '/planner' })?.next).toBe('/planner');
   });
 

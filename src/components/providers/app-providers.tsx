@@ -7,6 +7,7 @@ import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 
 import { ToastProvider } from "@/components/providers/toast-provider";
 import { AuthProvider } from "@/components/providers/auth-provider";
+import { BrandGuard } from "@/components/providers/brand-guard";
 import type { AppUser } from "@/lib/auth/types";
 
 interface AppProvidersProps {
@@ -20,6 +21,7 @@ export function AppProviders({ children, user = null }: AppProvidersProps) {
 
   return (
     <AuthProvider value={user}>
+      <BrandGuard accountId={user?.activeAccountId ?? null} />
       <QueryClientProvider client={queryClient}>
         <ToastProvider>
           {children}

@@ -16,7 +16,8 @@ vi.mock('@/lib/auth/server', () => ({ getCurrentUser: () => mockUser() }));
 vi.mock('@/lib/connections/health', () => ({ getConnectionHealthSummaries: () => mockHealth() }));
 vi.mock('@/lib/planner/notifications', () => ({ getUnreadNotificationCount: () => mockCount() }));
 vi.mock('@/lib/team/invitations', () => ({ INVITATIONS_PATH: '/invitations', listPendingInvitationsForUser: async () => [] }));
-vi.mock('@/lib/billing/enforcement', () => ({ isBillingEnforcementEnabled: async () => false }));
+const mockEnforced = vi.fn(async (): Promise<boolean> => false);
+vi.mock('@/lib/billing/enforcement', () => ({ isBillingEnforcementEnabled: () => mockEnforced() }));
 vi.mock('@/lib/billing/entitlement-server', () => ({ ENTITLEMENT_MESSAGES: {}, getBrandEntitlement: vi.fn() }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceSupabaseClient: () => ({}) }));
 vi.mock('@/lib/auth/actions', () => ({ signOut: vi.fn() }));
@@ -79,5 +80,23 @@ describe('(app) layout sidebar lookups', () => {
 
     expect(shell?.props.healthSummaries).toEqual([]);
     expect(shell?.props.notificationCount).toBe(0);
+  });
+});
+
+describe('(app) layout signed out', () => {
+  it('renders none of the app, only the way to sign in and come back', async () => {
+    mockUser.mockResolvedValue(null);
+
+    const tree = await AppLayout({ children: 'private page' });
+
+    expect((tree as AnyElement).type).toHaveProperty('name', 'SignInRedirect');
+  });
+});
+
+describe('(app) layout billing lookup', () => {
+  it('still shows the screen when billing cannot be read', async () => {
+    mockEnforced.mockRejectedValueOnce(new Error('db down'));
+
+    await expect(AppLayout({ children: null })).resolves.toBeTruthy();
   });
 });

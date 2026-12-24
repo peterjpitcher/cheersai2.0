@@ -21,8 +21,10 @@ import {
   setBrandFeature,
   setSuperAdmin,
 } from '@/app/(app)/admin/actions';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { SignupsCardLoader } from '@/features/admin/signups-card-loader';
 import { FEATURE_LABELS, type BrandFeature } from '@/lib/auth/brand-features';
+import type { BrandRole } from '@/lib/auth/types';
 import { requestExportDownload, saveDownload } from '@/lib/export/download-request';
 
 /** Admin, Offboarding, Export data: a streamed download (src/app/api/admin/brand-export/route.ts). */
@@ -45,21 +47,36 @@ function Feedback({ error, ok }: { error?: string; ok?: string }) {
   return null;
 }
 
+function RoleSelect({ value, onChange, label }: { value: BrandRole; onChange: (role: BrandRole) => void; label: string }) {
+  return (
+    <label className="mt-2 flex items-center gap-2 text-sm" style={{ color: 'var(--c-ink)' }}>
+      {label}
+      <select
+        className="min-h-11 rounded border px-2 text-base md:min-h-8 md:text-sm"
+        style={CARD_STYLE}
+        value={value}
+        onChange={(e) => onChange(e.target.value === 'owner' ? 'owner' : 'member')}
+      >
+        <option value="member">Member</option>
+        <option value="owner">Owner</option>
+      </select>
+    </label>
+  );
+}
+
 function CreateBrandForm() {
   const router = useRouter();
   const { pending: isPending, run: start } = useAction();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [timezone, setTimezone] = useState('Europe/London');
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
 
   return (
     <div className={CARD} style={CARD_STYLE}>
       <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--c-ink)' }}>Create brand</h2>
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className="grid gap-2 sm:grid-cols-2">
         <input className={INPUT} style={CARD_STYLE} placeholder="Brand name" value={name} onChange={(e) => setName(e.target.value)} />
         <input className={INPUT} style={CARD_STYLE} placeholder="Contact email" value={email} onChange={(e) => setEmail(e.target.value)} />
-        <input className={INPUT} style={CARD_STYLE} placeholder="Timezone" value={timezone} onChange={(e) => setTimezone(e.target.value)} />
       </div>
       <button
         type="button"
@@ -69,7 +86,7 @@ function CreateBrandForm() {
         onClick={() =>
           start(async () => {
             setMsg({});
-            const r = await createBrand({ name, email, timezone });
+            const r = await createBrand({ name, email });
             if (r.success) {
               setName(''); setEmail('');
               setMsg({ ok: 'Brand created.' });
@@ -90,6 +107,7 @@ function InviteForm({ brands }: { brands: AdminBrand[] }) {
   const { pending: isPending, run: start } = useAction();
   const [email, setEmail] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [role, setRole] = useState<BrandRole>('member');
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
 
   function toggle(id: string) {
@@ -115,6 +133,7 @@ function InviteForm({ brands }: { brands: AdminBrand[] }) {
           ))}
         </div>
       </fieldset>
+      <RoleSelect value={role} onChange={setRole} label="Join as" />
       <button
         type="button"
         disabled={isPending}
@@ -123,9 +142,9 @@ function InviteForm({ brands }: { brands: AdminBrand[] }) {
         onClick={() =>
           start(async () => {
             setMsg({});
-            const r = await inviteUser({ email, accountIds: [...selected] });
+            const r = await inviteUser({ email, accountIds: [...selected], role });
             if (r.success) {
-              setEmail(''); setSelected(new Set());
+              setEmail(''); setSelected(new Set()); setRole('member');
               setMsg({ ok: 'Invite sent.' });
               router.refresh();
             } else setMsg({ error: r.error });
@@ -389,7 +408,7 @@ function BrandFeaturesCard({ brands }: { brands: AdminBrand[] }) {
     <div className={CARD} style={CARD_STYLE}>
       <h2 className='mb-1 text-sm font-semibold' style={{ color: 'var(--c-ink)' }}>Brand features</h2>
       <p className='mb-3 text-xs' style={{ color: 'var(--c-ink-3)' }}>
-        Paid ads, tournaments, the management app import, Google posting, LinkedIn and Pinterest are off for new brands. Switch them on per brand. Google posting is for your own profiles only. LinkedIn and Pinterest do nothing until they are built.
+        Paid ads, tournaments, the management app import, Google posting, LinkedIn and Pinterest are off for new brands. Switch them on per brand. Google posting is for your own profiles only. LinkedIn and Pinterest let a brand connect and post there.
       </p>
       <div className='overflow-x-auto'>
         <table className='w-full text-left'>
@@ -569,6 +588,9 @@ function UserRow({ user, brands }: { user: AdminUser; brands: AdminBrand[] }) {
   const { pending: isPending, run: start } = useAction();
   const [assignTo, setAssignTo] = useState('');
   const [linkMsg, setLinkMsg] = useState<{ error?: string; ok?: string }>({});
+  const [role, setRole] = useState<BrandRole>('member');
+  const { confirm, confirmDialog } = useConfirm();
+  const who = user.email ?? 'this person';
   const brandName = (id: string) => brands.find((b) => b.accountId === id)?.name ?? id;
   const unassigned = brands.filter((b) => !b.archivedAt && !user.brandIds.includes(b.accountId));
 
@@ -579,6 +601,39 @@ function UserRow({ user, brands }: { user: AdminUser; brands: AdminBrand[] }) {
       if (r.success) router.refresh();
       else setLinkMsg({ error: r.error ?? 'That change could not be saved. Please try again.' });
     });
+  }
+
+  async function grant(accountId: string) {
+    const confirmed = await confirm({
+      title: `Give ${who} access to ${brandName(accountId)}?`,
+      description:
+        role === 'owner'
+          ? 'As an owner they can manage billing, people and connections, and export the data.'
+          : 'As a member they can create and schedule posts.',
+      confirmLabel: role === 'owner' ? 'Add as owner' : 'Add as member',
+    });
+    if (!confirmed) return;
+    run(() => assignMembership(user.userId, accountId, role));
+    setAssignTo('');
+    setRole('member');
+  }
+
+  async function revoke(accountId: string) {
+    const confirmed = await confirm({
+      title: `Remove ${who} from ${brandName(accountId)}?`,
+      description: 'They lose access to this brand straight away.',
+      confirmLabel: 'Remove access',
+    });
+    if (confirmed) run(() => revokeMembership(user.userId, accountId));
+  }
+
+  async function toggleAdmin() {
+    const confirmed = await confirm(
+      user.isSuperAdmin
+        ? { title: `Remove admin from ${who}?`, description: 'They will only see the brands they belong to.', confirmLabel: 'Remove admin rights' }
+        : { title: `Make ${who} an admin?`, description: 'An admin can see and change every brand, including billing and people.', confirmLabel: 'Give admin rights' },
+    );
+    if (confirmed) run(() => setSuperAdmin(user.userId, !user.isSuperAdmin));
   }
 
   return (
@@ -614,12 +669,12 @@ function UserRow({ user, brands }: { user: AdminUser; brands: AdminBrand[] }) {
               key={id}
               type="button"
               disabled={isPending}
-              className="rounded-full border px-2 py-0.5 text-xs"
+              className="min-h-11 rounded-full border px-2 py-0.5 text-xs md:min-h-0"
               style={CARD_STYLE}
               title="Revoke access"
-              onClick={() => run(() => revokeMembership(user.userId, id))}
+              onClick={() => void revoke(id)}
             >
-              {brandName(id)} ✕
+              {brandName(id)} ({user.roles?.[id] ?? 'member'}) ✕
             </button>
           ))}
           {user.brandIds.length === 0 && <span className="text-xs" style={{ color: 'var(--c-ink-3)' }}>none</span>}
@@ -639,10 +694,11 @@ function UserRow({ user, brands }: { user: AdminUser; brands: AdminBrand[] }) {
               disabled={isPending || !assignTo}
               className={`${BTN} border`}
               style={CARD_STYLE}
-              onClick={() => { if (assignTo) { run(() => assignMembership(user.userId, assignTo)); setAssignTo(''); } }}
+              onClick={() => { if (assignTo) void grant(assignTo); }}
             >
               Add
             </button>
+            <RoleSelect value={role} onChange={setRole} label="as" />
           </div>
         )}
       </td>
@@ -652,10 +708,11 @@ function UserRow({ user, brands }: { user: AdminUser; brands: AdminBrand[] }) {
           disabled={isPending}
           className={`${BTN} border`}
           style={CARD_STYLE}
-          onClick={() => run(() => setSuperAdmin(user.userId, !user.isSuperAdmin))}
+          onClick={() => void toggleAdmin()}
         >
           {user.isSuperAdmin ? 'Remove admin' : 'Make admin'}
         </button>
+        {confirmDialog}
       </td>
     </tr>
   );

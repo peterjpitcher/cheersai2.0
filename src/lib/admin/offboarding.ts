@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+import { hasLiveCheersSubscription } from '@/lib/billing/reconcile';
 import { expireLinkPage } from '@/lib/link-in-bio/cache';
 import { countCampaignsThatCanSpend } from '@/lib/campaigns/live-spend';
 import { MEDIA_BUCKET } from '@/lib/constants';
@@ -37,8 +38,6 @@ export const PURGE_AFTER_DAYS = 30;
 
 /** Rows per read. PostgREST caps a response (1000 by default), so larger sets are paged. */
 const PAGE = 1000;
-
-const LIVE_SUBSCRIPTION_STATUSES = ['trialing', 'active', 'past_due', 'unpaid', 'incomplete', 'paused'];
 
 type Service = SupabaseClient;
 
@@ -84,13 +83,9 @@ export async function offboardBrand(
   if (!account) return { error: 'Brand not found.' };
   if (account.offboarded_at) return { error: 'This brand has already been offboarded.' };
 
-  const { count: liveSubscriptions, error: subError } = await service
-    .from('subscriptions')
-    .select('stripe_subscription_id', { count: 'exact', head: true })
-    .eq('account_id', accountId)
-    .in('status', LIVE_SUBSCRIPTION_STATUSES);
-  if (subError) throw new Error(`subscriptions lookup failed: ${subError.message}`);
-  if ((liveSubscriptions ?? 0) > 0) {
+  // Asks Stripe as well as our rows, so a missed webhook cannot let a brand
+  // that is still billed be archived. A failed check throws: nothing is changed.
+  if (await hasLiveCheersSubscription(service, accountId)) {
     return { error: 'Cancel the brand\'s Stripe subscription first, then offboard.' };
   }
 

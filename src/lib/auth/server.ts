@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 
 import { readActiveBrandCookie } from '@/lib/auth/active-brand';
+import { assertPageBrand } from '@/lib/auth/brand-guard';
 import { AuthDependencyError } from '@/lib/auth/errors';
 import { isSuperAdmin, loadBrands, NO_FEATURES, resolveActiveBrand } from '@/lib/auth/membership';
 import type { AppUser, AuthContext } from '@/lib/auth/types';
@@ -85,18 +86,23 @@ export async function getCurrentUser(): Promise<AppUser | null> {
  * active brand.
  *
  * Per AUTH-07: server actions must re-verify auth server-side.
+ *
+ * An action is also refused when its page was showing a different brand
+ * (assertPageBrand).
  */
 export async function requireAuthContext(): Promise<AuthContext> {
   const user = await getCurrentUser();
 
   if (!user) {
-    redirect('/auth/login');
+    redirect('/login');
   }
 
   // Authenticated but assigned no brand -> a distinct state from "logged out".
   if (!user.activeAccountId) {
     redirect('/no-access');
   }
+
+  await assertPageBrand(user.activeAccountId);
 
   // Service-role client for writes -- bypasses RLS. Tenant isolation is enforced
   // by the verified active-brand accountId, never a caller-supplied value.

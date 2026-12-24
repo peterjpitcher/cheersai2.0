@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { env } from "@/env";
 import { sendEmail } from "@/lib/email/resend";
+import { CONTACT } from "@/lib/legal/company";
 import { createLogger } from "@/lib/logging";
 import { noStore, readSignedRequest } from "@/lib/meta/callback-request";
 import {
@@ -29,7 +30,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const logger = createLogger("meta-data-deletion");
-const CONTACT = "peter@orangejelly.co.uk";
+const CONTACT_EMAIL = CONTACT.email;
 
 function statusUrl(code: string): string {
   const base = env.client.NEXT_PUBLIC_SITE_URL.replace(/\/+$/, "");
@@ -129,7 +130,7 @@ export async function GET(request: Request): Promise<NextResponse> {
   }
 
   if (!outcome) {
-    return noStore({ confirmation_code: code, status: "not_found", detail: "No deletion request was found for this code.", contact: CONTACT }, 404);
+    return noStore({ confirmation_code: code, status: "not_found", detail: "No deletion request was found for this code.", contact: CONTACT_EMAIL }, 404);
   }
 
   const detail =
@@ -145,6 +146,6 @@ export async function GET(request: Request): Promise<NextResponse> {
     completed: outcome.status !== "failed",
     requested_at: outcome.createdAt,
     detail,
-    contact: CONTACT,
+    contact: CONTACT_EMAIL,
   });
 }

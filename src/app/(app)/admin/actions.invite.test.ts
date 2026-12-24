@@ -65,7 +65,7 @@ describe('inviteUser', () => {
     expect(result).toEqual({ success: true });
     expect(mockGenerateLink).toHaveBeenCalledWith({ type: 'invite', email: INVITE.email });
     expect(mockUpsert).toHaveBeenCalledWith(
-      [{ account_id: BRAND_ID, user_id: NEW_USER_ID, created_by: ADMIN_ID }],
+      [{ account_id: BRAND_ID, user_id: NEW_USER_ID, role: 'member', created_by: ADMIN_ID }],
       { onConflict: 'account_id,user_id' },
     );
 
@@ -76,6 +76,13 @@ describe('inviteUser', () => {
     expect(sent.html).toContain('The New Venue');
     // Brand access is written before the email goes out.
     expect(mockUpsert.mock.invocationCallOrder[0]).toBeLessThan(mockSendEmail.mock.invocationCallOrder[0]);
+  });
+
+  it('adds them as an owner only when owner is chosen, and keeps the address out of the audit', async () => {
+    await inviteUser({ ...INVITE, role: 'owner' });
+
+    expect(mockUpsert.mock.calls[0]?.[0]).toEqual([expect.objectContaining({ role: 'owner' })]);
+    expect(JSON.stringify(mockLogAdminEvent.mock.calls)).not.toContain(INVITE.email);
   });
 
   it('sends nothing and tells the admin when brand access cannot be saved', async () => {

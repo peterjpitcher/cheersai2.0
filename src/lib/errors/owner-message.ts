@@ -7,7 +7,7 @@
  * detail. Matched by name, not instanceof, so a test that mocks the module
  * defining one of them still works.
  */
-const OWNER_READABLE_ERRORS = new Set(['EntitlementError', 'OwnerRequiredError', 'FeatureUnavailableError', 'OwnerError', 'LinkInBioInputError']);
+const OWNER_READABLE_ERRORS = new Set(['EntitlementError', 'OwnerRequiredError', 'FeatureUnavailableError', 'OwnerError', 'LinkInBioInputError', 'BrandSwitchedError']);
 
 /** A failure with a message written for owners, so it may be shown as it is. */
 export class OwnerError extends Error {

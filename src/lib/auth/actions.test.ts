@@ -8,6 +8,8 @@ const mockSignInWithOtp = vi.fn();
 const mockSignInWithPassword = vi.fn();
 const mockGetUser = vi.fn();
 const mockUpdateUser = vi.fn();
+const mockSignOut = vi.fn();
+const mockConsume = vi.fn();
 vi.mock('@/lib/supabase/server', () => ({
   createServerSupabaseClient: vi.fn(async () => ({
     auth: {
@@ -15,6 +17,7 @@ vi.mock('@/lib/supabase/server', () => ({
       signInWithPassword: mockSignInWithPassword,
       getUser: mockGetUser,
       updateUser: mockUpdateUser,
+      signOut: mockSignOut,
     },
   })),
 }));
@@ -53,6 +56,7 @@ type Decision = { status: 'allowed' } | { status: 'limited'; retryAfterSeconds: 
 const mockCheckRateLimit = vi.fn<(...args: unknown[]) => Promise<Decision>>(async () => ({ status: 'allowed' }));
 vi.mock('@/lib/auth/rate-limit', () => ({
   checkAuthRateLimit: (...args: unknown[]) => mockCheckRateLimit(...args),
+  consumeAuthRateLimit: (...args: unknown[]) => mockConsume(...args),
   clientIpFromHeaders: (headers: Headers) => headers.get('x-forwarded-for') ?? 'unknown',
 }));
 const mockReport = vi.fn<(...args: unknown[]) => Promise<void>>(async () => {});
@@ -73,7 +77,7 @@ vi.mock('next/headers', () => ({
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('next/navigation', () => ({ redirect: vi.fn() }));
 
-const { sendMagicLink, signInWithPassword, setPassword, requestPasswordReset } = await import('@/lib/auth/actions');
+const { changePassword, sendMagicLink, signInWithPassword, setPassword, requestPasswordReset } = await import('@/lib/auth/actions');
 
 const COULD_NOT_FINISH = /could not finish this.*peter@orangejelly\.co\.uk/i;
 
@@ -153,14 +157,14 @@ describe('sendMagicLink', () => {
     knownConfirmedLogin();
     await sendMagicLink(form({ email: OWNER, next: 'https://evil.example/steal' }));
     const sent = mockSendEmail.mock.calls[0]?.[0] as { html: string };
-    expect(sent.html).toContain('type=magiclink&amp;next=%2Fdashboard');
+    expect(sent.html).toContain('type=magiclink&amp;next=%2Fplanner');
     expect(sent.html).not.toContain('evil.example');
   });
 
-  it('goes to the dashboard when the form names no next', async () => {
+  it('goes to the planner when the form names no next', async () => {
     knownConfirmedLogin();
     await sendMagicLink(form({ email: OWNER }));
-    expect((mockSendEmail.mock.calls[0]?.[0] as { html: string }).html).toContain('next=%2Fdashboard');
+    expect((mockSendEmail.mock.calls[0]?.[0] as { html: string }).html).toContain('next=%2Fplanner');
   });
 
   it('never creates a login: an unknown address gets the same answer and nothing is made or sent', async () => {
@@ -552,5 +556,35 @@ describe('requestPasswordReset', () => {
     expect(result.error).toMatch(COULD_NOT_FINISH);
     expect(mockGenerateLink).not.toHaveBeenCalled();
     expect(mockSendEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe('changePassword', () => {
+  const values = { current: 'old-password-123', password: 'new-password-456', confirm: 'new-password-456' };
+
+  beforeEach(() => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'u1', email: 'owner@pub.test' } }, error: null });
+    mockConsume.mockResolvedValue({ status: 'allowed' });
+    mockSignInWithPassword.mockResolvedValue({ error: null });
+    mockUpdateUser.mockResolvedValue({ error: null });
+    mockSignOut.mockResolvedValue({ error: null });
+  });
+
+  it('checks the current password, saves the new one and signs out other devices', async () => {
+    expect(await changePassword(form(values))).toEqual({ success: true });
+    expect(mockSignInWithPassword).toHaveBeenCalledWith({ email: 'owner@pub.test', password: 'old-password-123' });
+    expect(mockUpdateUser).toHaveBeenCalledWith({ password: 'new-password-456' });
+    expect(mockSignOut).toHaveBeenCalledWith({ scope: 'others' });
+  });
+
+  it.each([
+    ['a wrong current password', () => mockSignInWithPassword.mockResolvedValue({ error: { status: 400, message: 'no' } }), /current password is not right/],
+    ['too many tries', () => mockConsume.mockResolvedValue({ status: 'limited' }), /Too many attempts/],
+    ['a limiter that cannot answer', () => mockConsume.mockRejectedValue(new Error('down')), COULD_NOT_FINISH],
+  ])('changes nothing after %s', async (_name, arrange, message) => {
+    arrange();
+
+    expect((await changePassword(form(values))).error).toMatch(message);
+    expect(mockUpdateUser).not.toHaveBeenCalled();
   });
 });

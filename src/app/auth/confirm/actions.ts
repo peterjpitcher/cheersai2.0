@@ -50,7 +50,7 @@ export async function confirmEmailLink(formData: FormData): Promise<void> {
   }
 
   // redirect() throws, so it stays outside the try block.
-  if (outcome === 'link_problem') redirect('/login?error=confirmation_failed');
+  if (outcome === 'link_problem') redirect(`/login?error=confirmation_failed&type=${params.type}`);
   if (outcome === 'unavailable') redirect('/login?error=confirmation_unavailable');
   redirect(params.next);
 }

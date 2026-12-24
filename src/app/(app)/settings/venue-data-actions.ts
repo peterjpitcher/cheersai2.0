@@ -12,6 +12,7 @@ import {
   renderClosureConfirmationEmail,
   renderClosureRequestOperatorEmail,
 } from '@/lib/settings/closure-request';
+import { BrandSwitchedError } from '@/lib/auth/brand-guard';
 import { isBrandOwnerMember, ownerActionContext } from '@/lib/settings/owner-access';
 import { OWNER_DATA_MESSAGES } from '@/lib/settings/owner-data';
 import { reportSignupFailure } from '@/lib/signup/alerts';
@@ -81,7 +82,13 @@ async function failed(what: string, error: unknown, accountId: string | null): P
 }
 
 export async function requestVenueClosure(input: { accountId: string }): Promise<ClosureRequestResult> {
-  const ctx = await ownerActionContext();
+  let ctx;
+  try {
+    ctx = await ownerActionContext();
+  } catch (error) {
+    if (error instanceof BrandSwitchedError) return { error: OWNER_DATA_MESSAGES.brandSwitched };
+    throw error;
+  }
   if ('unavailable' in ctx) return failed('sign-in lookup', ctx.unavailable, null);
   const accountId = ctx.accountId;
   if (typeof input?.accountId !== 'string' || input.accountId !== accountId) return { error: OWNER_DATA_MESSAGES.brandSwitched };

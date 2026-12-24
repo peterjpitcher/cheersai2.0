@@ -1,4 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { cookies } from 'next/headers';
+
+import { HELD_COOKIE } from '@/lib/auth/action-signal';
 
 import { requireAuthContext } from '@/lib/auth/server';
 import type { AuthContext } from '@/lib/auth/types';
@@ -10,6 +13,7 @@ import {
   type EntitlementState,
   type StripeSubscriptionStatus,
 } from '@/lib/billing/entitlement';
+import { ENTITLEMENT_MESSAGES } from '@/lib/billing/messages';
 
 /**
  * Server side of brand entitlement (spec §4.1, decision D3).
@@ -29,12 +33,7 @@ export class EntitlementError extends Error {
   }
 }
 
-export const ENTITLEMENT_MESSAGES: Partial<Record<EntitlementState, string>> = {
-  lapsed: 'This brand is on hold because its subscription has lapsed. An owner can restart it from Billing.',
-  incomplete: 'This brand has not finished setting up billing yet. An owner can finish it from Billing.',
-  suspended: 'This brand is on hold. Contact Cheers support.',
-  archived: 'This brand has been closed.',
-};
+export { ENTITLEMENT_MESSAGES };
 
 export async function getBrandEntitlement(
   service: SupabaseClient,
@@ -86,7 +85,21 @@ export async function getBrandEntitlement(
 export async function assertEntitled(ctx: Pick<AuthContext, 'supabase' | 'accountId'>, capability: Capability): Promise<void> {
   if (!(await isBillingEnforcementEnabled(ctx.supabase))) return;
   const state = await getBrandEntitlement(ctx.supabase, ctx.accountId);
-  if (!can(state, capability)) throw new EntitlementError(state);
+  if (can(state, capability)) return;
+  await signalHeld(state);
+  throw new EntitlementError(state);
+}
+
+/**
+ * Tell the browser why, whatever the caller does with the error: a thrown
+ * message is hidden in production, so the screen would only say "try again".
+ */
+async function signalHeld(state: EntitlementState): Promise<void> {
+  try {
+    (await cookies()).set(HELD_COOKIE, state, { path: '/', maxAge: 60, sameSite: 'lax' });
+  } catch {
+    // Outside an action there is no cookie to set; the refusal still stands.
+  }
 }
 
 /** requireAuthContext() plus the entitlement check for `capability`. */

@@ -2,6 +2,7 @@ import { unstable_rethrow } from "next/navigation";
 
 import { PageHeader } from "@/components/layout/PageHeader";
 import { BrandVoiceForm } from "@/features/settings/brand-voice-form";
+import { PasswordForm } from "@/features/settings/password-form";
 import { PostingDefaultsForm } from "@/features/settings/posting-defaults-form";
 import { ManagementConnectionForm } from "@/features/settings/management-connection-form";
 import { LinkInBioSettingsSection } from "@/features/settings/link-in-bio";
@@ -234,6 +235,24 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
       </div>
 
       {billingFirst ? null : billingSection}
+
+      <section
+        id="password"
+        className="rounded-xl p-6 md:p-8 space-y-6"
+        style={{
+          backgroundColor: "var(--c-card)",
+          border: "1px solid var(--c-line)",
+          boxShadow: "var(--sh-sm)",
+        }}
+      >
+        <div className="space-y-1">
+          <h3 className="text-xl font-semibold" style={{ color: "var(--c-ink)" }}>Your password</h3>
+          <p className="text-sm" style={{ color: "var(--c-ink-3)" }}>
+            For your own sign-in, {user.email}. It is the same for every venue you belong to.
+          </p>
+        </div>
+        <PasswordForm />
+      </section>
 
       {showVenueDataSection ? (
         <section

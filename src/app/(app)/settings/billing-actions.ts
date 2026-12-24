@@ -7,6 +7,8 @@ import type Stripe from 'stripe';
 import { z } from 'zod';
 
 import { env } from '@/env';
+import { BrandSwitchedError } from '@/lib/auth/brand-guard';
+import { consumeAuthRateLimit } from '@/lib/auth/rate-limit';
 import { OwnerRequiredError, requireOwnerContext } from '@/lib/auth/roles';
 import type { AuthContext } from '@/lib/auth/types';
 import { isLiveSubscriptionStatus, type EntitlementState } from '@/lib/billing/entitlement';
@@ -73,7 +75,7 @@ async function ownerContext(): Promise<AuthContext | { error: string }> {
   try {
     return await requireOwnerContext();
   } catch (error) {
-    if (error instanceof OwnerRequiredError) return { error: error.message };
+    if (error instanceof OwnerRequiredError || error instanceof BrandSwitchedError) return { error: error.message };
     throw error;
   }
 }
@@ -212,6 +214,17 @@ async function expireOpenCheckouts(stripe: Stripe, customerId: string): Promise<
   }
 }
 
+/** Each billing button calls Stripe, so each press is counted per brand. Refuses if it cannot count. */
+async function pressRefusal(ctx: AuthContext): Promise<string | null> {
+  try {
+    const limit = await consumeAuthRateLimit('billing_action', { email: '', ip: '', accountId: ctx.accountId });
+    return limit.status === 'limited' ? 'Too many billing requests. Please wait a few minutes and try again.' : null;
+  } catch (error) {
+    logger.error('billing rate limit failed', error instanceof Error ? error : undefined, { accountId: ctx.accountId });
+    return `Billing is unavailable just now. ${TRY_AGAIN}`;
+  }
+}
+
 /** Start Stripe Checkout for the active brand. Returns the Checkout URL to send the owner to. */
 export async function startCheckout(
   input: { plan: SelfServePlanId; interval: BillingInterval } & BillingPageBrand,
@@ -228,6 +241,8 @@ export async function startCheckout(
   if (missingBillingEnv('checkout').length) return { error: BILLING_NOT_CONFIGURED_MESSAGE };
   const priceId = stripePriceIdFor(plan, interval);
   if (!priceId) return { error: BILLING_NOT_CONFIGURED_MESSAGE };
+  const tooMany = await pressRefusal(ctx);
+  if (tooMany) return { error: tooMany };
 
   try {
     const brand = await loadBrand(ctx);
@@ -296,6 +311,8 @@ export async function openBillingPortal(input: BillingPageBrand): Promise<Billin
   const switched = brandSwitched(ctx, input?.accountId);
   if (switched) return { error: switched };
   if (missingBillingEnv('portal').length) return { error: BILLING_NOT_CONFIGURED_MESSAGE };
+  const tooMany = await pressRefusal(ctx);
+  if (tooMany) return { error: tooMany };
 
   try {
     const brand = await loadBrand(ctx);
@@ -328,6 +345,8 @@ export async function checkBillingAgain(
   const switched = brandSwitched(ctx, input?.accountId);
   if (switched) return { error: switched };
   if (missingBillingEnv('reconcile').length) return { error: BILLING_NOT_CONFIGURED_MESSAGE };
+  const tooMany = await pressRefusal(ctx);
+  if (tooMany) return { error: tooMany };
 
   try {
     const result = await reconcileBrandFromStripe(ctx.accountId, { service: ctx.supabase });

@@ -1,6 +1,5 @@
 'use server';
 
-import { IANAZone } from 'luxon';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
@@ -17,7 +16,7 @@ import { missingBillingEnv } from '@/lib/billing/stripe';
 import { requireAuthContext } from '@/lib/auth/server';
 import { createLogger } from '@/lib/logging';
 import type { BrandFeature } from '@/lib/auth/features';
-import type { AuthContext } from '@/lib/auth/types';
+import type { AuthContext, BrandRole } from '@/lib/auth/types';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { generateIngestSecret, hashIngestSecret } from '@/lib/security/signing';
 import { toLoggableError } from '@/lib/logging/to-error';
@@ -45,18 +44,9 @@ const uuid = z.string().uuid();
 const createBrandSchema = z.object({
   name: z.string().trim().min(1, 'Brand name is required').max(120),
   email: z.string().trim().email('A valid contact email is required'),
-  timezone: z
-    .string()
-    .trim()
-    .default(DEFAULT_TIMEZONE)
-    .refine((tz) => IANAZone.isValidZone(tz), 'Invalid timezone'),
 });
 
-export async function createBrand(input: {
-  name: string;
-  email: string;
-  timezone?: string;
-}): Promise<ActionResult> {
+export async function createBrand(input: { name: string; email: string }): Promise<ActionResult> {
   const ctx = await requireSuperAdmin();
   if (!ctx) return { error: 'Forbidden.' };
 
@@ -70,7 +60,8 @@ export async function createBrand(input: {
     .insert({
       business_name: parsed.data.name,
       email: parsed.data.email,
-      timezone: parsed.data.timezone,
+      // Every venue runs on London time.
+      timezone: DEFAULT_TIMEZONE,
       created_by_user_id: ctx.user.id,
       // Legacy single-owner column, still NOT NULL on the live table. Access is by
       // account_members, not this; the connection-expiry alert emails this login, so
@@ -93,7 +84,7 @@ export async function createBrand(input: {
     actorUserId: ctx.user.id,
     action: 'create_brand',
     targetAccountId: data.id,
-    detail: { name: parsed.data.name, timezone: parsed.data.timezone },
+    detail: { name: parsed.data.name, timezone: DEFAULT_TIMEZONE },
   });
   revalidatePath('/admin');
   return { success: true };
@@ -103,18 +94,25 @@ export async function createBrand(input: {
 // assign / revoke membership
 // ---------------------------------------------------------------------------
 
-export async function assignMembership(userId: string, accountId: string): Promise<ActionResult> {
+/** A person added from Admin is a member unless the admin chooses otherwise. */
+const memberRoleSchema = z.enum(['owner', 'member']).default('member');
+
+export async function assignMembership(userId: string, accountId: string, role?: BrandRole): Promise<ActionResult> {
   const ctx = await requireSuperAdmin();
   if (!ctx) return { error: 'Forbidden.' };
   if (!uuid.safeParse(userId).success || !uuid.safeParse(accountId).success) {
     return { error: 'Invalid user or brand.' };
   }
 
+  const parsedRole = memberRoleSchema.safeParse(role);
+  if (!parsedRole.success) return { error: 'Choose owner or member.' };
+
+  // Adds only: someone who already has access keeps the role they have.
   const { error } = await ctx.supabase
     .from('account_members')
     .upsert(
-      { account_id: accountId, user_id: userId, created_by: ctx.user.id },
-      { onConflict: 'account_id,user_id' },
+      { account_id: accountId, user_id: userId, role: parsedRole.data, created_by: ctx.user.id },
+      { onConflict: 'account_id,user_id', ignoreDuplicates: true },
     );
   if (error) return { error: 'Could not grant access.' };
 
@@ -123,6 +121,7 @@ export async function assignMembership(userId: string, accountId: string): Promi
     action: 'assign_member',
     targetUserId: userId,
     targetAccountId: accountId,
+    detail: { role: parsedRole.data },
   });
   revalidatePath('/admin');
   return { success: true };
@@ -140,6 +139,9 @@ export async function revokeMembership(userId: string, accountId: string): Promi
     .delete()
     .eq('account_id', accountId)
     .eq('user_id', userId);
+  if (error?.code === '23514') {
+    return { error: 'They are the only owner of this brand. Make someone else an owner first.' };
+  }
   if (error) return { error: 'Could not revoke access.' };
 
   await recordAdminEvent({
@@ -252,11 +254,13 @@ export async function clearBookingIngestKey(accountId: string): Promise<ActionRe
 const inviteSchema = z.object({
   email: z.string().trim().email('A valid email is required'),
   accountIds: z.array(uuid).min(1, 'Select at least one brand'),
+  role: memberRoleSchema,
 });
 
 export async function inviteUser(input: {
   email: string;
   accountIds: string[];
+  role?: BrandRole;
 }): Promise<ActionResult> {
   const ctx = await requireSuperAdmin();
   if (!ctx) return { error: 'Forbidden.' };
@@ -285,6 +289,7 @@ export async function inviteUser(input: {
   const rows = parsed.data.accountIds.map((accountId) => ({
     account_id: accountId,
     user_id: newUserId,
+    role: parsed.data.role,
     created_by: ctx.user.id,
   }));
   const { error: memberError } = await ctx.supabase
@@ -320,7 +325,7 @@ export async function inviteUser(input: {
       actorUserId: ctx.user.id,
       action: 'invite_user',
       targetUserId: newUserId,
-      detail: { email: parsed.data.email, accountIds: parsed.data.accountIds },
+      detail: { accountIds: parsed.data.accountIds, role: parsed.data.role },
       result: 'failure',
     });
     revalidatePath('/admin');
@@ -334,7 +339,7 @@ export async function inviteUser(input: {
     actorUserId: ctx.user.id,
     action: 'invite_user',
     targetUserId: newUserId,
-    detail: { email: parsed.data.email, accountIds: parsed.data.accountIds },
+    detail: { accountIds: parsed.data.accountIds, role: parsed.data.role },
   });
   revalidatePath('/admin');
   return { success: true };

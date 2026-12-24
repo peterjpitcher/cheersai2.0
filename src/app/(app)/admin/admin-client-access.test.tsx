@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const setSuperAdmin = vi.fn();
+const revokeMembership = vi.fn(async () => ({ success: true }));
+const assignMembership = vi.fn(async () => ({ success: true }));
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('@/app/(app)/admin/actions', () => ({
   archiveBrand: vi.fn(),
-  assignMembership: vi.fn(),
+  assignMembership: (...args: unknown[]) => (assignMembership as (...a: unknown[]) => unknown)(...args),
   createBrand: vi.fn(),
   generateBookingKey: vi.fn(),
   disableBookingKey: vi.fn(),
@@ -15,7 +17,7 @@ vi.mock('@/app/(app)/admin/actions', () => ({
   offboardBrandAction: vi.fn(),
   purgeBrandAction: vi.fn(),
   resyncBrandFromStripe: vi.fn(),
-  revokeMembership: vi.fn(),
+  revokeMembership: (...args: unknown[]) => (revokeMembership as (...a: unknown[]) => unknown)(...args),
   sendPasswordLink: vi.fn(),
   setBillingOverride: vi.fn(),
   setBrandFeature: vi.fn(),
@@ -30,10 +32,36 @@ afterEach(() => cleanup());
 describe('admin user row', () => {
   it('says why when a change is refused', async () => {
     setSuperAdmin.mockResolvedValue({ error: 'The last administrator cannot be removed.' });
-    render(<AdminClient brands={[]} users={[{ userId: 'u1', email: 'a@b.test', isSuperAdmin: true, brandIds: [] }]} ingestEndpoint="https://example.test/ingest" />);
+    render(<AdminClient brands={[]} users={[{ userId: 'u1', email: 'a@b.test', isSuperAdmin: true, brandIds: [], roles: {} }]} ingestEndpoint="https://example.test/ingest" />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove admin' }));
+    expect(setSuperAdmin).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove admin rights' }));
 
     expect(await screen.findByText('The last administrator cannot be removed.')).toBeTruthy();
+  });
+
+  const person = { userId: 'u2', email: 'c@d.test', isSuperAdmin: false, brandIds: ['b1'], roles: { b1: 'owner' as const } };
+  const brand = (accountId: string, name: string) => ({ accountId, name, archivedAt: null, features: {}, billing: { state: 'comped', heldPosts: 0, override: null, subscription: null } }) as never;
+
+  it('shows the role and asks before removing access', async () => {
+    render(<AdminClient brands={[brand('b1', 'The Crown')]} users={[person]} ingestEndpoint="https://example.test/ingest" />);
+
+    fireEvent.click(screen.getByRole('button', { name: /The Crown \(owner\)/ }));
+    expect(revokeMembership).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove access' }));
+
+    await waitFor(() => expect(revokeMembership).toHaveBeenCalledWith('u2', 'b1'));
+  });
+
+  it('adds someone as a member unless owner is chosen, after asking', async () => {
+    render(<AdminClient brands={[brand('b1', 'The Crown'), brand('b2', 'The Bell')]} users={[person]} ingestEndpoint="https://example.test/ingest" />);
+
+    fireEvent.change(screen.getByLabelText('Grant brand access'), { target: { value: 'b2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(assignMembership).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add as member' }));
+
+    await waitFor(() => expect(assignMembership).toHaveBeenCalledWith('u2', 'b2', 'member'));
   });
 });

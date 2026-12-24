@@ -18,6 +18,7 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 
+import { assertPageBrand, BrandSwitchedError } from "@/lib/auth/brand-guard";
 import { getCurrentUser } from "@/lib/auth/server";
 import { getRateLimitKey, isRateLimited } from "@/lib/auth/rate-limit";
 import { createServiceSupabaseClient } from "@/lib/supabase/service";
@@ -64,6 +65,13 @@ export async function POST(request: NextRequest): Promise<Response> {
   const accountId = user.activeAccountId;
   if (!accountId) {
     return json({ error: "No active brand" }, 403);
+  }
+
+  try {
+    await assertPageBrand(accountId);
+  } catch (error) {
+    if (error instanceof BrandSwitchedError) return json({ error: error.message }, 409);
+    throw error;
   }
 
   // Each import downloads and re-renders several megabytes, so it is capped per

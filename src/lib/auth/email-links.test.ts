@@ -120,11 +120,11 @@ describe('buildAuthConfirmUrl', () => {
     expect(() => buildAuthConfirmUrl({ siteUrl: SITE, tokenHash: '', type: 'recovery' })).toThrow();
   });
 
-  it('sends a magic link to the dashboard by default, never to set-password', () => {
+  it('sends a magic link to the planner by default, never to set-password', () => {
     const url = new URL(buildAuthConfirmUrl({ siteUrl: SITE, tokenHash: 'abc123', type: 'magiclink' }));
     expect(url.pathname).toBe('/auth/confirm');
     expect(url.searchParams.get('type')).toBe('magiclink');
-    expect(url.searchParams.get('next')).toBe('/dashboard');
+    expect(url.searchParams.get('next')).toBe('/planner');
   });
 });
 
@@ -168,7 +168,7 @@ describe('auth email templates (fixture render)', () => {
   // Supabase sets how long these links last (one hour or less in production),
   // so no email promises a duration.
   it.each([
-    ['invite', () => renderInviteEmail({ link, brandNames: ['The Anchor'] }), 'If it has expired, ask the person who invited you to send a new one.'],
+    ['invite', () => renderInviteEmail({ link, brandNames: ['The Anchor'] }), 'If it has expired, ask the person who invited you to send a new one, or use "Forgot password"'],
     [
       'password reset',
       () => renderPasswordResetEmail({ link }),
