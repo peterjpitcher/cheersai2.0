@@ -8,6 +8,8 @@ import { publishFailureText } from "@/lib/publishing/failure-messages";
 import { tryCreateServiceSupabaseClient } from "@/lib/supabase/service";
 import { verifyCronAuth } from "@/lib/security/cron-auth";
 
+import { isUnconfirmedJob } from "../../../../../supabase/functions/_shared/publish-unconfirmed";
+
 export const dynamic = "force-dynamic";
 
 // Idempotency categories stored in the notifications table (with metadata.job_id)
@@ -22,6 +24,7 @@ const FAILURE_WINDOW_HOURS = 2;
 // DB row shapes returned by the queries below
 type FailedJobRow = {
   id: string;
+  status: string;
   /** What the publish-queue edge function writes: Meta's own text, never shown to the owner. */
   last_error: string | null;
   /** What the Next.js publish path and the worker's refusals write. */
@@ -71,8 +74,9 @@ async function notifyFailures(): Promise<{
   // Fetch recently-failed publish jobs
   const { data: failedJobs, error: jobsError } = await service
     .from("publish_jobs")
-    .select("id, last_error, error_message, error_code, content_item_id, updated_at")
-    .eq("status", "failed")
+    .select("id, status, last_error, error_message, error_code, content_item_id, updated_at")
+    // "uncertain" is a send that could not be confirmed: the owner is asked about it.
+    .in("status", ["failed", "uncertain"])
     // An archived or auto-resolved failure needs no email; archiving also
     // bumps updated_at, which would otherwise look like a new failure.
     .is("resolved_at", null)
@@ -179,7 +183,15 @@ async function notifyFailures(): Promise<{
         errorCode: job.error_code,
       });
 
-      const html = `
+      const unconfirmed = isUnconfirmedJob(job);
+      const unconfirmedHtml = `
+<p>${escapeHtml(greeting)}</p>
+<p>We could not confirm that one of your posts reached <strong>${escapeHtml(platformLabel)}</strong>. We have not sent it again, so that it cannot appear twice.</p>
+<p>Check ${escapeHtml(platformLabel)}, then <a href="${env.client.NEXT_PUBLIC_SITE_URL}/planner/${job.content_item_id}">tell us whether it is there</a>.</p>
+<p>Cheers by Orange Jelly</p>
+`.trim();
+
+      const failedHtml = `
 <p>${escapeHtml(greeting)}</p>
 <p>We were unable to publish one of your posts to <strong>${escapeHtml(platformLabel)}</strong>.</p>
 ${failureText ? `<p>${escapeHtml(failureText)}</p>` : ""}
@@ -192,8 +204,8 @@ ${failureText ? `<p>${escapeHtml(failureText)}</p>` : ""}
 
       await sendEmail({
         to: account.email,
-        subject: "Post failed to publish: action needed",
-        html,
+        subject: unconfirmed ? "Did this post go out? Please check" : "Post failed to publish: action needed",
+        html: unconfirmed ? unconfirmedHtml : failedHtml,
       });
 
       // Record the send so later runs of this cron skip the job. Without this
@@ -209,6 +221,12 @@ ${failureText ? `<p>${escapeHtml(failureText)}</p>` : ""}
         // Without the record the next run emails the owner again.
         errors++;
         console.error(`[notify-failures] Failed to record sent email for job ${job.id}:`, sentRecordError.message);
+      }
+
+      // The worker has already raised the in-app question for an unconfirmed send.
+      if (unconfirmed) {
+        emailed++;
+        continue;
       }
 
       // ── Record the notification via shared helper ────────────────────────

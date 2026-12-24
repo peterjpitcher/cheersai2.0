@@ -6,6 +6,8 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+import { UNCONFIRMED_ERROR_CODE, UNCONFIRMED_LEFT_ERROR_CODE } from '../../../supabase/functions/_shared/publish-unconfirmed';
+
 /** Content statuses a post may be changed in. */
 export const EDITABLE_CONTENT_STATUSES: readonly string[] = ['draft', 'scheduled', 'queued', 'failed'];
 
@@ -15,13 +17,7 @@ export const SENT_JOB_STATUSES: readonly string[] = ['succeeded', 'published', '
 /** Jobs that have sent nothing, so may be removed or put back in the queue. */
 export const UNSENT_JOB_STATUSES: readonly string[] = ['queued', 'scheduled', 'pending', 'failed', 'held'];
 
-/**
- * The publish worker's codes for a send whose outcome is unknown: Meta may or
- * may not have the post. Kept in step with the worker's own constants.
- */
-export const UNCONFIRMED_ERROR_CODE = 'SEND_UNCONFIRMED';
-/** The owner chose to leave an unconfirmed post as it is. */
-export const UNCONFIRMED_LEFT_ERROR_CODE = 'SEND_UNCONFIRMED_LEFT';
+export { UNCONFIRMED_ERROR_CODE, UNCONFIRMED_LEFT_ERROR_CODE };
 
 export interface PublishJobState {
   id: string;

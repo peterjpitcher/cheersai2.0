@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PlannerContentDetail } from "@/lib/planner/data";
 
+import { UNCONFIRMED_LEFT_MESSAGE } from "../../../../../supabase/functions/_shared/publish-unconfirmed";
+
 const CONTENT_ID = "0b6f5f4e-1c2d-4a3b-9e8f-7a6b5c4d3e2f";
 
 const getPlannerContentDetail = vi.hoisted(() => vi.fn());
@@ -14,6 +16,9 @@ vi.mock("@/lib/planner/data", () => ({ getPlannerContentDetail }));
 vi.mock("@/lib/auth/server", () => ({
   getCurrentUser: vi.fn().mockResolvedValue({ businessName: "The Test Arms" }),
 }));
+// The "Did this post go out?" question reads the database and has its own tests.
+const UnconfirmedSendSection = vi.hoisted(() => vi.fn(async () => null));
+vi.mock("@/features/planner/unconfirmed-send-section", () => ({ UnconfirmedSendSection }));
 vi.mock("@/lib/google-posts/post-section", () => ({ getGooglePostSection }));
 vi.mock("@/features/planner/google-version-section", () => ({
   GoogleVersionSection: ({ section }: { section: { kind: string } }) => (
@@ -38,7 +43,9 @@ vi.mock("@/features/planner/planner-media-swap-button", () => ({ PlannerMediaSwa
 vi.mock("@/features/planner/belongs-to-card", () => ({ BelongsToCard: () => <div /> }));
 vi.mock("@/components/media/media-frame", () => ({ MediaFrameImage: () => <div />, MediaFrameVideo: () => <div /> }));
 vi.mock("@/features/planner/planner-post-actions", () => ({
-  PublishNowButton: ({ label = "Publish now" }: { label?: string }) => <button type="button">{label}</button>,
+  PublishNowButton: ({ label = "Publish now", confirmMessage }: { label?: string; confirmMessage?: string }) => (
+    <button type="button" data-confirm={confirmMessage}>{label}</button>
+  ),
   CancelPostButton: () => <button type="button">Cancel this post</button>,
 }));
 
@@ -127,6 +134,22 @@ describe("planner post page actions", () => {
     const footer = screen.getByRole("contentinfo");
     expect(within(footer).getAllByRole("button").map((b) => b.textContent)).toEqual(["Cancel this post"]);
     expect(buttonLabels()).not.toContain("Publish now");
+  });
+
+  it("says plainly that a post left unconfirmed may be out, and warns before sending it again", async () => {
+    await renderPage(makeDetail({ status: "failed", lastError: UNCONFIRMED_LEFT_MESSAGE }));
+
+    expect(screen.getByRole("heading", { name: "We could not confirm this post went out." })).toBeInTheDocument();
+    expect(screen.queryByText(/accept this post/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Send it again" }).getAttribute("data-confirm")).toContain("twice");
+  });
+
+  it("asks the unconfirmed-send question about this post", async () => {
+    await renderPage(makeDetail({ status: "publishing", platform: "instagram" }));
+
+    expect(UnconfirmedSendSection).toHaveBeenCalledWith(
+      { contentId: expect.any(String), platform: "instagram", status: "publishing" },
+    );
   });
 
   it.each(["publishing", "posted"] as const)("offers no footer actions on a %s post", async (status) => {

@@ -25,6 +25,7 @@ export async function publishToFacebook({
   auth,
   connectionMetadata,
   placement,
+  beforePublish,
 }: ProviderPublishRequest): Promise<ProviderPublishResult> {
   if (!auth.accessToken) {
     throw new Error("Missing Facebook access token");
@@ -103,6 +104,7 @@ export async function publishToFacebook({
     publishForm.set("photo_id", photoId);
     publishForm.set("access_token", auth.accessToken);
 
+    await beforePublish?.({ photoId });
     const response = await fetch(publishUrl, {
       method: "POST",
       body: publishForm,
@@ -153,6 +155,7 @@ export async function publishToFacebook({
       access_token: auth.accessToken,
     });
 
+    await beforePublish?.({});
     const response = await fetch(publishUrl, {
       method: "POST",
       body: params,
@@ -175,6 +178,7 @@ export async function publishToFacebook({
       access_token: auth.accessToken,
     });
 
+    await beforePublish?.({});
     const response = await fetch(feedUrl, {
       method: "POST",
       body: params,

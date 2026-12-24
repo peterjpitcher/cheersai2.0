@@ -166,3 +166,57 @@ describe("publishToFacebook story placement", () => {
     expect(serialised).not.toContain(PAGE_TOKEN);
   });
 });
+
+describe("publishToFacebook and the point of no return", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function load() {
+    vi.resetModules();
+    vi.stubGlobal("Deno", { env: { get: () => undefined } });
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    return import("../supabase/functions/publish-queue/providers/facebook");
+  }
+
+  const notRecorded = () => Promise.reject(new Error("not recorded"));
+
+  it.each([
+    ["a photo post", [{ id: "m", url: "https://cdn.example.com/a.jpg", mediaType: "image" as const }]],
+    ["a text post", []],
+  ])("makes no call for %s when beforePublish fails", async (_name, media) => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const { publishToFacebook } = await load();
+    const feed = storyRequest({ placement: "feed", beforePublish: notRecorded });
+
+    await expect(publishToFacebook({ ...feed, payload: { ...feed.payload, media, placement: "feed" } }))
+      .rejects.toThrow("not recorded");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("uploads a story photo but does not publish it when beforePublish fails", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(mediaResponse())
+      .mockResolvedValueOnce(graphResponse(200, { id: "photo-1" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { publishToFacebook } = await load();
+
+    await expect(publishToFacebook(storyRequest({ beforePublish: notRecorded }))).rejects.toThrow("not recorded");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["a photo post", [{ id: "m", url: "https://cdn.example.com/a.jpg", mediaType: "image" as const }]],
+    ["a text post", []],
+  ])("calls the publishing endpoint once for %s when the answer is lost", async (_name, media) => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
+    vi.stubGlobal("fetch", fetchMock);
+    const { publishToFacebook } = await load();
+    const feed = storyRequest({ placement: "feed" });
+
+    await expect(publishToFacebook({ ...feed, payload: { ...feed.payload, media, placement: "feed" } }))
+      .rejects.toThrow("fetch failed");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

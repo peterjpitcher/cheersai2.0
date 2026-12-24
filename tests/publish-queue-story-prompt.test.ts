@@ -111,6 +111,7 @@ function setUpScenario(options: ScenarioOptions) {
     // 2. Lock
     mockSupabase.from.mockReturnValueOnce({
         update: vi.fn().mockReturnThis(),
+        lte: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
         select: vi.fn().mockReturnThis(),
         maybeSingle: vi.fn().mockResolvedValue({ data: { id: "job-1" }, error: null }),

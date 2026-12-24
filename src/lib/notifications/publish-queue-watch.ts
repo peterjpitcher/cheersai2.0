@@ -16,8 +16,103 @@ import { sendEmail } from '@/lib/email/resend';
 const STALE_AFTER_MS = 10 * 60 * 1000;
 const ALERT_EVERY_MS = 60 * 60 * 1000;
 const ALERT_ACTION = 'operator_publish_queue_stale_alert';
+const VERSION_ALERT_ACTION = 'operator_publish_queue_version_alert';
+/** A release deploys the app and the function separately, so a short gap is normal. */
+const MISMATCH_AFTER_MS = 15 * 60 * 1000;
+/** Its own row in worker_heartbeats, apart from the sender's heartbeat. */
+const VERSION_ROW = 'publish-queue-version';
+
+interface VersionState {
+  running: string;
+  expected: string;
+  mismatchSince: string | null;
+}
 
 export type PublishQueueWatchResult = 'healthy' | 'alerted' | 'already_alerted';
+
+async function alertedWithinTheHour(service: SupabaseClient, action: string, now: Date): Promise<boolean> {
+  const { data, error } = await service
+    .from('admin_audit')
+    .select('id')
+    .eq('action', action)
+    .gt('created_at', new Date(now.getTime() - ALERT_EVERY_MS).toISOString())
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(`admin_audit lookup failed: ${error.message}`);
+  return Boolean(data);
+}
+
+async function readVersionState(service: SupabaseClient): Promise<VersionState | null> {
+  const { data, error } = await service
+    .from('worker_heartbeats')
+    .select('metadata')
+    .eq('name', VERSION_ROW)
+    .maybeSingle<{ metadata: VersionState | null }>();
+  if (error) throw new Error(`worker_heartbeats lookup failed: ${error.message}`);
+  return data?.metadata ?? null;
+}
+
+/**
+ * Called by publish-scheduler with the version that answered, to remember since
+ * when it has differed from the one this app expects.
+ */
+export async function recordPublishQueueVersion(
+  service: SupabaseClient,
+  running: string,
+  expected: string,
+  now: Date = new Date(),
+): Promise<void> {
+  const nowIso = now.toISOString();
+  const mismatchSince = running === expected ? null : ((await readVersionState(service))?.mismatchSince ?? nowIso);
+  const { error } = await service
+    .from('worker_heartbeats')
+    .upsert(
+      { name: VERSION_ROW, last_run_at: nowIso, updated_at: nowIso, metadata: { running, expected, mismatchSince } },
+      { onConflict: 'name' },
+    );
+  if (error) throw new Error(`worker_heartbeats write failed: ${error.message}`);
+}
+
+/** Emails the operator when the deployed function has been out of step for more than 15 minutes. */
+export async function watchPublishQueueVersion(
+  service: SupabaseClient,
+  now: Date = new Date(),
+): Promise<PublishQueueWatchResult> {
+  const state = await readVersionState(service);
+  const sinceMs = Date.parse(state?.mismatchSince ?? '');
+  if (!state || !Number.isFinite(sinceMs) || now.getTime() - sinceMs <= MISMATCH_AFTER_MS) return 'healthy';
+  if (await alertedWithinTheHour(service, VERSION_ALERT_ACTION, now)) return 'already_alerted';
+
+  const to = env.server.OPERATOR_ALERT_EMAIL;
+  if (!to) throw new Error('OPERATOR_ALERT_EMAIL is not set; cannot send operator alert.');
+
+  await sendEmail({
+    to,
+    subject: '[Cheers operator] The publish-queue function is not the version the app expects',
+    html: `
+<p>Since ${londonTime(sinceMs)} the publish-queue function has not matched the app. It reports ${escapeHtml(state.running)} and the app expects ${escapeHtml(state.expected)}.</p>
+<p>Deploy the publish-queue function from the main branch.</p>
+<p>While this carries on you will get at most one of these emails an hour.</p>
+`.trim(),
+    required: true,
+  });
+  await logAdminEvent({
+    actorUserId: null,
+    action: VERSION_ALERT_ACTION,
+    detail: { running: state.running, expected: state.expected, since: state.mismatchSince },
+  });
+  return 'alerted';
+}
+
+function londonTime(ms: number): string {
+  return DateTime.fromMillis(ms, { zone: DEFAULT_TIMEZONE })
+    .setLocale('en-GB')
+    .toFormat("cccc d LLLL yyyy 'at' HH:mm ZZZZ");
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
 
 export async function watchPublishQueueHeartbeat(
   service: SupabaseClient,
@@ -34,24 +129,14 @@ export async function watchPublishQueueHeartbeat(
   const hasRun = Number.isFinite(lastRunMs);
   if (hasRun && now.getTime() - lastRunMs <= STALE_AFTER_MS) return 'healthy';
 
-  const { data: recentAlert, error: auditError } = await service
-    .from('admin_audit')
-    .select('id')
-    .eq('action', ALERT_ACTION)
-    .gt('created_at', new Date(now.getTime() - ALERT_EVERY_MS).toISOString())
-    .limit(1)
-    .maybeSingle();
-  if (auditError) throw new Error(`admin_audit lookup failed: ${auditError.message}`);
-  if (recentAlert) return 'already_alerted';
+  if (await alertedWithinTheHour(service, ALERT_ACTION, now)) return 'already_alerted';
 
   const to = env.server.OPERATOR_ALERT_EMAIL;
   if (!to) throw new Error('OPERATOR_ALERT_EMAIL is not set; cannot send operator alert.');
 
   const minutes = hasRun ? Math.floor((now.getTime() - lastRunMs) / 60_000) : null;
   const lastRun = hasRun
-    ? `The last successful run was on ${DateTime.fromMillis(lastRunMs, { zone: DEFAULT_TIMEZONE })
-        .setLocale('en-GB')
-        .toFormat("cccc d LLLL yyyy 'at' HH:mm ZZZZ")}, ${minutes} minutes ago.`
+    ? `The last successful run was on ${londonTime(lastRunMs)}, ${minutes} minutes ago.`
     : 'No successful run has been recorded.';
 
   await sendEmail({

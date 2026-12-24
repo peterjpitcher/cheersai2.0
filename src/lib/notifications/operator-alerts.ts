@@ -30,7 +30,8 @@ export async function alertRepeatedPublishFailures(
   const { data: failedJobs, error: jobsError } = await service
     .from('publish_jobs')
     .select('content_item_id')
-    .eq('status', 'failed')
+    // A send that could not be confirmed counts too.
+    .in('status', ['failed', 'uncertain'])
     .gt('updated_at', cutoff)
     .returns<Array<{ content_item_id: string }>>();
   if (jobsError) throw new Error(`publish_jobs lookup failed: ${jobsError.message}`);

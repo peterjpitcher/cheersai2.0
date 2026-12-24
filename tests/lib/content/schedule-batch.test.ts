@@ -176,6 +176,27 @@ describe('scheduleContentBatch with an existing campaign', () => {
   });
 });
 
+describe('scheduleContentBatch rolling back while the sender is working', () => {
+  it('keeps a post the sender has already taken, and says so', async () => {
+    enqueueAndDispatch.mockRejectedValue(new Error('queue down'));
+    const { db, writes } = fakeDb({ ...library, publish_jobs: [{ content_item_id: 'content_items-1', status: 'in_progress' }] });
+
+    const result = await scheduleContentBatch(db, 'acc-1', {
+      contentType: 'event',
+      brief: eventBrief,
+      selectedMediaIds: [],
+      slotCopies: [slot],
+      platforms: ['facebook'],
+      mode: 'schedule',
+      existingCampaignId: 'camp-own',
+    });
+
+    expect(result.error).toContain('had already started sending');
+    const deleted = writes.find((write) => write.table === 'content_items' && write.op === 'delete');
+    expect(deleted?.ids).toEqual(['content_items-2']);
+  });
+});
+
 describe('scheduleContentBatch for weekly and one-off posts', () => {
   const weeklyBrief = {
     title: 'Weekday lunch',

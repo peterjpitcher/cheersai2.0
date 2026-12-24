@@ -69,7 +69,7 @@ export async function enqueuePublishJob({
       .select('id')
       .single();
 
-    if (error) throw error;
+    if (error) return liveJobOrThrow(supabase, error, { accountId, contentItemId, placement });
     return data.id as string;
   }
 
@@ -86,7 +86,31 @@ export async function enqueuePublishJob({
     .select('id')
     .single();
 
+  if (error) return liveJobOrThrow(supabase, error, { accountId, contentItemId, placement });
+  return data.id as string;
+}
+
+/**
+ * The sender creates missing jobs itself, and a post has only one live job
+ * (publish_jobs_one_live_per_post). When it got there first, that job is ours.
+ */
+async function liveJobOrThrow(
+  supabase: ReturnType<typeof createServiceSupabaseClient>,
+  insertError: { code?: string; message: string },
+  { accountId, contentItemId, placement }: { accountId: string; contentItemId: string; placement: 'feed' | 'story' },
+): Promise<string> {
+  if (insertError.code !== '23505') throw insertError;
+  const { data, error } = await supabase
+    .from('publish_jobs')
+    .select('id')
+    .eq('account_id', accountId)
+    .eq('content_item_id', contentItemId)
+    .eq('placement', placement)
+    .in('status', ['queued', 'in_progress', 'held', 'uncertain'])
+    .limit(1)
+    .maybeSingle();
   if (error) throw error;
+  if (!data?.id) throw insertError;
   return data.id as string;
 }
 
@@ -180,7 +204,7 @@ export async function enqueueAndDispatch({
   // the v2 schema (publish_jobs.platform). In legacy-bridge mode it cannot
   // process the job, so dispatching here would only burn QStash retries.
   // Instead the publish-scheduler cron invokes the edge-function worker, which
-  // drains queued jobs due within its lead window (≈1 min) — covering immediate
+  // drains queued jobs once their time has arrived, which covers immediate
   // posts too. Only dispatch to QStash when the v2 worker can actually run.
   const supabase = createServiceSupabaseClient();
   const schemaMode = await detectQueueSchemaMode(supabase);

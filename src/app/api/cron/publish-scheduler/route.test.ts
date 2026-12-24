@@ -20,6 +20,9 @@ vi.mock('@/lib/publishing/dispatch', () => ({
 }));
 
 const warn = vi.hoisted(() => vi.fn());
+const recordPublishQueueVersion = vi.hoisted(() => vi.fn());
+
+vi.mock('@/lib/notifications/publish-queue-watch', () => ({ recordPublishQueueVersion }));
 
 vi.mock('@/lib/logging', () => ({
   createLogger: vi.fn(() => ({
@@ -186,6 +189,13 @@ describe('publish-scheduler cron route', () => {
       warn.mockClear();
       await runBridge({ data: { ok: true, processed: 0, version: PUBLISH_QUEUE_VERSION }, error: null });
       expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('records the version that answered, and a failure to record does not fail the run', async () => {
+      recordPublishQueueVersion.mockRejectedValueOnce(new Error('write failed'));
+
+      expect((await runBridge({ data: { ok: true, processed: 0, version: 'abc' }, error: null })).status).toBe(200);
+      expect(recordPublishQueueVersion).toHaveBeenCalledWith(expect.anything(), 'abc', PUBLISH_QUEUE_VERSION);
     });
 
     it('allows longer than the function gateway before timing out', () => {

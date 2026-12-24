@@ -4,14 +4,14 @@
  * With no brand switched on and no jobs it does almost nothing and calls
  * nothing outside the database.
  *
- * It also watches the Facebook and Instagram sender's heartbeat, because it runs
+ * It also watches the Facebook and Instagram sender (heartbeat and version), because it runs
  * every minute and does not depend on that sender's cron.
  */
 
 import { NextResponse } from 'next/server';
 
 import { createLogger } from '@/lib/logging';
-import { watchPublishQueueHeartbeat } from '@/lib/notifications/publish-queue-watch';
+import { watchPublishQueueHeartbeat, watchPublishQueueVersion } from '@/lib/notifications/publish-queue-watch';
 import { defaultPlatformSendDeps } from '@/lib/platform-send/deps';
 import { runPlatformSendCron } from '@/lib/platform-send/run';
 import { verifyCronAuth } from '@/lib/security/cron-auth';
@@ -26,7 +26,10 @@ const logger = createLogger('platform-send');
 /** Never throws: a problem with the watch must not stop the sends. */
 async function watchPublishQueue(): Promise<string> {
   try {
-    return await watchPublishQueueHeartbeat(createServiceSupabaseClient());
+    const service = createServiceSupabaseClient();
+    const heartbeat = await watchPublishQueueHeartbeat(service);
+    const version = await watchPublishQueueVersion(service);
+    return heartbeat === 'healthy' ? version : heartbeat;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     logger.error('Publish queue watch failed', new Error(message));

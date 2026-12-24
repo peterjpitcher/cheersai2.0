@@ -10,6 +10,7 @@ import { transitionStatus } from '@/lib/publishing/state-machine';
 import { dispatchToQStash } from '@/lib/publishing/dispatch';
 import { verifyCronAuth } from '@/lib/security/cron-auth';
 import { createLogger } from '@/lib/logging';
+import { recordPublishQueueVersion } from '@/lib/notifications/publish-queue-watch';
 import { PUBLISH_QUEUE_VERSION } from '../../../../../supabase/functions/publish-queue/version';
 
 export const dynamic = 'force-dynamic';
@@ -28,8 +29,17 @@ interface ScheduledJobRow {
  * The function is deployed apart from the app, so each run records which
  * version answered and warns when it is not the one this build was made with.
  */
-function logFunctionVersion(version: unknown): void {
+async function logFunctionVersion(
+  db: ReturnType<typeof createServiceSupabaseClient>,
+  version: unknown,
+): Promise<void> {
   const running = typeof version === 'string' ? version : 'not reported';
+  // Kept for the watch, which emails once a mismatch has lasted. Never fails the run.
+  try {
+    await recordPublishQueueVersion(db, running, PUBLISH_QUEUE_VERSION);
+  } catch (error) {
+    logger.error('Could not record the publish-queue version', error instanceof Error ? error : new Error(String(error)));
+  }
   if (running === PUBLISH_QUEUE_VERSION) {
     logger.info('Publish queue run', { version: running });
     return;
@@ -64,7 +74,7 @@ async function invokeLegacyPublishQueue(db: ReturnType<typeof createServiceSupab
   }
 
   const result: Record<string, unknown> = typeof data === 'object' && data ? data : {};
-  logFunctionVersion(result.version);
+  await logFunctionVersion(db, result.version);
   const body = { legacyBridge: true, ...result };
 
   // A 2xx answer can still carry a failure, so anything but a clean `ok` fails the cron run.

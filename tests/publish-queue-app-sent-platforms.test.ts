@@ -106,6 +106,8 @@ describe("publish worker and app-sent platforms", () => {
                 table: "publish_jobs",
                 method: "insert",
                 args: [[{
+                    account_id: "acc-1",
+                    idempotency_key: `content-facebook:facebook:${NOW}`,
                     content_item_id: "content-facebook",
                     variant_id: "variant-facebook",
                     status: "queued",

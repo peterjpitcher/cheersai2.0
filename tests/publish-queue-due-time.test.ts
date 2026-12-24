@@ -13,13 +13,17 @@ import { PublishQueueWorker, createDefaultConfig, type PublishJobRow } from '../
 
 type Row = Record<string, unknown>;
 
+/** `failing` names one operation, or the recovery read of claimed jobs. */
 function fakeDatabase(jobs: Row[], failing?: string) {
   const heartbeats: Row[] = [];
   const client = {
     from(table: string) {
       let due = Number.POSITIVE_INFINITY;
       let writing = false;
+      let status = '';
       const answer = () => {
+        if (failing === 'recovery' && status === 'in_progress') return { data: null, error: { message: 'connection reset' } };
+        if (status === 'in_progress') return { data: [], error: null };
         const operation = `${table}.${writing ? 'write' : 'read'}`;
         if (operation === failing) return { data: null, error: { message: 'connection reset' } };
         if (table !== 'publish_jobs' || writing) return { data: [], error: null };
@@ -28,7 +32,11 @@ function fakeDatabase(jobs: Row[], failing?: string) {
       const builder: Record<string, unknown> = {
         then: (resolve: (value: unknown) => unknown) => Promise.resolve(answer()).then(resolve),
       };
-      for (const method of ['select', 'eq', 'lt', 'in', 'is', 'or', 'order', 'limit', 'returns']) {
+      builder.eq = (column: string, value: string) => {
+        if (column === 'status') status = value;
+        return builder;
+      };
+      for (const method of ['select', 'lt', 'in', 'is', 'or', 'order', 'limit', 'returns']) {
         builder[method] = () => builder;
       }
       builder.lte = (column: string, value: string) => {
@@ -112,7 +120,7 @@ describe('publish-queue heartbeat', () => {
 
   it.each([
     ['the due jobs cannot be read', 'publish_jobs.read', 'error'],
-    ['stuck jobs cannot be recovered', 'publish_jobs.write', 'warnings'],
+    ['stuck jobs cannot be recovered', 'recovery', 'warnings'],
     ['scheduled content cannot be read', 'content_items.read', 'warnings'],
   ])('is not written when %s, and the run says so', async (_name, failing, field) => {
     const { heartbeats, result } = await run([], failing);

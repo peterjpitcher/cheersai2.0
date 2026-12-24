@@ -5,6 +5,7 @@ import { DateTime } from 'luxon';
 import pLimit from 'p-limit';
 
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
+import { discardUnsentJobs } from '@/lib/publishing/discard-unsent';
 import { enqueueAndDispatch } from '@/lib/publishing/queue';
 import { getPublishReadinessIssues } from '@/lib/publishing/preflight';
 import { applyChannelRules } from '@/lib/ai/content-rules';
@@ -719,9 +720,8 @@ export async function generateFixtureContent(
       if (!issues.length && !isPastDue) {
         // The post becomes "scheduled" before its job exists: the publish
         // worker refuses a job whose post is still a draft
-        // (CONTENT_NOT_PUBLISHABLE), and a fixture due within the worker's
-        // lead window could otherwise be picked up in between and never
-        // retried. If the enqueue then fails, the worker recreates missing
+        // (CONTENT_NOT_PUBLISHABLE), and a fixture that is already due could
+        // otherwise be picked up in between and never retried. If the enqueue then fails, the worker recreates missing
         // jobs for scheduled posts on its next run.
         const scheduledNowIso = new Date().toISOString();
         const { error: statusError } = await supabase
@@ -806,7 +806,8 @@ export async function generateFixtureContent(
 // Rollback helper
 // ---------------------------------------------------------------------------
 
-async function cleanupFailedGeneration(
+/** Exported for its test. */
+export async function cleanupFailedGeneration(
   supabase: SupabaseClient,
   accountId: string,
   storagePaths: string[],
@@ -819,12 +820,21 @@ async function cleanupFailedGeneration(
     contentItemCount: contentItemIds.length,
   });
 
-  // Delete content items first (cascades to variants and jobs)
+  // Delete content items first (cascades to variants and jobs). A post the
+  // sender has already taken or sent is kept.
   if (contentItemIds.length) {
-    await supabase
-      .from('content_items')
-      .delete()
-      .in('id', contentItemIds);
+    try {
+      const { discard, kept } = await discardUnsentJobs(supabase, accountId, contentItemIds);
+      await supabase
+        .from('content_items')
+        .delete()
+        .in('id', discard);
+      // A kept post still needs its pictures and files.
+      if (kept.length) return;
+    } catch (error) {
+      tournamentDebugError('generate.cleanup.posts-kept', error, { contentItemCount: contentItemIds.length });
+      return;
+    }
   }
 
   // Delete media assets

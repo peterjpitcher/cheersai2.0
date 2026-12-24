@@ -454,7 +454,10 @@ describe('GET /api/cron/platform-send', () => {
     const world = createWorld();
     vi.doMock('@/lib/platform-send/deps', () => ({ defaultPlatformSendDeps: async () => world.deps }));
     const watch = vi.fn().mockResolvedValue('healthy');
-    vi.doMock('@/lib/notifications/publish-queue-watch', () => ({ watchPublishQueueHeartbeat: watch }));
+    vi.doMock('@/lib/notifications/publish-queue-watch', () => ({
+      watchPublishQueueHeartbeat: watch,
+      watchPublishQueueVersion: vi.fn().mockResolvedValue('healthy'),
+    }));
     vi.doMock('@/lib/supabase/service', async (original) => ({
       ...(await original<Record<string, unknown>>()),
       createServiceSupabaseClient: () => ({}),

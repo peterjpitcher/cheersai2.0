@@ -44,6 +44,7 @@ function mockSupabase(content: Record<string, unknown>) {
         return null;
       };
       c.select = vi.fn(() => c);
+      c.lte = vi.fn(() => c);
       c.eq = vi.fn((column: string, value: unknown) => {
         filters.push([column, value]);
         return c;

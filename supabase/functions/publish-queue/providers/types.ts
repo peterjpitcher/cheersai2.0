@@ -38,6 +38,11 @@ export interface ProviderPublishRequest {
   attempt: number;
   connectionMetadata: Record<string, unknown> | null;
   placement: ProviderPlacement;
+  /**
+   * Awaited immediately before the one call that makes a post visible, with
+   * the ids that call uses. If it throws, the call must not be made.
+   */
+  beforePublish?: (reference: { creationId?: string; photoId?: string }) => Promise<void>;
 }
 
 export interface ProviderPublishResult {

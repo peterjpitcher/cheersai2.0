@@ -68,11 +68,13 @@ describe("planner notifications", () => {
       select: vi.fn(),
       eq: vi.fn(),
       is: vi.fn(),
+      in: vi.fn(),
       then: vi.fn(),
     };
     query.select.mockReturnValue(query);
     query.eq.mockReturnValue(query);
     query.is.mockReturnValue(query);
+    query.in.mockReturnValue(query);
     query.then.mockImplementation((resolve, reject) =>
       Promise.resolve({ count: 2, error: null }).then(resolve, reject),
     );
@@ -90,7 +92,7 @@ describe("planner notifications", () => {
     expect(from).toHaveBeenCalledWith("publish_jobs");
     expect(query.select).toHaveBeenCalledWith("id, content_items!inner(id)", { count: "exact", head: true });
     expect(query.eq).toHaveBeenCalledWith("account_id", "account-1");
-    expect(query.eq).toHaveBeenCalledWith("status", "failed");
+    expect(query.in).toHaveBeenCalledWith("status", ["failed", "uncertain"]);
     expect(query.is).toHaveBeenCalledWith("resolved_at", null);
     expect(query.is).toHaveBeenCalledWith("content_items.deleted_at", null);
   });
