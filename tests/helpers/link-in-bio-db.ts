@@ -56,6 +56,10 @@ export function createLinkInBioDb(seed: Record<string, Row[]> = {}) {
         if (!column.includes('.')) filters.push((row) => row[column] === value);
         return builder;
       },
+      is: (column: string, value: null) => {
+        filters.push((row) => (row[column] ?? null) === value);
+        return builder;
+      },
       in: (column: string, values: unknown[]) => {
         filters.push((row) => values.includes(row[column]));
         return builder;

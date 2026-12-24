@@ -1,5 +1,7 @@
 import {
   CalendarDays,
+  ChartColumn,
+  Smartphone,
   PenSquare,
   Megaphone,
   ImageIcon,
@@ -33,6 +35,8 @@ export const APP_NAV_ITEMS: NavItem[] = [
   { id: 'campaigns',   label: 'Campaigns',    href: '/campaigns',    icon: Megaphone, feature: 'paidAds' },
   { id: 'library',     label: 'Library',      href: '/library',      icon: ImageIcon },
   { id: 'tournaments', label: 'Tournaments',  href: '/tournaments',  icon: Trophy, feature: 'tournaments' },
+  { id: 'analytics',   label: 'Analytics',    href: '/analytics',    icon: ChartColumn },
+  { id: 'link-in-bio', label: 'Link in bio',  href: '/link-in-bio',  icon: Smartphone },
   { id: 'connections', label: 'Connections',   href: '/connections',  icon: Link2 },
   { id: 'settings',    label: 'Settings',     href: '/settings',     icon: Settings },
 ];

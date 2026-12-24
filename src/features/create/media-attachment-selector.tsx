@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import type { MediaAssetSummary } from "@/lib/library/data";
 import type { MediaAssetInput } from "@/lib/create/schema";
 import { finaliseMediaUpload, requestMediaUpload, fetchMediaAssetPreviewUrl } from "@/app/(app)/library/actions";
+import { UPLOAD_ACCEPT, UPLOAD_HINT, validateMediaFile } from "@/lib/media/upload";
 import { useAuth } from "@/components/providers/auth-provider";
 import { generateImageDerivatives } from "@/lib/library/client-derivatives";
 import { uploadPinVariant } from "@/lib/library/upload-pin-variant";
@@ -224,6 +225,12 @@ export function MediaAttachmentSelector({
     let errorMessage: string | null = null;
 
     for (const file of Array.from(files)) {
+      const problem = validateMediaFile(file);
+      if (problem) {
+        errorMessage = `${file.name}: ${problem.message}`;
+        continue;
+      }
+
       try {
         const { assetId, uploadUrl, storagePath, derivativeUploadUrls, mediaType } = await requestMediaUpload({
           fileName: file.name,
@@ -341,6 +348,7 @@ export function MediaAttachmentSelector({
         <div className="space-y-1">
           <p className="text-sm font-semibold text-slate-900">{label}</p>
           {description ? <p className="text-xs text-slate-500">{description}</p> : null}
+          <p className="text-xs text-slate-500">{UPLOAD_HINT}</p>
         </div>
         <div className="flex items-center gap-2 text-xs text-slate-500">
           {isUploading ? <span className="text-slate-600">Uploading…</span> : null}
@@ -355,7 +363,7 @@ export function MediaAttachmentSelector({
           <input
             ref={fileInputRef}
             type="file"
-            accept={isStoryPlacement ? "image/*" : "image/*,video/*"}
+            accept={UPLOAD_ACCEPT}
             multiple={!isStoryPlacement}
             onChange={(event) => void handleFiles(event.target.files)}
             className="hidden"

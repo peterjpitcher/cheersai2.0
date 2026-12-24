@@ -10,6 +10,7 @@ import {
   getContentById,
   getContentForCalendar,
 } from '@/lib/content/queries';
+import { getDisplayTitle } from '@/lib/content/display-helpers';
 
 function makeContentRow(overrides: Record<string, unknown> = {}) {
   return {
@@ -157,5 +158,32 @@ describe('content queries', () => {
     const item = await getContentById('content-1', 'account-1');
 
     expect(item?.platform).toBe(expected);
+  });
+
+  it('names wizard posts from the campaign and the first line of the caption', async () => {
+    const wizard = { campaign_name: undefined, platform: 'facebook' };
+    const query = createQueryMock({
+      data: [
+        makeContentRow({ ...wizard, id: 'a', campaigns: { name: 'Quiz Night' }, content_variants: { body: 'Bring a team\nBook now' } }),
+        makeContentRow({ ...wizard, id: 'b', campaigns: null, content_variants: [{ body: '\n\nSunday roast is back' }] }),
+        makeContentRow({ ...wizard, id: 'c', placement: 'story', campaigns: null, content_variants: null }),
+      ],
+      error: null,
+    });
+    vi.mocked(createServerSupabaseClient).mockResolvedValue(query.client as never);
+
+    const items = await getContentForCalendar('account-1', '2026-06-01', '2026-06-30');
+
+    expect(query.calls).toContainEqual({ method: 'select', args: ['*, campaigns(name), content_variants(body)'] });
+    expect(items.map(getDisplayTitle)).toEqual(['Quiz Night', 'Sunday roast is back', 'Story']);
+    expect(items[0]?.preview).toBe('Bring a team');
+  });
+
+  it('throws when posts cannot be read, rather than returning none', async () => {
+    const query = createQueryMock({ data: null, error: { message: 'connection lost' } });
+    vi.mocked(createServerSupabaseClient).mockResolvedValue(query.client as never);
+
+    await expect(getContentForCalendar('account-1', '2026-06-01', '2026-06-30')).rejects.toThrow('connection lost');
+    await expect(getContentByAccount('account-1')).rejects.toThrow('connection lost');
   });
 });

@@ -23,6 +23,10 @@ export interface ContentItem {
   title: string | null;
   bodyDraft: Record<string, unknown> | null;
   campaignName: string | null;
+  /** First line of the saved caption. Set by the planner's reads only. */
+  preview?: string | null;
+  /** What the owner called the post in the wizard, for posts with no campaign or caption. */
+  briefTitle?: string | null;
   scheduledAt: Date | null;
   eventDate: string | null;       // ISO date string (date only)
   eventEndDate: string | null;    // ISO date string (date only)

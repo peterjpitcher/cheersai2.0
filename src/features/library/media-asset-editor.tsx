@@ -158,6 +158,10 @@ export function MediaAssetEditor({
           setError(reason);
           return;
         }
+        if (result.status === "check_failed") {
+          setError("We could not check whether this image is in use, so it was not deleted. Please try again.");
+          return;
+        }
 
         onAssetDeleted?.(asset.id);
         if (!suppressRefresh) {

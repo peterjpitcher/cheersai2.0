@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 
+import { validateMediaFile } from '@/lib/media/upload';
 import { requireAuthContext } from '@/lib/auth/server';
 import { MEDIA_BUCKET } from '@/lib/constants';
 import { normaliseTags } from '@/lib/library/tags';
@@ -57,16 +58,9 @@ export async function uploadMediaAction(
       return { error: 'No file provided' };
     }
 
-    // Validate file size (10MB max)
-    const maxSize = 10 * 1024 * 1024;
-    if (file.size > maxSize) {
-      return { error: `File is too large. Maximum size is 10 MB.` };
-    }
-
-    // Validate file type
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-    if (!allowedTypes.includes(file.type)) {
-      return { error: `File type "${file.type}" is not supported. Allowed: JPEG, PNG, WebP, GIF.` };
+    const problem = validateMediaFile(file);
+    if (problem) {
+      return { error: problem.message };
     }
 
     // Generate storage path

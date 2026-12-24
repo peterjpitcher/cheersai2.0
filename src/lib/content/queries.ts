@@ -29,6 +29,19 @@ function readScheduledAt(row: Record<string, unknown>): Date | null {
   return value ? new Date(value) : null;
 }
 
+/** PostgREST returns a one-to-one embed as an object and a one-to-many as a list. */
+function readEmbed<T>(value: unknown): T | null {
+  return ((Array.isArray(value) ? value[0] : value) as T | undefined) ?? null;
+}
+
+function readFirstLine(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  return value.split('\n').map((line) => line.trim()).find(Boolean) ?? null;
+}
+
+/** The campaign name and caption the planner names its posts from. */
+const PLANNER_COLUMNS = '*, campaigns(name), content_variants(body)';
+
 function mapContentItem(row: Record<string, unknown>): ContentItem {
   return {
     id: row.id as string,
@@ -37,7 +50,10 @@ function mapContentItem(row: Record<string, unknown>): ContentItem {
     status: row.status as ContentItem['status'],
     title: (row.title as string) ?? null,
     bodyDraft: (row.body_draft as Record<string, unknown>) ?? null,
-    campaignName: (row.campaign_name as string) ?? null,
+    campaignName:
+      (row.campaign_name as string | null) ?? readEmbed<{ name: string | null }>(row.campaigns)?.name ?? null,
+    preview: readFirstLine(readEmbed<{ body: string | null }>(row.content_variants)?.body),
+    briefTitle: readFirstLine((row.prompt_context as { brief?: { title?: unknown } } | null)?.brief?.title),
     scheduledAt: readScheduledAt(row),
     eventDate: (row.event_date as string) ?? null,
     eventEndDate: (row.event_end_date as string) ?? null,
@@ -109,7 +125,7 @@ export async function getContentByAccount(
 
   let query = supabase
     .from('content_items')
-    .select('*')
+    .select(PLANNER_COLUMNS)
     .eq('account_id', accountId)
     .is('deleted_at', null)
     .order('updated_at', { ascending: false })
@@ -122,10 +138,10 @@ export async function getContentByAccount(
   const { data, error } = await query;
 
   if (error || !data) {
-    return [];
+    throw new Error(`Failed to load posts: ${error?.message ?? 'no data returned'}`);
   }
 
-  return (data as Record<string, unknown>[]).map(mapContentItem);
+  return (data as unknown as Record<string, unknown>[]).map(mapContentItem);
 }
 
 // ---------------------------------------------------------------------------
@@ -151,7 +167,7 @@ export async function getContentForCalendar(
 
   const { data, error } = await supabase
     .from('content_items')
-    .select('*')
+    .select(PLANNER_COLUMNS)
     .eq('account_id', accountId)
     .is('deleted_at', null)
     .or(
@@ -161,11 +177,11 @@ export async function getContentForCalendar(
     .order('scheduled_for', { ascending: true, nullsFirst: false });
 
   if (error || !data) {
-    return [];
+    throw new Error(`Failed to load the calendar: ${error?.message ?? 'no data returned'}`);
   }
 
   // Sorted again here so rows that only have scheduled_at fall into place.
-  return (data as Record<string, unknown>[])
+  return (data as unknown as Record<string, unknown>[])
     .map(mapContentItem)
     .sort((a, b) => (a.scheduledAt?.getTime() ?? 0) - (b.scheduledAt?.getTime() ?? 0));
 }

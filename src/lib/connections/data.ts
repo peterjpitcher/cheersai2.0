@@ -15,6 +15,10 @@ export interface ConnectionSummary {
   status: ConnectionStatus;
   ready: boolean;
   lastSyncedAt?: string;
+  /** When something last went out to this account. */
+  lastPublishedAt?: string;
+  /** Set when that could not be read, so the screen can say so. */
+  lastPublishedUnknown?: boolean;
   expiresAt?: string;
   displayName: string;
   hasAccessToken: boolean;
@@ -64,6 +68,11 @@ export async function listConnectionSummaries(): Promise<ConnectionSummary[]> {
     const rows = data ?? [];
     const vaultAccessTokenIds = await listVaultAccessTokenIds(supabase, rows.map((row) => row.id));
     const byProvider = new Map(rows.map((row) => [row.provider, row]));
+    const lastPublished = new Map(
+      await Promise.all(
+        rows.map(async (row) => [row.provider, await readLastPublished(supabase, accountId, row.provider)] as const),
+      ),
+    );
 
     return PROVIDERS.map((provider) => {
       const row = byProvider.get(provider);
@@ -88,6 +97,7 @@ export async function listConnectionSummaries(): Promise<ConnectionSummary[]> {
         status: readiness.status,
         ready: readiness.ready,
         lastSyncedAt: row.last_synced_at ?? undefined,
+        ...lastPublished.get(row.provider),
         expiresAt: effectiveExpiry ?? undefined,
         displayName: row.display_name ?? row.platform_account_name ?? PROVIDER_LABELS[row.provider],
         hasAccessToken,
@@ -129,6 +139,29 @@ function fallbackConnection(provider: (typeof PROVIDERS)[number]): ConnectionSum
     metadataMissingKeys: [],
     issues: readiness.issues,
   };
+}
+
+async function readLastPublished(
+  supabase: Awaited<ReturnType<typeof requireAuthContext>>["supabase"],
+  accountId: string,
+  provider: MetaPlatform,
+): Promise<Pick<ConnectionSummary, "lastPublishedAt" | "lastPublishedUnknown">> {
+  const { data, error } = await supabase
+    .from("publish_jobs")
+    .select("updated_at, content_items!inner(account_id, platform)")
+    .eq("content_items.account_id", accountId)
+    .eq("content_items.platform", provider)
+    .eq("status", "succeeded")
+    .order("updated_at", { ascending: false })
+    .limit(1)
+    .returns<Array<{ updated_at: string | null }>>();
+
+  if (error) {
+    // The rest of the card is still right, so only this line says it failed.
+    console.error(`[connections] last publish time for ${provider} could not be read`, error);
+    return { lastPublishedUnknown: true };
+  }
+  return { lastPublishedAt: data?.[0]?.updated_at ?? undefined };
 }
 
 async function selectConnections(

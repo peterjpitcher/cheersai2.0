@@ -11,12 +11,14 @@ import type { MaterialisedSlot } from '@/lib/scheduling/materialise';
 import type { PlannerActivityItem } from '@/features/planner/activity-feed';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 
+import type { PlannerStatusFilterValue } from '@/features/planner/status-filter-options';
 import { PlannerCalendar } from '@/features/planner/planner-calendar-v2';
 import { PlannerAgenda } from '@/features/planner/planner-agenda';
 import { PlannerActivityFeed } from '@/features/planner/activity-feed';
 import { StatusDrawer } from '@/components/layout/status-drawer';
 
 import { Segmented } from '@/components/ui/segmented';
+import { useAuth } from '@/components/providers/auth-provider';
 import { ToggleChip } from '@/components/ui/toggle-chip';
 import { Button } from '@/components/ui/button';
 
@@ -67,6 +69,7 @@ export function PlannerShell({
 
   const [view, setView] = useState<string>(initialView);
   const [showImages, setShowImages] = useState(initialShowImages);
+  const businessName = useAuth()?.businessName;
   const [displayedMonth, setDisplayedMonth] = useState<string | undefined>(month);
 
   useEffect(() => {
@@ -156,13 +159,14 @@ export function PlannerShell({
         {/* Left side: eyebrow + h1 + summary */}
         <div className="min-w-0">
           <p className="eyebrow">
-            {dayLine}{" "}&middot; Europe/London
+            {dayLine}
           </p>
           <h1
             className="mt-1 text-[22px] font-semibold leading-tight"
             style={{ color: 'var(--c-ink)' }}
           >
-            <span style={{ color: 'var(--c-orange)' }}>{activeDisplayMonth}</span> at Your Venue
+            <span style={{ color: 'var(--c-orange)' }}>{activeDisplayMonth}</span>
+            {businessName ? ` at ${businessName}` : ''}
           </h1>
           {summaryLine && (
             <p
@@ -194,6 +198,7 @@ export function PlannerShell({
               active={showImages}
               onClick={handleImageToggle}
               icon={Image}
+              className="max-md:min-h-11"
             >
               Images
             </ToggleChip>
@@ -204,15 +209,16 @@ export function PlannerShell({
             options={VIEW_OPTIONS}
             value={view}
             onChange={handleViewChange}
+            className="max-md:[&_button]:min-h-11"
           />
 
           {/* Today button */}
-          <Button variant="secondary" size="sm" type="button" onClick={handleTodayClick}>
+          <Button variant="secondary" size="sm" className="max-md:min-h-11" type="button" onClick={handleTodayClick}>
             Today
           </Button>
 
           {/* New post button */}
-          <Button variant="primary" size="sm" asChild>
+          <Button variant="primary" size="sm" className="max-md:min-h-11" asChild>
             <Link href="/create">
               <Plus className="h-3.5 w-3.5 shrink-0" />
               New post
@@ -248,6 +254,7 @@ export function PlannerShell({
             googleItems={googleItems}
             materialisedSlots={materialisedSlots}
             month={displayedMonth}
+            statusFilter={initialStatus ? [initialStatus as PlannerStatusFilterValue] : undefined}
           />
         )}
       </div>

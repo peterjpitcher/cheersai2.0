@@ -4,6 +4,7 @@
  */
 
 import type { ContentItem } from '@/types/content';
+import { isCreatablePlatform, type CreatablePlatform } from '@/lib/platforms/registry';
 
 const MAX_BODY_PREVIEW_LENGTH = 40;
 
@@ -31,8 +32,9 @@ function extractBodyPreview(bodyDraft: Record<string, unknown> | null): string |
  * Fallback chain:
  *  1. item.title (if non-empty)
  *  2. item.campaignName (if non-empty)
- *  3. First 40 chars of the first available platform body text
- *  4. 'Untitled'
+ *  3. First 40 chars of the caption's first line
+ *  4. What the owner called it in the wizard
+ *  5. 'Story' for a story, otherwise 'Untitled'
  */
 export function getDisplayTitle(item: ContentItem): string {
   if (item.title && item.title.trim().length > 0) {
@@ -43,7 +45,7 @@ export function getDisplayTitle(item: ContentItem): string {
     return item.campaignName.trim();
   }
 
-  const bodyPreview = extractBodyPreview(item.bodyDraft);
+  const bodyPreview = item.preview?.trim() || extractBodyPreview(item.bodyDraft);
   if (bodyPreview) {
     if (bodyPreview.length <= MAX_BODY_PREVIEW_LENGTH) {
       return bodyPreview;
@@ -51,5 +53,17 @@ export function getDisplayTitle(item: ContentItem): string {
     return `${bodyPreview.slice(0, MAX_BODY_PREVIEW_LENGTH - 1).trimEnd()}…`;
   }
 
-  return 'Untitled';
+  if (item.briefTitle) return item.briefTitle;
+
+  return item.placement === 'story' ? 'Story' : 'Untitled';
+}
+
+/** The platforms a post goes to: its own column, or an unsplit draft's list. */
+export function getPostPlatforms(item: {
+  platform?: unknown;
+  bodyDraft?: Record<string, unknown> | null;
+}): CreatablePlatform[] {
+  if (item.platform) return isCreatablePlatform(item.platform) ? [item.platform] : [];
+  const platforms = item.bodyDraft?.platforms;
+  return Array.isArray(platforms) ? platforms.filter(isCreatablePlatform) : [];
 }

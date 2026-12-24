@@ -2,15 +2,19 @@
 
 import { startTransition, useCallback, useMemo, useState } from 'react';
 import { DateTime } from 'luxon';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import Link from 'next/link';
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { detectConflicts, type Conflict } from '@/lib/scheduling/conflicts';
 import type { MaterialisedSlot } from '@/lib/scheduling/materialise';
-import type { ContentItem, ContentStatus } from '@/types/content';
+import type { ContentItem } from '@/types/content';
 import type { CreatablePlatform } from '@/lib/platforms/registry';
 import { CalendarCell, type CalendarDisplayItem } from '@/features/planner/calendar-cell';
 import { StatusFilters } from '@/features/planner/status-filters';
+import { PostRow } from '@/features/planner/post-row';
+import { matchesStatusFilter, type PlannerStatusFilterValue } from '@/features/planner/status-filter-options';
+import { getPostPlatforms } from '@/lib/content/display-helpers';
 import { PostDrawer } from '@/features/planner/post-drawer';
 import { GooglePostDrawer } from '@/features/planner/google-post-drawer';
 import { googlePostIdForTile, placeGoogleTiles } from '@/lib/google-posts/tile';
@@ -66,8 +70,8 @@ export function PlannerCalendar({
   );
 
   // Filtering state — initialise from URL param if provided
-  const [statusFilter, setStatusFilter] = useState<ContentStatus[]>(
-    initialStatus ? [initialStatus as ContentStatus] : [],
+  const [statusFilter, setStatusFilter] = useState<PlannerStatusFilterValue[]>(
+    initialStatus ? [initialStatus as PlannerStatusFilterValue] : [],
   );
   const [platformFilter, setPlatformFilter] = useState<CreatablePlatform[]>([]);
 
@@ -76,7 +80,7 @@ export function PlannerCalendar({
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   /** Wrap filter changes in startTransition — re-renders the entire grid (PERF-02, INP < 200ms) */
-  const handleStatusChange = useCallback((statuses: ContentStatus[]) => {
+  const handleStatusChange = useCallback((statuses: PlannerStatusFilterValue[]) => {
     startTransition(() => {
       setStatusFilter(statuses);
     });
@@ -107,22 +111,12 @@ export function PlannerCalendar({
   const allDisplayItems = useMemo<CalendarDisplayItem[]>(() => {
     const merged: CalendarDisplayItem[] = placeGoogleTiles<CalendarDisplayItem>([...items, ...(googleItems ?? []), ...materialisedSlots]);
 
-    return merged.filter((item) => {
-      // Status filter
-      if (statusFilter.length > 0 && !statusFilter.includes(item.status)) {
-        return false;
-      }
-      // Platform filter (only for ContentItem with bodyDraft). The filter offers
-      // Facebook and Instagram only, so a Google tile is hidden while it is on.
-      if (platformFilter.length > 0 && 'bodyDraft' in item) {
-        const draft = item.bodyDraft as Record<string, unknown> | null;
-        const platforms = Array.isArray(draft?.platforms) ? (draft.platforms as string[]) : [];
-        if (!platforms.some((p) => platformFilter.includes(p as CreatablePlatform))) {
-          return false;
-        }
-      }
-      return true;
-    });
+    // The platform filter does not offer Google, so a Google tile is hidden while it is on.
+    return merged.filter(
+      (item) =>
+        matchesStatusFilter(item.status, statusFilter) &&
+        (!platformFilter.length || getPostPlatforms(item).some((p) => platformFilter.includes(p))),
+    );
   }, [items, googleItems, materialisedSlots, statusFilter, platformFilter]);
 
   // Run conflict detection on all content items
@@ -171,6 +165,9 @@ export function PlannerCalendar({
     return result;
   }, [calendarStart, monthStart, now, allDisplayItems, conflicts]);
 
+  const filtering = statusFilter.length > 0 || platformFilter.length > 0;
+  const emptyRange = days.every((day) => day.items.length === 0);
+
   // Month navigation
   const prevMonth = monthStart.minus({ months: 1 }).toFormat('yyyy-MM');
   const nextMonth = monthStart.plus({ months: 1 }).toFormat('yyyy-MM');
@@ -186,6 +183,7 @@ export function PlannerCalendar({
           <Button
             variant="ghost"
             size="sm"
+            className="max-md:min-h-11"
             type="button"
             aria-label={`Previous month, ${prevMonthLabel}`}
             onClick={() => onMonthChange?.(prevMonth)}
@@ -203,6 +201,7 @@ export function PlannerCalendar({
           <Button
             variant="ghost"
             size="sm"
+            className="max-md:min-h-11"
             type="button"
             aria-label={`Next month, ${nextMonthLabel}`}
             onClick={() => onMonthChange?.(nextMonth)}
@@ -215,9 +214,15 @@ export function PlannerCalendar({
         <StatusFilters
           onStatusChange={handleStatusChange}
           onPlatformChange={handlePlatformChange}
-          initialStatuses={initialStatus ? [initialStatus as ContentStatus] : undefined}
+          initialStatuses={initialStatus ? [initialStatus as PlannerStatusFilterValue] : undefined}
         />
       </div>
+
+      {filtering && emptyRange && (
+        <p role="status" className="text-sm" style={{ color: 'var(--c-ink-2)' }}>
+          Nothing matches these filters.
+        </p>
+      )}
 
       {/* Desktop: 6x7 grid */}
       <div className="hidden md:block">
@@ -251,52 +256,47 @@ export function PlannerCalendar({
         </div>
       </div>
 
-      {/* Mobile: list view (one day per row) */}
-      <div className="space-y-2 md:hidden">
+      {/* Phone: one row per post, grouped by day. The bottom padding clears the fixed menu. */}
+      <div className="space-y-4 pb-4 md:hidden" data-testid="planner-phone-list">
+        {emptyRange && !filtering && (
+          <div className="flex flex-col items-center gap-3 py-8 text-sm" style={{ color: 'var(--c-ink-3)' }}>
+            <p>No posts in this period.</p>
+            <Button variant="primary" size="md" className="min-h-11" asChild>
+              <Link href="/create">Add a post</Link>
+            </Button>
+          </div>
+        )}
         {days
           .filter(({ items: dayItems }) => dayItems.length > 0)
           .map(({ date, isToday, items: dayItems }) => (
-            <div
-              key={date.toISODate()}
-              style={{
-                backgroundColor: 'var(--c-card)',
-                border: '1px solid var(--c-line)',
-                borderRadius: 10,
-                padding: 12,
-                ...(isToday ? { boxShadow: 'inset 0 0 0 2px var(--c-orange)' } : {}),
-              }}
-            >
-              <p
-                className="mb-2 text-sm font-semibold"
-                style={{ color: 'var(--c-ink)' }}
-              >
-                {date.toFormat('cccc d LLLL')}
-                {isToday && (
-                  <span
-                    className="ml-2 rounded-full px-2 py-0.5 text-[10px] text-white"
-                    style={{ backgroundColor: 'var(--c-orange)' }}
-                  >
-                    Today
-                  </span>
-                )}
-              </p>
-              <div className="space-y-1">
-                {dayItems.map((item) => {
-                  const id = 'sourceId' in item ? item.sourceId : item.id;
-                  return (
-                    <button
-                      key={`${id}-${date.toISODate()}`}
-                      type="button"
-                      onClick={() => handleItemClick(id)}
-                      className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs hover:opacity-80"
-                      style={{ color: 'var(--c-ink)' }}
-                    >
-                      <span className="flex-1 truncate">{item.title ?? 'Untitled'}</span>
-                    </button>
-                  );
-                })}
+            <section key={date.toISODate()} className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="min-w-0 text-sm font-semibold" style={{ color: 'var(--c-ink)' }}>
+                  {date.toFormat('cccc d LLLL')}
+                  {isToday && (
+                    <span className="ml-2 rounded-full px-2 py-0.5 text-[10px] text-white" style={{ backgroundColor: 'var(--c-orange)' }}>
+                      Today
+                    </span>
+                  )}
+                </p>
+                <Link
+                  href="/create"
+                  aria-label={`Create post for ${date.toFormat('d LLLL')}`}
+                  className="flex size-11 shrink-0 items-center justify-center rounded-full"
+                  style={{ border: '1.5px dashed var(--c-line-2)', color: 'var(--c-ink-3)' }}
+                >
+                  <Plus className="size-4" aria-hidden="true" />
+                </Link>
               </div>
-            </div>
+              {dayItems.map((item) => (
+                <PostRow
+                  key={`${'sourceId' in item ? item.sourceId : item.id}-${item.scheduledAt?.getTime() ?? 0}`}
+                  item={item}
+                  showImage={showImages}
+                  onOpen={handleItemClick}
+                />
+              ))}
+            </section>
           ))}
       </div>
 

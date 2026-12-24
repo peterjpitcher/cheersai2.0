@@ -1349,7 +1349,9 @@ export function GenerateStep({
                                     readOnly={isApproved}
                                     className={`flex w-full resize-y rounded-md border border-input px-3 py-2 text-sm leading-relaxed shadow-[0_1px_2px_0_rgb(0_0_0/0.04)] placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all duration-150 max-h-[50vh] overflow-y-auto break-words ${isApproved ? 'bg-muted/40 cursor-not-allowed text-muted-foreground' : 'bg-card'}`}
                                     style={{ minHeight: '10rem' }}
-                                    value={finalPreview}
+                                    // Typed text is shown as typed; composing trims it, which
+                                    // would swallow a space or new line at the end.
+                                    value={copy.publishBodyOverride ?? finalPreview}
                                     onChange={(e) => {
                                       handleEditCopy(slot.key, platform, 'publishBodyOverride', e.target.value);
                                       autoResize(e.target);

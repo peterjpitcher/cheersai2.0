@@ -1,3 +1,8 @@
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('tournament');
+
 const DEBUG_MARKER = 'inline-font-2026-05-13';
 
 const DEBUG_ENABLED =
@@ -21,18 +26,6 @@ export function tournamentDebugError(
   error: unknown,
   details?: DebugDetails,
 ): void {
-  if (!DEBUG_ENABLED) return;
-
-  const serialisedError = error instanceof Error
-    ? {
-        name: error.name,
-        message: error.message,
-        stack: error.stack,
-      }
-    : { message: String(error) };
-
-  console.error(`[tournament-debug:${DEBUG_MARKER}] ${event}`, {
-    ...details,
-    error: serialisedError,
-  });
+  // Errors are always logged; the switch above only controls the chatty trace.
+  logger.error(event, toLoggableError(error), details);
 }

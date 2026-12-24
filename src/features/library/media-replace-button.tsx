@@ -22,7 +22,7 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { generateImageDerivatives } from "@/lib/library/client-derivatives";
 import { uploadPinVariant } from "@/lib/library/upload-pin-variant";
 import type { MediaAssetSummary } from "@/lib/library/data";
-import { validateMediaFile } from "@/lib/media/upload";
+import { UPLOAD_ACCEPT, UPLOAD_HINT, validateMediaFile } from "@/lib/media/upload";
 
 interface MediaReplaceButtonProps {
   asset: MediaAssetSummary;
@@ -216,7 +216,7 @@ export function MediaReplaceButton({ asset, onAssetReplaced }: MediaReplaceButto
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif"
+              accept={UPLOAD_ACCEPT}
               className="hidden"
               aria-label={`Replacement image for ${asset.fileName}`}
               onChange={handleFileChange}
@@ -230,6 +230,7 @@ export function MediaReplaceButton({ asset, onAssetReplaced }: MediaReplaceButto
               {isBusy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Upload className="h-5 w-5" />}
               <span>{statusLabel}</span>
             </button>
+            <p className="text-[11px] text-[var(--c-ink-4)]">{UPLOAD_HINT}</p>
             {error ? <p className="text-[12px] text-rose-600">{error}</p> : null}
           </div>
         </DialogContent>

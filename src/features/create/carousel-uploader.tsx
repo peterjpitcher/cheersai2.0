@@ -26,6 +26,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, ImagePlus, Trash2, AlertCircle } from 'lucide-react';
 
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL } from '@/lib/media/upload';
 import { cn } from '@/lib/utils';
 
 export interface CarouselImage {
@@ -42,7 +43,6 @@ interface CarouselUploaderProps {
 
 const MIN_IMAGES = 2;
 const DEFAULT_MAX_IMAGES = 10;
-const MAX_FILE_SIZE_BYTES = 8 * 1024 * 1024; // 8MB per image
 
 // Instagram aspect ratio constraints: between 4:5 (0.8) and 1.91:1 (1.91)
 const MIN_ASPECT_RATIO = 0.8;   // 4:5 portrait
@@ -188,9 +188,8 @@ export function CarouselUploader({
           continue;
         }
 
-        // Check file size (8MB max)
-        if (file.size > MAX_FILE_SIZE_BYTES) {
-          newErrors.push(`${file.name}: exceeds 8MB limit (${(file.size / 1024 / 1024).toFixed(1)}MB)`);
+        if (file.size > MAX_UPLOAD_BYTES) {
+          newErrors.push(`${file.name}: over the ${MAX_UPLOAD_LABEL} limit (${(file.size / 1024 / 1024).toFixed(1)} MB)`);
           continue;
         }
 
@@ -274,7 +273,7 @@ export function CarouselUploader({
             Drop images here or click to browse
           </p>
           <p className="text-xs text-muted-foreground/70">
-            {images.length}/{maxImages} images ({MIN_IMAGES} min) | Max 8MB | Aspect ratio 4:5 to 1.91:1
+            {images.length}/{maxImages} images ({MIN_IMAGES} min) | Max {MAX_UPLOAD_LABEL} | Aspect ratio 4:5 to 1.91:1
           </p>
         </div>
       )}

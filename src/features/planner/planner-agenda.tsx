@@ -2,89 +2,25 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { DateTime } from 'luxon';
-import { ChevronRight } from 'lucide-react';
 
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import type { MaterialisedSlot } from '@/lib/scheduling/materialise';
-import type { ContentItem, ContentStatus } from '@/types/content';
+import type { ContentItem } from '@/types/content';
 import type { CreatablePlatform } from '@/lib/platforms/registry';
 import type { CalendarDisplayItem } from '@/features/planner/calendar-cell';
-import { getDisplayTitle } from '@/lib/content/display-helpers';
+import { getPostPlatforms } from '@/lib/content/display-helpers';
 import { PostDrawer } from '@/features/planner/post-drawer';
 import { GooglePostDrawer } from '@/features/planner/google-post-drawer';
-import { googlePostIdForTile, isGoogleTile, placeGoogleTiles, type ChannelKey } from '@/lib/google-posts/tile';
-import { PlatformDot } from '@/components/ui/platform-dot';
-import { Status, type DesignStatus } from '@/components/ui/status';
-import { Button } from '@/components/ui/button';
-import { isCreatablePlatform } from '@/lib/platforms/registry';
+import { googlePostIdForTile, placeGoogleTiles } from '@/lib/google-posts/tile';
+import { PostRow } from '@/features/planner/post-row';
+import { matchesStatusFilter, type PlannerStatusFilterValue } from '@/features/planner/status-filter-options';
 
-/** Map ContentStatus to DesignStatus for the Status chip */
-export function toDesignStatus(status: ContentStatus): DesignStatus {
-  switch (status) {
-    case 'published':
-    case 'posted':
-      return 'posted';
-    case 'publishing':
-    case 'queued':
-      return 'publishing';
-    case 'scheduled':
-    case 'approved':
-    case 'review':
-      return 'scheduled';
-    case 'draft':
-      return 'draft';
-    case 'failed':
-      return 'failed';
-    default:
-      return 'draft';
-  }
-}
-
-/** Map full platform name to PlatformDot key */
-function toPlatformKey(p: ChannelKey): 'fb' | 'ig' | 'li' | 'pin' | 'google' {
-  if (p === 'facebook') return 'fb';
-  if (p === 'linkedin') return 'li';
-  if (p === 'pinterest') return 'pin';
-  if (p === 'google') return 'google';
-  return 'ig';
-}
-
-function getItemPlatforms(item: CalendarDisplayItem): ChannelKey[] {
-  if ('sourceId' in item && item.contentType === 'weekly_recurring') return [];
-  // A Google post's row (see src/lib/google-posts/tile.ts) is not a content item.
-  if (isGoogleTile(item)) return ['google'];
-  const ci = item as ContentItem;
-  const draft = ci.bodyDraft as Record<string, unknown> | null;
-  const platforms = draft?.platforms;
-  if (!Array.isArray(platforms)) return [];
-  return platforms.filter(isCreatablePlatform);
-}
-
-function getItemCaption(item: CalendarDisplayItem): string | null {
-  if ('sourceId' in item && item.contentType === 'weekly_recurring') return null;
-  const ci = item as ContentItem;
-  const draft = ci.bodyDraft as Record<string, unknown> | null;
-  if (!draft) return null;
-  const generatedCopy = draft.generatedCopy as Record<string, Record<string, string>> | undefined;
-  if (!generatedCopy) return null;
-  // Try facebook body, then instagram
-  const meta = generatedCopy.facebook?.body ?? generatedCopy.instagram?.body ?? null;
-  // A LinkedIn only post has empty Facebook and Instagram bodies.
-  return meta || (generatedCopy.linkedin?.body ?? generatedCopy.pinterest?.body ?? meta);
-}
+export { toDesignStatus } from '@/features/planner/calendar-cell';
 
 interface DayGroup {
   date: DateTime;
   isToday: boolean;
-  items: Array<{
-    item: CalendarDisplayItem;
-    id: string;
-    title: string;
-    time: DateTime | null;
-    platforms: ChannelKey[];
-    caption: string | null;
-    designStatus: DesignStatus;
-  }>;
+  items: CalendarDisplayItem[];
 }
 
 export interface PlannerAgendaProps {
@@ -93,14 +29,14 @@ export interface PlannerAgendaProps {
   googleItems?: ContentItem[];
   materialisedSlots: MaterialisedSlot[];
   month?: string;
-  statusFilter?: ContentStatus[];
+  statusFilter?: PlannerStatusFilterValue[];
   platformFilter?: CreatablePlatform[];
 }
 
 /**
  * Agenda (list) view for the planner.
  * Groups content items by day with date headings and thin rule separators.
- * Each row shows time, title, status chip, caption preview, platform dots, and an "Open" button.
+ * Each row is a PostRow, shared with the calendar's phone list.
  */
 export function PlannerAgenda({
   items,
@@ -151,19 +87,11 @@ export function PlannerAgenda({
     const merged: CalendarDisplayItem[] = placeGoogleTiles<CalendarDisplayItem>([...items, ...(googleItems ?? []), ...materialisedSlots]);
 
     // Apply filters
-    const filtered = merged.filter((item) => {
-      if (statusFilter.length > 0) {
-        // Treat 'posted' and 'published' as equivalent for filtering
-        const normalised = item.status === 'posted' ? 'published' : item.status;
-        if (!statusFilter.includes(normalised)) return false;
-      }
-      if (platformFilter.length > 0 && 'bodyDraft' in item) {
-        const draft = item.bodyDraft as Record<string, unknown> | null;
-        const platforms = Array.isArray(draft?.platforms) ? (draft.platforms as string[]) : [];
-        if (!platforms.some((p) => platformFilter.includes(p as CreatablePlatform))) return false;
-      }
-      return true;
-    });
+    const filtered = merged.filter(
+      (item) =>
+        matchesStatusFilter(item.status, statusFilter) &&
+        (!platformFilter.length || getPostPlatforms(item).some((p) => platformFilter.includes(p))),
+    );
 
     // Filter to items within the calendar range
     const inRange = filtered.filter((item) => {
@@ -202,18 +130,7 @@ export function PlannerAgenda({
         });
       }
 
-      const id = 'sourceId' in item ? item.sourceId : (item as ContentItem).id;
-      groups.get(key)!.items.push({
-        item,
-        id,
-        title: ('sourceId' in item && item.contentType === 'weekly_recurring')
-          ? (item.title ?? 'Untitled')
-          : getDisplayTitle(item as ContentItem),
-        time: dt,
-        platforms: getItemPlatforms(item),
-        caption: getItemCaption(item),
-        designStatus: toDesignStatus(item.status),
-      });
+      groups.get(key)!.items.push(item);
     }
 
     return Array.from(groups.values());
@@ -225,7 +142,9 @@ export function PlannerAgenda({
         className="flex flex-col items-center justify-center py-16"
         style={{ color: 'var(--c-ink-3)' }}
       >
-        <p className="text-[15px]">No posts scheduled for this period.</p>
+        <p className="text-[15px]">
+          {statusFilter.length || platformFilter.length ? 'Nothing matches these filters.' : 'No posts scheduled for this period.'}
+        </p>
       </div>
     );
   }
@@ -258,137 +177,12 @@ export function PlannerAgenda({
 
           {/* Item rows */}
           <div className="space-y-2">
-            {group.items.map((entry) => (
-              <button
-                key={`${entry.id}-${entry.time?.toMillis() ?? 0}`}
-                type="button"
-                onClick={() => handleItemClick(entry.id)}
-                className="w-full text-left transition hover:opacity-90 focus:outline-none focus-visible:ring-1"
-                style={{
-                  backgroundColor: 'var(--c-card)',
-                  border: '1px solid var(--c-line)',
-                  borderRadius: 14,
-                  padding: '16px 20px',
-                }}
-              >
-                {/* Mobile: stacked layout */}
-                <div className="flex flex-col gap-2 sm:hidden">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className="shrink-0 text-[13px] font-medium"
-                        style={{ color: 'var(--c-ink-3)' }}
-                      >
-                        {entry.time ? entry.time.toFormat('HH:mm') : '--:--'}
-                      </span>
-                      <span
-                        className="truncate text-[15px] font-medium"
-                        style={{ color: 'var(--c-ink)' }}
-                      >
-                        {entry.title}
-                      </span>
-                    </div>
-                    <Status status={entry.designStatus} size="sm" />
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    {entry.platforms.length > 0 && (
-                      <div className="flex items-center">
-                        {entry.platforms.map((p, i) => (
-                          <span
-                            key={p}
-                            style={{
-                              marginLeft: i > 0 ? -6 : 0,
-                              position: 'relative',
-                              zIndex: entry.platforms.length - i,
-                            }}
-                          >
-                            <PlatformDot platform={toPlatformKey(p)} size={22} />
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    <ChevronRight className="size-4 shrink-0" style={{ color: 'var(--c-ink-3)' }} />
-                  </div>
-                </div>
-
-                {/* Desktop: 3-column grid layout */}
-                <div
-                  className="hidden sm:grid items-center gap-4"
-                  style={{ gridTemplateColumns: '84px 1fr auto' }}
-                >
-                  {/* Left column: time + timezone eyebrow */}
-                  <div>
-                    <span
-                      className="block text-[15px]"
-                      style={{ color: 'var(--c-ink)' }}
-                    >
-                      {entry.time ? entry.time.toFormat('HH:mm') : '--:--'}
-                    </span>
-                    <span className="eyebrow" style={{ fontSize: 9 }}>
-                      Europe/London
-                    </span>
-                  </div>
-
-                  {/* Centre column: title + status, then caption preview */}
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="truncate text-[15px] font-medium"
-                        style={{ color: 'var(--c-ink)' }}
-                      >
-                        {entry.title}
-                      </span>
-                      <Status status={entry.designStatus} size="sm" />
-                    </div>
-                    {entry.caption && (
-                      <p
-                        className="mt-0.5 truncate text-[13px]"
-                        style={{
-                          color: 'var(--c-ink-2)',
-                          maxWidth: 720,
-                        }}
-                      >
-                        {entry.caption}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Right column: platform dots + Open button */}
-                  <div className="flex items-center gap-3">
-                    {entry.platforms.length > 0 && (
-                      <div className="flex items-center">
-                        {entry.platforms.map((p, i) => (
-                          <span
-                            key={p}
-                            style={{
-                              marginLeft: i > 0 ? -6 : 0,
-                              position: 'relative',
-                              zIndex: entry.platforms.length - i,
-                            }}
-                          >
-                            <PlatformDot
-                              platform={toPlatformKey(p)}
-                              size={26}
-                            />
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      iconRight={ChevronRight}
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleItemClick(entry.id);
-                      }}
-                    >
-                      Open
-                    </Button>
-                  </div>
-                </div>
-              </button>
+            {group.items.map((item) => (
+              <PostRow
+                key={`${'sourceId' in item ? item.sourceId : item.id}-${item.scheduledAt?.getTime() ?? 0}`}
+                item={item}
+                onOpen={handleItemClick}
+              />
             ))}
           </div>
 

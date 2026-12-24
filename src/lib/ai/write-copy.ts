@@ -105,13 +105,16 @@ export async function loadMediaMetadata(
 ): Promise<MediaMetadata[]> {
   if (!mediaIds?.length) return [];
 
-  const { data: mediaAssets } = await db
+  const { data: mediaAssets, error } = await db
     .from('media_assets')
-    .select('id, file_name, media_type, tags, width, height')
+    .select('id, file_name, media_type, tags, aspect_class')
     .in('id', mediaIds)
     .eq('account_id', accountId);
 
-  if (!mediaAssets) return [];
+  // Writing without the pictures would look like success, so the caller is told.
+  if (error || !mediaAssets) {
+    throw new Error(`Could not read the attached pictures: ${error?.message ?? 'no data returned'}`);
+  }
 
   // Preserve the caller's selected order (important for carousel position)
   const assetMap = new Map(mediaAssets.map((asset) => [asset.id as string, asset]));
@@ -123,22 +126,9 @@ export async function loadMediaMetadata(
       fileName: (asset.file_name as string | null) ?? 'unnamed',
       mediaType: ((asset.media_type as string | null) ?? 'image') as 'image' | 'video',
       tags: Array.isArray(asset.tags) ? (asset.tags as string[]) : [],
-      aspectClass: deriveAspectClass(asset.width as number | null, asset.height as number | null),
+      aspectClass: (asset.aspect_class as MediaMetadata['aspectClass'] | null) ?? undefined,
     }];
   });
-}
-
-/** Classify an image's aspect ratio for prompt context. */
-function deriveAspectClass(
-  width: number | null,
-  height: number | null,
-): 'square' | 'story' | 'landscape' | undefined {
-  if (!width || !height) return undefined;
-  const ratio = width / height;
-  if (ratio >= 0.95 && ratio <= 1.05) return 'square';
-  if (ratio < 0.75) return 'story';
-  if (ratio > 1.3) return 'landscape';
-  return undefined;
 }
 
 /**

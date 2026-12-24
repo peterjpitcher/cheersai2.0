@@ -925,6 +925,8 @@ export async function getPublicLinkInBioPageData(
       .from("content_items")
       .select("campaign_id, scheduled_for, campaigns!inner(account_id)")
       .eq("campaigns.account_id", accountId)
+      .eq("account_id", accountId)
+      .is("deleted_at", null)
       .eq("placement", "feed")
       .in("platform", ["instagram", "facebook"])
       .in("status", ["scheduled", "publishing", "posted"])
@@ -978,6 +980,8 @@ export async function getPublicLinkInBioPageData(
             "id, campaign_id, scheduled_for, status, placement, prompt_context, platform, content_variants(media_ids, banner_enabled, banner_text_override, banner_position, banner_bg, banner_text_colour), campaigns!inner(id, name, campaign_type, link_in_bio_url, account_id, metadata)",
           )
           .in("campaign_id", displayableIds)
+          .eq("account_id", accountId)
+          .is("deleted_at", null)
           .eq("placement", "feed")
           .in("platform", ["instagram", "facebook"])
           .in("status", ["scheduled", "publishing", "posted"])

@@ -426,14 +426,12 @@ export async function planEventPostRewrites(deps: PlanDeps, options: PlanOptions
     const label = `${lead.campaignName}, ${londonLabel(scheduledFor)}`;
     const slotLabel = text(lead.row.prompt_context?.slotLabel);
     const slotKey = text(lead.row.prompt_context?.slotKey) ?? undefined;
-    const media = await loadMediaMetadata(deps.db, options.accountId, lead.variant.media_ids);
     const input = {
       brief,
       brand,
       accountId: options.accountId,
       scheduledAt: scheduledFor,
       slotLabel: slotLabel ?? undefined,
-      media,
       campaign,
     };
 
@@ -441,7 +439,9 @@ export async function planEventPostRewrites(deps: PlanDeps, options: PlanOptions
     let failure = '';
     for (let attempt = 1; attempt <= 2 && !result; attempt += 1) {
       try {
-        result = await write(input);
+        // Read inside the attempt: a failure skips this slot only, not the whole run.
+        const media = await loadMediaMetadata(deps.db, options.accountId, lead.variant.media_ids);
+        result = await write({ ...input, media });
       } catch (error) {
         failure = error instanceof Error ? error.message : String(error);
         log(`  ${label}: attempt ${attempt} failed: ${failure}`);

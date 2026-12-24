@@ -5,7 +5,7 @@ import { useCallback, useRef, useState, type Dispatch, type DragEvent, type SetS
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { MediaLibraryPickerGrid } from '@/features/library/media-library-picker-grid';
-import { validateMediaFile } from '@/lib/media/upload';
+import { UPLOAD_ACCEPT, UPLOAD_HINT, validateMediaFile } from '@/lib/media/upload';
 import type { MediaAssetSummary } from '@/lib/library/data';
 import { finaliseMediaUpload, requestMediaUpload } from '@/app/(app)/library/actions';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -50,7 +50,7 @@ interface MediaUploadPanelProps {
  * - Library (pick from existing media in selectable mode)
  * - URL (paste an image URL - stretch goal)
  *
- * Validates file type and size (10MB max) before upload.
+ * Validates file type and size (see lib/media/upload) before upload.
  */
 export function MediaUploadPanel({
   accountId,
@@ -275,13 +275,13 @@ export function MediaUploadPanel({
             </button>
           </p>
           <p className="mt-1 text-[11px] text-[var(--c-ink-4)]">
-            JPEG, PNG, WebP, GIF -- max 10 MB per file
+            {UPLOAD_HINT}
           </p>
           <input
             ref={fileInputRef}
             type="file"
             multiple
-            accept="image/jpeg,image/png,image/webp,image/gif"
+            accept={UPLOAD_ACCEPT}
             onChange={handleFileSelect}
             className="hidden"
           />

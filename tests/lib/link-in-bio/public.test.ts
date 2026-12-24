@@ -74,6 +74,7 @@ describe("getPublicLinkInBioPageData", () => {
         });
         builder.in = vi.fn(() => builder);
         builder.order = vi.fn(() => builder);
+        builder.is = vi.fn(() => builder);
 
         if (table === "content_items") {
           builder.not = vi.fn(() => {
@@ -193,6 +194,7 @@ describe("getPublicLinkInBioPageData", () => {
         builder.eq = vi.fn(() => builder);
         builder.in = vi.fn(() => builder);
         builder.order = vi.fn(() => builder);
+        builder.is = vi.fn(() => builder);
 
         builder.maybeSingle = vi.fn(async () => {
           if (table === "link_in_bio_profiles") {
@@ -297,6 +299,7 @@ describe("getPublicLinkInBioPageData", () => {
         builder.eq = vi.fn(() => builder);
         builder.in = vi.fn(() => builder);
         builder.order = vi.fn(() => builder);
+        builder.is = vi.fn(() => builder);
 
         builder.maybeSingle = vi.fn(async () => {
           if (table === "link_in_bio_profiles") {
@@ -428,6 +431,7 @@ describe("getPublicLinkInBioPageData", () => {
         builder.eq = vi.fn(() => builder);
         builder.in = vi.fn(() => builder);
         builder.order = vi.fn(() => builder);
+        builder.is = vi.fn(() => builder);
 
         builder.maybeSingle = vi.fn(async () => {
           if (table === "link_in_bio_profiles") {
@@ -563,6 +567,7 @@ describe("getPublicLinkInBioPageData", () => {
         builder.eq = vi.fn(() => builder);
         builder.in = vi.fn(() => builder);
         builder.order = vi.fn(() => builder);
+        builder.is = vi.fn(() => builder);
 
         builder.maybeSingle = vi.fn(async () => {
           if (table === "link_in_bio_profiles") {
