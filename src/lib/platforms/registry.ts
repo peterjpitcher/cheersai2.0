@@ -5,7 +5,6 @@
  *
  * LinkedIn and Pinterest are per brand: a switched-on brand can connect them,
  * create posts and have the platform-send cron send them.
- * Not to be confused with src/lib/providers/registry.ts, the publish adapters.
  */
 
 import type { BrandFeatures } from '@/lib/auth/types';

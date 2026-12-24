@@ -4,7 +4,6 @@ import { nameEventInBookingLine } from "@/lib/ai/booking-line";
 import { isHospitalityBusiness } from "@/lib/ai/business-type";
 import { applyChannelRules, lintContent } from "@/lib/ai/content-rules";
 import { generatePlatformCopy } from "@/lib/ai/generate";
-import { buildPillarNudge, inferContentPillar } from "@/lib/ai/pillars";
 import { buildInstantPostPrompt, buildSystemPrompt } from "@/lib/ai/prompts";
 import { SLOT_JOBS } from "@/lib/ai/slot-jobs";
 import { toBrandProfile, writeCopy } from "@/lib/ai/write-copy";
@@ -179,16 +178,6 @@ describe("a general business", () => {
         "For Planning Webinar, save a place through the link in our bio.",
       );
     });
-  });
-
-  it("never gets the food and drink pillar or pub keywords", () => {
-    expect(inferContentPillar("", "", SOFTWARE)).toBe("behind_scenes");
-    expect(inferContentPillar("Our new menu builder is live", "Quiz and bingo templates", SOFTWARE)).toBe("behind_scenes");
-    expect(inferContentPillar("Come to our event", "", SOFTWARE)).toBe("events");
-    expect(inferContentPillar("Christmas planners", "", PLANNERS)).toBe("seasonal");
-    for (const pillar of ["behind_scenes", "events", "people"] as const) {
-      expect(buildPillarNudge(pillar, [pillar, pillar], SOFTWARE)).not.toContain("Food & Drink");
-    }
   });
 
   it("keeps food-time sentences and refuses the pub's menu link", () => {

@@ -250,7 +250,7 @@ function classifyMetaFailure(text: string, { code, subcode, status }: MetaCodes)
   return null;
 }
 
-/** The Next.js publish path's ErrorClassification values (src/lib/providers/errors.ts). */
+/** Short classification codes that a publish job's error_code can hold. */
 function classifyErrorCode(errorCode: string | null | undefined): ExplainedKind | null {
   switch (errorCode) {
     case "auth":

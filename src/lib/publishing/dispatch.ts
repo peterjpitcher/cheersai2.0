@@ -1,7 +1,9 @@
 /**
  * QStash dispatch wrapper (PUB-03).
  * Sends publish jobs to QStash with deduplication and retry config.
- * QStash delivers to the webhook handler at /api/webhooks/qstash-publish.
+ * No webhook receives these any more: the only caller left is a branch of the
+ * tournament publish action that production's database shape never takes.
+ * Facebook and Instagram posts are sent by supabase/functions/publish-queue.
  */
 
 import { getQStashClient } from '@/lib/qstash/client';

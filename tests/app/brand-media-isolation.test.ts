@@ -179,17 +179,6 @@ describe('replacing media everywhere', () => {
   });
 });
 
-describe('publish media URLs', () => {
-  it("signs only the publishing brand's media", async () => {
-    const { resolveMediaUrls } = await import('@/lib/publishing/resolve-media-urls');
-
-    const result = await resolveMediaUrls({ accountId: BRAND_A, mediaIds: [ASSET_A, ASSET_B] });
-
-    expect(result).toEqual({ signedUrls: [`https://storage.test/${pathOf(ASSET_A, BRAND_A)}`], failedCount: 1 });
-    expect(state.db.signed).not.toContain(pathOf(ASSET_B, BRAND_B));
-  });
-});
-
 describe('planner previews', () => {
   const content = (mediaIds: string[]): Row => ({
     id: 'content-1',

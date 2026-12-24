@@ -6,8 +6,6 @@ vi.mock('@/lib/supabase/server', () => ({
 
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import {
-  getContentByAccount,
-  getContentById,
   getContentForCalendar,
 } from '@/lib/content/queries';
 import { getDisplayTitle } from '@/lib/content/display-helpers';
@@ -21,7 +19,7 @@ function makeContentRow(overrides: Record<string, unknown> = {}) {
     title: null,
     body_draft: null,
     campaign_name: 'Campaign',
-    scheduled_at: '2026-06-11T19:00:00.000Z',
+    scheduled_for: '2026-06-11T19:00:00.000Z',
     event_date: null,
     event_end_date: null,
     coupon_code: null,
@@ -41,7 +39,7 @@ function createQueryMock(result: { data: unknown; error: unknown }) {
   const calls: Array<{ method: string; args: unknown[] }> = [];
   const chain: Record<string, unknown> = {};
 
-  for (const method of ['from', 'select', 'eq', 'is', 'order', 'range', 'in', 'or']) {
+  for (const method of ['from', 'select', 'eq', 'is', 'order', 'in', 'or', 'gte', 'lte']) {
     chain[method] = vi.fn((...args: unknown[]) => {
       calls.push({ method, args });
       return chain;
@@ -68,31 +66,8 @@ describe('content queries', () => {
     vi.clearAllMocks();
   });
 
-  it('does not return soft-deleted rows when fetching by id', async () => {
-    const query = createQueryMock({ data: makeContentRow(), error: null });
-    vi.mocked(createServerSupabaseClient).mockResolvedValue(query.client as never);
-
-    await getContentById('content-1', 'account-1');
-
-    expect(query.calls).toContainEqual({ method: 'is', args: ['deleted_at', null] });
-    expect(query.calls).toContainEqual({ method: 'eq', args: ['account_id', 'account-1'] });
-  });
-
-  it('does not return soft-deleted rows when fetching account content', async () => {
-    const query = createQueryMock({ data: [makeContentRow()], error: null });
-    vi.mocked(createServerSupabaseClient).mockResolvedValue(query.client as never);
-
-    await getContentByAccount('account-1', { status: ['scheduled', 'draft'] });
-
-    expect(query.calls).toContainEqual({ method: 'is', args: ['deleted_at', null] });
-    expect(query.calls).toContainEqual({ method: 'eq', args: ['account_id', 'account-1'] });
-    expect(query.calls).toContainEqual({ method: 'in', args: ['status', ['scheduled', 'draft']] });
-  });
-
   it('never queries when the brand was not resolved (blank account id)', async () => {
     // account_id=eq. is a Postgres 22P02 error; a blank id must not reach it.
-    await expect(getContentById('content-1', '')).resolves.toBeNull();
-    await expect(getContentByAccount('', { status: ['scheduled'] })).resolves.toEqual([]);
     await expect(
       getContentForCalendar('', '2026-06-01T00:00:00.000Z', '2026-06-30T23:59:59.999Z'),
     ).resolves.toEqual([]);
@@ -110,41 +85,21 @@ describe('content queries', () => {
     expect(query.calls).toContainEqual({ method: 'eq', args: ['account_id', 'account-1'] });
   });
 
-  it('finds calendar posts by the time they will go out, not the old one', async () => {
-    const query = createQueryMock({ data: [], error: null });
-    vi.mocked(createServerSupabaseClient).mockResolvedValue(query.client as never);
-    const start = '2026-06-01T00:00:00.000Z';
-    const end = '2026-06-30T23:59:59.999Z';
-
-    await getContentForCalendar('account-1', start, end);
-
-    expect(query.calls).toContainEqual({
-      method: 'or',
-      args: [
-        `and(scheduled_for.gte.${start},scheduled_for.lte.${end}),` +
-        `and(scheduled_for.is.null,scheduled_at.gte.${start},scheduled_at.lte.${end})`,
-      ],
-    });
-  });
-
-  it('shows a moved post at its new time and keeps the calendar in time order', async () => {
+  it('finds and dates calendar posts by scheduled_for alone', async () => {
     const query = createQueryMock({
-      data: [
-        makeContentRow({ id: 'moved', scheduled_for: '2026-12-24T07:00:00.000Z', scheduled_at: '2026-12-24T11:00:00.000Z' }),
-        makeContentRow({ id: 'later', scheduled_for: '2026-12-24T12:00:00.000Z', scheduled_at: '2026-12-24T12:00:00.000Z' }),
-        makeContentRow({ id: 'bridge-only', scheduled_for: null, scheduled_at: '2026-12-24T09:00:00.000Z' }),
-      ],
+      data: [makeContentRow({ id: 'moved', scheduled_for: '2026-12-24T07:00:00.000Z' })],
       error: null,
     });
     vi.mocked(createServerSupabaseClient).mockResolvedValue(query.client as never);
+    const start = '2026-12-21T00:00:00.000Z';
+    const end = '2026-12-31T23:59:59.999Z';
 
-    const items = await getContentForCalendar('account-1', '2026-12-21T00:00:00.000Z', '2026-12-31T23:59:59.999Z');
+    const items = await getContentForCalendar('account-1', start, end);
 
-    expect(items.map((item) => [item.id, item.scheduledAt?.toISOString()])).toEqual([
-      ['moved', '2026-12-24T07:00:00.000Z'],
-      ['bridge-only', '2026-12-24T09:00:00.000Z'],
-      ['later', '2026-12-24T12:00:00.000Z'],
-    ]);
+    expect(query.calls).toContainEqual({ method: 'gte', args: ['scheduled_for', start] });
+    expect(query.calls).toContainEqual({ method: 'lte', args: ['scheduled_for', end] });
+    expect(JSON.stringify(query.calls)).not.toContain('scheduled_at');
+    expect(items.map((item) => item.scheduledAt?.toISOString())).toEqual(['2026-12-24T07:00:00.000Z']);
   });
 
   it.each([
@@ -152,10 +107,10 @@ describe('content queries', () => {
     ['pinterest', 'pinterest'],
     ['gbp', null],
   ])('reads a %s row as platform %s', async (stored, expected) => {
-    const query = createQueryMock({ data: makeContentRow({ platform: stored }), error: null });
+    const query = createQueryMock({ data: [makeContentRow({ platform: stored })], error: null });
     vi.mocked(createServerSupabaseClient).mockResolvedValue(query.client as never);
 
-    const item = await getContentById('content-1', 'account-1');
+    const [item] = await getContentForCalendar('account-1', '2026-06-01', '2026-06-30');
 
     expect(item?.platform).toBe(expected);
   });
@@ -184,7 +139,6 @@ describe('content queries', () => {
     vi.mocked(createServerSupabaseClient).mockResolvedValue(query.client as never);
 
     await expect(getContentForCalendar('account-1', '2026-06-01', '2026-06-30')).rejects.toThrow('connection lost');
-    await expect(getContentByAccount('account-1')).rejects.toThrow('connection lost');
   });
 });
 

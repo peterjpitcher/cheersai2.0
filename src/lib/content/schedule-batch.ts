@@ -649,7 +649,6 @@ export async function scheduleContentBatch(
           platform,
           placement,
           scheduled_for: appSent ? (slot.scheduledAt ?? new Date().toISOString()) : slot.scheduledAt,
-          scheduled_at: slot.scheduledAt, // bridge column for v2 compat
           content_type: contentType,
           // Nothing sends a draft. The batch is released in one write at the end.
           status: 'draft',

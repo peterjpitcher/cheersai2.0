@@ -8,7 +8,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { applyChannelRules, lintContent } from "@/lib/ai/content-rules";
 import { generatePlatformCopy } from "@/lib/ai/generate";
-import { buildPillarNudge, inferContentPillar } from "@/lib/ai/pillars";
 import { buildInstantPostPrompt, buildSystemPrompt } from "@/lib/ai/prompts";
 import { toBrandProfile, writeCopy } from "@/lib/ai/write-copy";
 import type { InstantPostInput } from "@/lib/create/schema";
@@ -105,13 +104,6 @@ describe("hospitality wording is unchanged", () => {
     const result = await writeCopy({ brief: instant, brand: brandFor(type), accountId: "account-1", scheduledAt: "2026-11-16T09:00:00Z" });
     expect(vi.mocked(generatePlatformCopy).mock.calls).toMatchSnapshot();
     expect(result.processed.copy).toMatchSnapshot();
-  });
-
-  it("content pillars and nudges", () => {
-    const titles = ["Sunday Roast Special", "Quiz Night", "Christmas Party", "Our regulars", "New starter", "Nothing matching", ""];
-    expect(titles.map((title) => inferContentPillar(title, ""))).toMatchSnapshot();
-    expect(buildPillarNudge("food_drink", ["food_drink", "food_drink"])).toMatchSnapshot();
-    expect(buildPillarNudge("events", ["events", "events"])).toMatchSnapshot();
   });
 
   it("content rules on food times and the verified menu link", () => {

@@ -59,7 +59,6 @@ const DEFAULT_META_GRAPH_VERSION = (() => {
 })();
 
 const serverEnv = {
-  ALERTS_SECRET: readOptionalEnv("ALERTS_SECRET"),
   CRON_SECRET: readOptionalEnv("CRON_SECRET"),
   FACEBOOK_APP_SECRET: readOptionalEnv("FACEBOOK_APP_SECRET"),
   // Google posting (tasks/SPEC-gbp-posting-reintroduction.md): the OAuth client
@@ -76,9 +75,6 @@ const serverEnv = {
   PINTEREST_CLIENT_ID: readOptionalEnv("PINTEREST_CLIENT_ID"),
   PINTEREST_CLIENT_SECRET: readOptionalEnv("PINTEREST_CLIENT_SECRET"),
   PINTEREST_API_BASE_URL: readOptionalEnv("PINTEREST_API_BASE_URL"),
-  INSTAGRAM_APP_ID: readOptionalEnv("INSTAGRAM_APP_ID"),
-  INSTAGRAM_APP_SECRET: readOptionalEnv("INSTAGRAM_APP_SECRET"),
-  INSTAGRAM_VERIFY_TOKEN: readOptionalEnv("INSTAGRAM_VERIFY_TOKEN"),
   OPENAI_API_KEY: readOptionalEnv("OPENAI_API_KEY"),
   RESEND_API_KEY: readOptionalEnv("RESEND_API_KEY"),
   RESEND_FROM: readOptionalEnv("RESEND_FROM"),
@@ -253,12 +249,6 @@ export const featureFlags = {
     const flag = serverEnv.ENABLE_CONNECTION_DIAGNOSTICS ?? process.env.ENABLE_CONNECTION_DIAGNOSTICS;
     if (!flag) return false;
     return flag === "1" || flag.toLowerCase() === "true";
-  })(),
-  /** D-12: Feature flag for media_attachments junction table migration. */
-  mediaAttachmentsTable: (() => {
-    const flag = process.env.ENABLE_MEDIA_ATTACHMENTS_TABLE;
-    if (!flag) return false;
-    return flag.toLowerCase() === "true";
   })(),
   /** Food booking paid campaign type. Ships dark; enabled per-environment. */
   foodBooking: (() => {

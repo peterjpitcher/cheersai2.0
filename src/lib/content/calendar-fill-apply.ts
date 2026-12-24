@@ -245,7 +245,7 @@ export async function applyCalendarPlan(deps: ApplyDeps, plan: CalendarPlan, pre
         }
         const { error: repairError } = await db
           .from('publish_jobs')
-          .update({ next_attempt_at: move.toIso, scheduled_at: move.toIso, updated_at: new Date(nowMs).toISOString() })
+          .update({ next_attempt_at: move.toIso, updated_at: new Date(nowMs).toISOString() })
           .eq('account_id', plan.accountId)
           .in('content_item_id', ids)
           .eq('status', WAITING_JOB_STATUS);
@@ -286,7 +286,7 @@ export async function applyCalendarPlan(deps: ApplyDeps, plan: CalendarPlan, pre
       // taken by the publisher in the meantime is never moved.
       const { data: updated, error: updateError } = await db
         .from('content_items')
-        .update({ scheduled_for: move.toIso, scheduled_at: move.toIso, updated_at: stamp })
+        .update({ scheduled_for: move.toIso, updated_at: stamp })
         .eq('account_id', plan.accountId)
         .in('id', ids)
         .eq('status', 'scheduled')
@@ -297,14 +297,14 @@ export async function applyCalendarPlan(deps: ApplyDeps, plan: CalendarPlan, pre
       if (movedIds.length !== ids.length) {
         // Half a slot moved would split a feed post from its story: put them back.
         if (movedIds.length) {
-          await db.from('content_items').update({ scheduled_for: move.fromIso, scheduled_at: move.fromIso }).in('id', movedIds).eq('scheduled_for', move.toIso);
+          await db.from('content_items').update({ scheduled_for: move.fromIso }).in('id', movedIds).eq('scheduled_for', move.toIso);
         }
         skipped.push({ what, reason: 'a post in this slot changed while this ran' });
         continue;
       }
       const { error: jobError } = await db
         .from('publish_jobs')
-        .update({ next_attempt_at: move.toIso, scheduled_at: move.toIso, updated_at: stamp })
+        .update({ next_attempt_at: move.toIso, updated_at: stamp })
         .eq('account_id', plan.accountId)
         .in('content_item_id', ids)
         .eq('status', WAITING_JOB_STATUS);
@@ -312,7 +312,7 @@ export async function applyCalendarPlan(deps: ApplyDeps, plan: CalendarPlan, pre
         // Put the posts back, so a post and its publish job never disagree about the time.
         await db
           .from('content_items')
-          .update({ scheduled_for: move.fromIso, scheduled_at: move.fromIso })
+          .update({ scheduled_for: move.fromIso })
           .eq('account_id', plan.accountId)
           .in('id', ids)
           .eq('scheduled_for', move.toIso);
@@ -516,7 +516,7 @@ export async function rollbackCalendarPlan(deps: Pick<ApplyDeps, 'db' | 'now' | 
     try {
       const { data, error } = await db
         .from('content_items')
-        .update({ scheduled_for: moved.fromIso, scheduled_at: moved.fromIso, updated_at: nowIso })
+        .update({ scheduled_for: moved.fromIso, updated_at: nowIso })
         .eq('account_id', plan.accountId)
         .in('id', moved.contentItemIds)
         .eq('status', 'scheduled')
@@ -528,14 +528,14 @@ export async function rollbackCalendarPlan(deps: Pick<ApplyDeps, 'db' | 'now' | 
       if (!back.length) continue;
       const { error: jobError } = await db
         .from('publish_jobs')
-        .update({ next_attempt_at: moved.fromIso, scheduled_at: moved.fromIso, updated_at: nowIso })
+        .update({ next_attempt_at: moved.fromIso, updated_at: nowIso })
         .eq('account_id', plan.accountId)
         .in('content_item_id', back)
         .eq('status', WAITING_JOB_STATUS);
       if (jobError) {
         await db
           .from('content_items')
-          .update({ scheduled_for: moved.toIso, scheduled_at: moved.toIso })
+          .update({ scheduled_for: moved.toIso })
           .eq('account_id', plan.accountId)
           .in('id', back)
           .eq('scheduled_for', moved.fromIso);

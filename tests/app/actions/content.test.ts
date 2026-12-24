@@ -9,7 +9,7 @@ vi.mock('@/lib/auth/server', () => ({
 }));
 
 vi.mock('@/lib/publishing/queue', () => ({
-  enqueueAndDispatch: vi.fn().mockResolvedValue({ jobId: 'job-1', dispatched: false }),
+  enqueueAndDispatch: vi.fn().mockResolvedValue({ jobId: 'job-1' }),
 }));
 
 // These tests are about the posts themselves; the connection check has its own.
@@ -797,6 +797,7 @@ describe('createScheduledBatch', () => {
     expect(new Set(rows.map((row) => row.scheduled_for))).toEqual(
       new Set(['2026-06-15T06:00:00.000Z']),
     );
+    expect(rows.some((row) => 'scheduled_at' in row)).toBe(false);
   });
 
   it('refuses a feed post with two pictures, even beside a story', async () => {
@@ -1540,7 +1541,7 @@ describe('createScheduledBatch', () => {
 
     // Make the second enqueue call fail
     vi.mocked(enqueueAndDispatch)
-      .mockResolvedValueOnce({ jobId: 'job-1', dispatched: false })
+      .mockResolvedValueOnce({ jobId: 'job-1' })
       .mockRejectedValueOnce(new Error('QStash timeout'));
 
     const { createScheduledBatch } = await import('@/app/actions/content');
@@ -1569,6 +1570,34 @@ describe('createScheduledBatch', () => {
     expect(result.contentItemIds).toEqual(['ci-1', 'ci-2']);
     // Only the finished wizard draft is removed.
     expect(supabaseMock.calls.filter((c) => c.method === 'delete')).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The one time column
+// ---------------------------------------------------------------------------
+
+describe('scheduled_for is the only time column', () => {
+  let supabaseMock: ReturnType<typeof createChainMock>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.resetModules();
+    supabaseMock = createChainMock();
+    vi.mocked(requireAuthContext).mockResolvedValue({
+      supabase: supabaseMock.mock as never,
+      accountId: 'acc-1',
+    } as never);
+  });
+
+  it("reads a resumed draft's time from scheduled_for", async () => {
+    supabaseMock.enqueueResult({
+      data: { id: 'ci-1', account_id: 'acc-1', status: 'draft', scheduled_for: '2026-06-15T10:00:00.000Z', scheduled_at: '2026-01-01T00:00:00.000Z' },
+      error: null,
+    });
+    const { getDraft } = await import('@/app/actions/content');
+
+    expect((await getDraft('ci-1')).data?.scheduledAt?.toISOString()).toBe('2026-06-15T10:00:00.000Z');
   });
 });
 

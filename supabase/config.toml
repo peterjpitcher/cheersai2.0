@@ -7,8 +7,8 @@ project_id = "cheersai"
 
 # B1: JWT verification enabled -- service-role key satisfies this check.
 # publish-queue is invoked by tournament publishing (src/app/actions/tournament.ts)
-# and by the publish-scheduler legacy bridge (src/app/api/cron/publish-scheduler/route.ts),
-# both through the service-role client and only while publish_jobs lacks a platform column.
+# and every minute by the publish-scheduler cron (src/app/api/cron/publish-scheduler/route.ts),
+# both through the service-role client.
 [functions."publish-queue"]
   verify_jwt = true
 

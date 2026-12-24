@@ -120,6 +120,7 @@ describe('applyCalendarPlan: moves', () => {
     expect(outcome.record.moved).toEqual([{ contentItemIds: ids, fromIso: move.fromIso, toIso: move.toIso }]);
     expect(tables.content_items.every((row) => row.scheduled_for === move.toIso)).toBe(true);
     expect(tables.publish_jobs.every((row) => row.next_attempt_at === move.toIso)).toBe(true);
+    expect([...tables.content_items, ...tables.publish_jobs].filter((row) => 'scheduled_at' in row)).toEqual([]);
   });
 
   it('leaves a slot alone when one of its posts has been moved since the plan was made', async () => {
