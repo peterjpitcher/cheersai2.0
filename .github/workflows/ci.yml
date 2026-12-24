@@ -172,6 +172,11 @@ jobs:
       - name: Start local Supabase
         run: supabase start --ignore-health-check -x realtime,imgproxy,mailpit,studio,postgres-meta,edge-runtime,logflare,vector,supavisor
       - run: supabase db lint --schema public
+      # The migration role may not change storage.objects here, so its owner does.
+      - name: Apply the media bucket policies
+        run: bash scripts/apply-storage-policies.sh
+        env:
+          DATABASE_URL: postgresql://supabase_storage_admin:postgres@127.0.0.1:54322/postgres
       - name: Run every database verification script
         run: bash supabase/tests/runAll.sh
         env:

@@ -122,7 +122,9 @@ test('an owner can change the words of the post', async () => {
   await page.getByRole('textbox', { name: 'Caption', exact: true }).fill(editedCaption);
   await expectNoSidewaysScroll();
   await page.getByRole('button', { name: 'Save caption' }).click();
-  await expect(page.getByRole('button', { name: 'Save caption' })).toHaveCount(0);
+  // The button changes its name while it saves; the edit is over once it can be started again.
+  await expect(page.getByRole('button', { name: 'Edit caption' })).toBeVisible();
+  await expect(page.getByRole('dialog').getByText(editedCaption)).toBeVisible();
 
   // Read back after a reload, so it is what was stored.
   await page.goto(plannerUrl);
