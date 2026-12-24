@@ -67,6 +67,8 @@ interface GenerationContextInput {
   campaign?: CampaignSlotPlan;
   /** The post as it reads now, per platform, when a change to it is asked for. */
   currentCopy?: Partial<Record<string, string>>;
+  /** Set by the route that serves the wizard: the request's own, so closing the page stops the work. */
+  signal?: AbortSignal;
 }
 
 const AI_ALLOWANCE_UNKNOWN =
@@ -169,6 +171,7 @@ export async function generateContent(
     if (refused) return { error: refused };
 
     const { processed, temporal, temperature } = await writeCopy({
+      signal: context?.signal instanceof AbortSignal ? context.signal : undefined,
       brief,
       brand,
       accountId,
@@ -241,6 +244,7 @@ export async function regenerateWithModifier(
     if (refused) return { error: refused };
 
     const { processed, temporal, temperature } = await writeCopy({
+      signal: context?.signal instanceof AbortSignal ? context.signal : undefined,
       brief,
       brand,
       accountId,

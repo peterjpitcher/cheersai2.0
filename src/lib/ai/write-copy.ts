@@ -45,6 +45,8 @@ export interface WriteCopyInput {
   currentCopy?: Partial<Record<string, string>>;
   /** This post's job and its campaign's earlier posts (B3). */
   campaign?: CampaignSlotPlan;
+  /** Aborted when whoever asked has gone away: the model calls stop. */
+  signal?: AbortSignal;
 }
 
 export interface WriteCopyResult {
@@ -167,6 +169,7 @@ export async function writeCopy(input: WriteCopyInput): Promise<WriteCopyResult>
   const shared = (platform: 'linkedin' | 'pinterest') => ({
     brand: input.brand,
     accountId: input.accountId,
+    ...(input.signal ? { signal: input.signal } : {}),
     temperature,
     includeHashtags: input.brief.includeHashtags !== false,
     includeEmojis: input.brief.includeEmojis !== false,
@@ -206,7 +209,7 @@ export async function writeCopy(input: WriteCopyInput): Promise<WriteCopyResult>
 }
 
 async function writeMetaCopy(input: WriteCopyInput): Promise<WriteCopyResult> {
-  const { brief, brand, accountId, scheduledAt, slotLabel, media, modifier, campaign, currentCopy } = input;
+  const { brief, brand, accountId, scheduledAt, slotLabel, media, modifier, campaign, currentCopy, signal } = input;
   const voiceConfig: BrandVoiceConfig = {
     tone: brief.tone,
     style: null,
@@ -255,7 +258,7 @@ async function writeMetaCopy(input: WriteCopyInput): Promise<WriteCopyResult> {
   };
 
   const first = postprocessCopy(
-    await generatePlatformCopy({ systemPrompt, userPrompt, temperature, usageAccountId: accountId }),
+    await generatePlatformCopy({ systemPrompt, userPrompt, temperature, usageAccountId: accountId, ...(signal ? { signal } : {}) }),
     postprocessConfig,
   );
   const issues = findCopyIssues(first.copy, brief.platforms, campaign);
@@ -267,6 +270,7 @@ async function writeMetaCopy(input: WriteCopyInput): Promise<WriteCopyResult> {
       userPrompt: `${userPrompt}\n\nYour first draft broke these house-style rules. Write it again, fixing every one:\n${issues.map((issue) => `- ${issue}`).join('\n')}`,
       temperature,
       usageAccountId: accountId,
+      ...(signal ? { signal } : {}),
     }),
     postprocessConfig,
   );

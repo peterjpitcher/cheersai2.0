@@ -39,6 +39,8 @@ const CONTENT_MESSAGES = {
   draftInTrash: 'Your draft is in Trash, so nothing is sent twice.',
   draftBinned: 'This draft was deleted and is in Trash. Restore it there if you still want to schedule it.',
   draftBusy: 'This draft is already being scheduled. Check the planner in a moment.',
+  alreadyScheduled: 'Some of these posts have already been scheduled from this draft. Reload the draft to see what is left.',
+  restInTrash: 'The dates you did not schedule could not be kept in Drafts. The draft is in Trash.',
   scheduleUnknown: 'We could not tell whether your posts were scheduled. Check the planner before making them again: your draft is in Trash.',
   draftGone: 'This draft is no longer here. It may have been scheduled or deleted: check Drafts and Trash in the planner.',
   calendarLoadFailed: 'We could not load your scheduled posts. Please refresh the page to try again.',
@@ -621,6 +623,45 @@ async function facebookPostLinksFor({
   }
 }
 
+/**
+ * The saved draft holding only the dates a batch did not schedule, or null when
+ * it scheduled them all. Words for those dates stay; the scheduled ones go.
+ */
+function draftWithout(
+  body: Record<string, unknown> | null | undefined,
+  slotCopies: ScheduleSlotCopy[],
+): { body: Record<string, unknown>; count: number } | null {
+  type Slot = { key: string; date: string; time: string };
+  const keys = new Set(slotCopies.map((slot) => slot.slotKey));
+  const times = new Set(slotCopies.map((slot) =>
+    DateTime.fromISO(slot.scheduledAt, { setZone: true }).setZone(DEFAULT_TIMEZONE).toFormat("yyyy-MM-dd'T'HH:mm")));
+  const chosen = (body?.selectedSlots as Slot[] | undefined) ?? [];
+  const slots = chosen.filter((slot) => !keys.has(slot.key) && !times.has(`${slot.date}T${slot.time}`));
+  if (!body || !slots.length) return null;
+
+  const scheduled = new Set([...keys, ...chosen.filter((slot) => !slots.includes(slot)).map((slot) => slot.key)]);
+  const cards = (body.generatedSlotCopies as Array<{ slotKey: string }> | undefined) ?? [];
+  const context = body.lastGenerationContext as { slots?: Array<{ key: string }> } | undefined;
+  const first = slots[0]!;
+  return {
+    count: slots.length,
+    body: {
+      ...body,
+      selectedSlots: slots,
+      generatedSlotCopies: cards.filter((card) => !scheduled.has(card.slotKey)),
+      lastGenerationContext: context
+        ? { ...context, slots: (context.slots ?? []).filter((slot) => !scheduled.has(slot.key)) }
+        : undefined,
+      scheduledAt: DateTime.fromISO(`${first.date}T${first.time}`, { zone: DEFAULT_TIMEZONE }).toISO() ?? undefined,
+      generatedCopy: undefined,
+      claimedAt: undefined,
+      scheduledSlotKeys: [...new Set([...((body.scheduledSlotKeys as string[] | undefined) ?? []), ...keys])],
+      // A new revision, so a screen still holding the old draft cannot save over this.
+      revision: crypto.randomUUID(),
+    },
+  };
+}
+
 export async function createScheduledBatch(
   input: CreateScheduledBatchInput,
 ): Promise<{
@@ -630,6 +671,8 @@ export async function createScheduledBatch(
   campaignId?: string;
   /** Some posts may have been made: the draft must not be offered again. */
   partial?: boolean;
+  /** What became of posts that were not part of this batch. */
+  notice?: string;
 }> {
   try {
     const { supabase, accountId } = await requireEntitledContext('publish');
@@ -695,6 +738,19 @@ export async function createScheduledBatch(
       .eq('deleted_at', claimedAt);
     if (markError) logger.error('createScheduledBatch could not mark the claimed draft', toLoggableError(markError), { accountId });
 
+    // A screen opened before an earlier batch may still hold posts already made from this draft.
+    const madeBefore = new Set((claimedBody?.scheduledSlotKeys as string[] | undefined) ?? []);
+    if (slotCopies.some((slot) => madeBefore.has(slot.slotKey))) {
+      const { error: undoError } = await supabase
+        .from('content_items')
+        .update({ deleted_at: null })
+        .eq('id', draftContentId)
+        .eq('account_id', accountId)
+        .eq('deleted_at', claimedAt);
+      if (undoError) logger.error('createScheduledBatch could not return the draft from Trash', toLoggableError(undoError), { accountId });
+      return { error: CONTENT_MESSAGES.alreadyScheduled };
+    }
+
     let scheduled: Awaited<ReturnType<typeof scheduleContentBatch>>;
     try {
       scheduled = await scheduleContentBatch(supabase, accountId, {
@@ -735,16 +791,36 @@ export async function createScheduledBatch(
     const campaignId = scheduled.campaignId ?? null;
     const placements = scheduled.placements ?? [];
 
-    // Clean up the original wizard draft row
-    const { error: cleanUpError } = await supabase
-      .from('content_items')
-      .delete()
-      .eq('id', draftContentId)
-      .eq('account_id', accountId)
-      .eq('status', 'draft')
-      .is('platform', null);
-    if (cleanUpError) {
-      logger.error('createScheduledBatch could not remove the finished draft', toLoggableError(cleanUpError), { accountId });
+    // Dates chosen on the draft but not part of this batch stay in Drafts;
+    // otherwise the finished draft is removed.
+    let notice: string | undefined;
+    const rest = draftWithout(claimedBody, slotCopies);
+    if (rest) {
+      const { error: keepError } = await supabase
+        .from('content_items')
+        .update({ deleted_at: null, body_draft: rest.body, updated_at: new Date().toISOString() })
+        .eq('id', draftContentId)
+        .eq('account_id', accountId)
+        .eq('deleted_at', claimedAt);
+      if (keepError) {
+        logger.error('createScheduledBatch could not keep the rest of the draft', toLoggableError(keepError), { accountId });
+        notice = CONTENT_MESSAGES.restInTrash;
+      } else {
+        notice = rest.count === 1
+          ? '1 date you have not scheduled yet is still in Drafts.'
+          : `${rest.count} dates you have not scheduled yet are still in Drafts.`;
+      }
+    } else {
+      const { error: cleanUpError } = await supabase
+        .from('content_items')
+        .delete()
+        .eq('id', draftContentId)
+        .eq('account_id', accountId)
+        .eq('status', 'draft')
+        .is('platform', null);
+      if (cleanUpError) {
+        logger.error('createScheduledBatch could not remove the finished draft', toLoggableError(cleanUpError), { accountId });
+      }
     }
 
     // Audit the scheduling action (best-effort — never block scheduling on the
@@ -774,6 +850,7 @@ export async function createScheduledBatch(
       success: true,
       contentItemIds,
       campaignId: campaignId ?? undefined,
+      ...(notice ? { notice } : {}),
     };
   } catch (err) {
     unstable_rethrow(err);

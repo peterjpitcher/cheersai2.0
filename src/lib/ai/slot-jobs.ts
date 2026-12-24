@@ -233,6 +233,25 @@ export function openingOf(body: string): string {
   return shorten(first, CAMPAIGN_PLAN_LIMITS.openingChars);
 }
 
+/** The words a line starts with, compared without case, punctuation or emoji. */
+export function leadingWords(text: string, count: number): string {
+  return text
+    .replace(/[\u2018\u2019]/g, "'")
+    .toLowerCase()
+    .replace(/'/g, '')
+    .replace(/\.{3}$/, '')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .slice(0, count)
+    .join(' ');
+}
+
+/** Openings count as the same when their first three words are (the Tinsel & Tipples posts all began "Hot mulled cider"). */
+export function sameOpening(a: string, b: string): boolean {
+  const lead = leadingWords(a, 3);
+  return lead.split(' ').length === 3 && lead === leadingWords(b, 3);
+}
+
 /**
  * Every question a post body asks, including ones followed straight away by an
  * emoji ("Which song?🎶 Which outfit?🕺" is two questions).

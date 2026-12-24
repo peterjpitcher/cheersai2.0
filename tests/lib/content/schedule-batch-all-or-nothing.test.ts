@@ -47,7 +47,9 @@ const batch = {
   mode: 'schedule' as const,
 };
 
-beforeEach(() => enqueueAndDispatch.mockReset());
+beforeEach(() => {
+  enqueueAndDispatch.mockReset();
+});
 
 describe('saving a batch', () => {
   it('releases the posts only after everything is written', async () => {
@@ -118,5 +120,119 @@ describe('the automatic date banner', () => {
     await scheduleContentBatch(withIds(db), 'acc-1', batch);
 
     expect(db.tables.content_variants![0]!.banner_enabled).toBe(enabled);
+  });
+});
+
+describe('once the posts are released', () => {
+  it('keeps them when a publish job cannot be made, as the sender makes it', async () => {
+    const db = world();
+    enqueueAndDispatch.mockImplementation(async () => {
+      throw new Error('queue down');
+    });
+
+    const result = await scheduleContentBatch(withIds(db), 'acc-1', batch);
+
+    expect(result.success).toBe(true);
+    expect(db.tables.content_items!.map((row) => row.status)).toEqual(['scheduled']);
+  });
+
+  it('takes back the first lot when the second cannot be released', async () => {
+    const db = world();
+    db.tables.accounts = [{ id: 'acc-1', linkedin_enabled: true, pinterest_enabled: false }];
+    db.tables.social_connections = [{ id: 'li', account_id: 'acc-1', provider: 'linkedin', status: 'active', platform_account_id: 'org' }];
+    db.tables.token_vault = [{ id: 't', social_connection_id: 'li', account_id: 'acc-1', token_type: 'access' }];
+    db.fail({ table: 'content_items', operation: 'update', when: (row) => row.status === 'scheduled' });
+
+    const result = await scheduleContentBatch(withIds(db), 'acc-1', {
+      ...batch,
+      mode: 'queue_now',
+      platforms: ['facebook', 'linkedin'],
+      brief: { ...batch.brief, platforms: ['facebook', 'linkedin'] },
+      slotCopies: [{ ...batch.slotCopies[0]!, copy: { ...batch.slotCopies[0]!.copy, linkedin: { body: 'Quiz.' } } }],
+    });
+
+    expect(result.error).toContain('nothing was scheduled');
+    expect(db.tables.content_items).toEqual([]);
+  });
+
+  it('keeps a post a sender has taken in its own table, and deletes the rest', async () => {
+    const db = world();
+    // Ids are given in order: the campaign first, then the two posts.
+    db.tables.gbp_posts = [{ account_id: 'acc-1', content_item_id: 'content_items-2', state: 'claimed', claimed_at: '2099-01-01T00:00:00Z' }];
+    db.fail({ table: 'content_items', operation: 'update', when: (row) => row.status === 'scheduled' });
+
+    const result = await scheduleContentBatch(withIds(db), 'acc-1', {
+      ...batch,
+      slotCopies: [batch.slotCopies[0]!, { ...batch.slotCopies[0]!, slotKey: 'b', scheduledAt: '2099-01-06T11:00:00.000Z' }],
+    });
+
+    expect(result.partial).toBe(true);
+    expect(result.error).toContain('Kept: Facebook');
+    expect(db.tables.content_items!.map((row) => [row.id, row.status])).toEqual([['content_items-2', 'scheduled']]);
+    expect(db.tables.campaigns).toHaveLength(1);
+  });
+
+  const long = {
+    ...batch,
+    contentType: 'weekly_recurring' as const,
+    brief: { title: 'Lunch', platforms: ['facebook', 'instagram'], daysOfWeek: [1], time: '11:00', endDate: '2100-03-01', placement: 'feed' },
+    platforms: ['facebook' as const, 'instagram' as const],
+    existingCampaignId: 'camp-1',
+    slotCopies: Array.from({ length: 52 }, (_, week) => ({
+      ...batch.slotCopies[0]!,
+      slotKey: `week-${week}`,
+      scheduledAt: new Date(Date.UTC(2099, 0, 5 + week * 7, 11)).toISOString(),
+    })),
+  };
+  const longWorld = () => {
+    const db = world();
+    db.tables.campaigns = [{ id: 'camp-1', account_id: 'acc-1', campaign_type: 'weekly' }];
+    return db;
+  };
+
+  it('releases more posts than one request can name', async () => {
+    const db = longWorld();
+
+    expect((await scheduleContentBatch(withIds(db), 'acc-1', long)).success).toBe(true);
+
+    expect(db.tables.content_items!.filter((row) => row.status === 'scheduled')).toHaveLength(104);
+  });
+
+  it('undoes all of them too', async () => {
+    const db = longWorld();
+    db.fail({ table: 'content_items', operation: 'update', when: (row) => row.status === 'scheduled' });
+
+    const result = await scheduleContentBatch(withIds(db), 'acc-1', long);
+
+    expect(result.error).toContain('nothing was scheduled');
+    expect(db.tables.content_items).toEqual([]);
+  });
+});
+
+describe('captions and the banner setting', () => {
+  it('refuses a feed post whose caption is blank, even with a link to add', async () => {
+    const db = world();
+
+    const result = await scheduleContentBatch(withIds(db), 'acc-1', {
+      ...batch,
+      brief: { ...batch.brief, ctaLinks: { facebook: 'https://pub.test/book' } },
+      slotCopies: [{ ...batch.slotCopies[0]!, copy: { facebook: { body: '  ' }, instagram: { body: '' } } }],
+    });
+
+    expect(result.error).toBe('Add post copy before scheduling.');
+    expect(db.tables.content_items).toEqual([]);
+  });
+
+  it.each([
+    ['no saved settings', []],
+    ['no saved choice', [{ account_id: 'acc-1', banners_enabled: null }]],
+    ["another brand's choice", [{ account_id: 'acc-2', banners_enabled: false }]],
+  ])('keeps the banner on with %s', async (_label, defaults) => {
+    const db = world();
+    db.tables.posting_defaults = defaults;
+
+    await scheduleContentBatch(withIds(db), 'acc-1', batch);
+
+    expect(db.tables.content_variants![0]!.banner_enabled).toBe(true);
   });
 });

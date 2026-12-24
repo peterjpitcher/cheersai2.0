@@ -216,8 +216,8 @@ describe("<GenerateStep />", () => {
     const storyCopies = cardsAfter(onSlotCopiesChange);
     expect(storyCopies).toHaveLength(2);
     expect(storyCopies.every((copy) => copy.status === "ready" && copy.approved === true)).toBe(true);
-    expect(storyCopies.every((copy) => copy.copy?.facebook.body === "")).toBe(true);
-    expect(storyCopies.every((copy) => copy.copy?.instagram.body === "")).toBe(true);
+    // No words are kept for a story: the empty copy is made when it is sent.
+    expect(storyCopies.every((copy) => copy.copy === null && copy.storyOnly === true)).toBe(true);
     expect(generateContent).not.toHaveBeenCalled();
     expect(onGeneratedWithContext).toHaveBeenCalledWith({
       mediaIds: ["media-1"],
@@ -277,8 +277,8 @@ describe("<GenerateStep />", () => {
     expect(storyCopies).toHaveLength(1);
     expect(storyCopies[0].status).toBe("ready");
     expect(storyCopies[0].approved).toBe(true);
-    expect(storyCopies[0].copy?.facebook.body).toBe("");
-    expect(storyCopies[0].copy?.instagram.body).toBe("");
+    expect(storyCopies[0].storyOnly).toBe(true);
+    expect(storyCopies[0].copy).toBeNull();
     expect(generateContent).not.toHaveBeenCalled();
   });
 
@@ -576,6 +576,7 @@ describe("<GenerateStep />", () => {
       scheduledAt: slotIso(STORY_SLOT.date, STORY_SLOT.time),
       status: "ready",
       approved: true,
+      storyOnly: true,
       warnings: [],
       mediaIds: ["media-1"],
       copy: {
@@ -888,14 +889,14 @@ describe("<GenerateStep />", () => {
     return { maxInFlight: () => max };
   }
 
-  it("writes an event campaign's slots side by side, in send order, each with its plan", async () => {
+  it("writes an event campaign's first post alone, then the rest side by side, each with its plan", async () => {
     const writes = mockNumberedWrites();
     render(<CampaignHarness brief={CAMPAIGN_BRIEF} slots={CAMPAIGN_SLOTS} />);
 
     fireEvent.click(screen.getByRole("button", { name: /generate all \(5\)/i }));
     await waitFor(() => expect(screen.getAllByText(/^Job:/)).toHaveLength(5));
 
-    expect(writes.maxInFlight()).toBe(5);
+    expect(writes.maxInFlight()).toBe(4);
     const contexts = vi.mocked(generateContent).mock.calls.map((call) => call[2]);
     expect(contexts.map((context) => context?.scheduledAt)).toEqual(
       ["2026-10-30", "2026-11-06", "2026-11-08", "2026-11-11", "2026-11-13"].map((date) => slotIso(date, "07:00")),

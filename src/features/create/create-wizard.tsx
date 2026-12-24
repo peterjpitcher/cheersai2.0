@@ -18,7 +18,8 @@ import { createDraft, getDraft, createScheduledBatch } from '@/app/actions/conte
 import { attachMediaToContent } from '@/app/actions/media';
 import { getCreateModalData, getCreateModalSettings } from '@/features/create/create-modal-actions';
 import { useConfirm } from '@/components/ui/confirm-dialog';
-import { slotForDate } from '@/features/create/initial-date';
+import { noTimeLeftOn, slotForDate } from '@/features/create/initial-date';
+import { firstErrorMessage } from '@/features/create/forms/first-error';
 import { getContentTypeDefaults } from '@/features/create/content-type-defaults';
 import type { MediaAssetSummary } from '@/lib/library/data';
 import type { AccountBannerDefaults } from '@/lib/banner/config';
@@ -141,6 +142,14 @@ export function CreateWizard({ initialDraftId, initialDate, accountId, onClose, 
   const defaultEventVenueRef = useRef('');
   const [bannerDefaults, setBannerDefaults] = useState<AccountBannerDefaults | null>(null);
   const toast = useToast();
+
+  // Opened from today with no time left to post: say so, and start on tomorrow.
+  const toldTomorrowRef = useRef(false);
+  useEffect(() => {
+    if (toldTomorrowRef.current || !noTimeLeftOn(openedForDate, 'instant_post')) return;
+    toldTomorrowRef.current = true;
+    toast.info('There is no time left to post today, so this starts on tomorrow.');
+  }, [openedForDate, toast]);
 
   const { save, adopt, isSaving, lastError: saveError, conflict } = useAutoSaveDraft(draftId);
   /** Set by a load: the next state built is what is already stored. */
@@ -549,7 +558,11 @@ export function CreateWizard({ initialDraftId, initialDate, accountId, onClose, 
     // Step 0 → 1 (Brief → Media): validate brief, create draft if needed
     if (currentStep === 0) {
       const valid = await form.trigger();
-      if (!valid) return;
+      if (!valid) {
+        // Always said: the field at fault may be off screen or not show its own message.
+        toast.error(firstErrorMessage(form.control._formState.errors) ?? 'Check the brief and try again.');
+        return;
+      }
 
       // Weekly recurring: block progression when the day/end-date settings
       // produce zero occurrences or more than the 12-post cap (the pure Zod
@@ -691,7 +704,9 @@ export function CreateWizard({ initialDraftId, initialDate, accountId, onClose, 
    */
   const approvedSlotCopies = (postNowAt: string | null) =>
     generatedSlotCopies.flatMap((sc) => {
-      if (sc.approved !== true || sc.status !== 'ready' || !sc.copy) return [];
+      // A story carries no words, so its empty copy is made here and never stored.
+      const copy = sc.storyOnly ? { facebook: { body: '' }, instagram: { body: '' } } : sc.copy;
+      if (sc.approved !== true || sc.status !== 'ready' || !copy) return [];
       const slot = selectedSlots.find((candidate) => candidate.key === sc.slotKey);
       if (!slot && (selectedSlots.length > 0 || sc.slotKey !== POST_NOW_SLOT_KEY)) return [];
       const scheduledAt = slot
@@ -701,7 +716,7 @@ export function CreateWizard({ initialDraftId, initialDate, accountId, onClose, 
         slotKey: sc.slotKey,
         scheduledAt: scheduledAt!,
         label: sc.label,
-        copy: sc.copy,
+        copy,
         mediaIds: sc.mediaIds ?? selectedMediaIds,
         bannerTextOverride: sc.bannerTextOverride,
       }];
@@ -969,6 +984,7 @@ export function CreateWizard({ initialDraftId, initialDate, accountId, onClose, 
                     void save(buildDraftState());
                   } else {
                     toast.success(`${readySlotCopies.length} post${readySlotCopies.length === 1 ? '' : 's'} scheduled`);
+                    if ('notice' in result && result.notice) toast.info(result.notice);
                     onClose();
                   }
                 }}
@@ -1003,6 +1019,7 @@ export function CreateWizard({ initialDraftId, initialDate, accountId, onClose, 
                     void save(buildDraftState());
                   } else {
                     toast.success('Content queued for publishing');
+                    if ('notice' in result && result.notice) toast.info(result.notice);
                     onClose();
                   }
                 }}

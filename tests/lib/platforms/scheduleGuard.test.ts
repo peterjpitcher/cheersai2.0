@@ -39,9 +39,23 @@ function recordingDb({ linkedIn = false } = {}): { db: SupabaseClient; writes: A
       // The batch is released with an update once everything is written.
       update: (next: Row) => {
         writes.push({ table: `${table}:update`, rows: [next] });
+        // Answers with as many rows as the release should move.
+        const made = writes.filter((write) => write.table === table).at(-1)!.rows;
+        let platforms: unknown[] | null = null;
+        let asked: string[] | null = null;
         const released = {
           eq: () => released,
-          in: (_column: string, ids: string[]) => ({ select: async () => ({ data: ids.map((id) => ({ id })), error: null }) }),
+          in: (column: string, wanted: string[]) => {
+            if (column === 'platform') platforms = wanted;
+            else asked = wanted;
+            return released;
+          },
+          select: async () => ({
+            data: asked
+              ? asked.map((id) => ({ id }))
+              : made.filter((row) => !platforms || platforms.includes((row as { platform?: unknown }).platform)),
+            error: null,
+          }),
         };
         return released;
       },

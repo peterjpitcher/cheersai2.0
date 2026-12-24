@@ -2,7 +2,7 @@ import { DateTime } from "luxon";
 
 import { nameEventInBookingLine } from "@/lib/ai/booking-line";
 import { scrubBannedPhrases } from "@/lib/ai/voice";
-import { openingOf, questionsIn, type CampaignSlotPlan } from "@/lib/ai/slot-jobs";
+import { leadingWords, openingOf, questionsIn, sameOpening, type CampaignSlotPlan } from "@/lib/ai/slot-jobs";
 import { DEFAULT_TIMEZONE } from "@/lib/constants";
 import { formatEventDateLong } from "@/lib/utils/date";
 import { collapseWhitespacePreservingBreaks, stripMarkdown } from "@/lib/utils/markdown";
@@ -557,24 +557,6 @@ const FILLER_WORD = /\b(?:fun|fun-filled|lively|exciting|amazing|fantastic|perfe
 /** Questions that ask for nothing real, or ask people to tag, share or comment. */
 const EMPTY_QUESTION =
   /\bwho(?:'s| is| are you)? (?:coming|joining|ready|excited|in|bringing)\b|\btag (?:a|your) (?:mates?|friends?|pals?|partner)\b|\bshare this(?: post)?\b|\bcomment below\b/i;
-
-/** The words a line starts with, compared without case, punctuation or emoji. */
-function leadingWords(text: string, count: number): string {
-  return normaliseApostrophes(text)
-    .toLowerCase()
-    .replace(/'/g, "")
-    .replace(/\.{3}$/, "")
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean)
-    .slice(0, count)
-    .join(" ");
-}
-
-/** Openings count as the same when their first three words are (the Tinsel & Tipples posts all began "Hot mulled cider"). */
-const sameOpening = (a: string, b: string): boolean => {
-  const lead = leadingWords(a, 3);
-  return lead.split(" ").length === 3 && lead === leadingWords(b, 3);
-};
 
 /** Questions count as the same when their first four words are. */
 const sameQuestion = (a: string, b: string): boolean => {

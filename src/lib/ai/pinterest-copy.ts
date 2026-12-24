@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { isHospitalityBusiness } from '@/lib/ai/business-type';
 import { getOpenAIClient } from '@/lib/ai/client';
 import { AI_MAX_OUTPUT_TOKENS } from '@/lib/ai/limits';
+import { abortWith } from '@/lib/ai/abort';
 import { AI_OWNER_MESSAGES } from '@/lib/ai/generate';
 import { copyTimeoutMs, isReasoningModel, resolveCopyModel } from '@/lib/ai/models';
 import { removeBannedPhraseSentences, replaceEmDashes } from '@/lib/ai/postprocess';
@@ -105,6 +106,7 @@ export function tidyPinterestCopy(
 }
 
 export async function generatePinterestCopy(options: {
+  signal?: AbortSignal;
   brand: BrandProfile;
   userPrompt: string;
   temperature: number;
@@ -114,6 +116,7 @@ export async function generatePinterestCopy(options: {
 }): Promise<{ copy: PinterestCopyResponse; warnings: string[] }> {
   const client = getOpenAIClient();
   const controller = new AbortController();
+  abortWith(controller, options.signal);
   const model = resolveCopyModel();
   const reasoning = isReasoningModel(model);
   const timeout = setTimeout(() => controller.abort(), copyTimeoutMs(model));

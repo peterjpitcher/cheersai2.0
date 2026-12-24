@@ -62,9 +62,27 @@ function createChainMock() {
     calls.push({ method: 'update', args });
     const { status, ...rest } = args[0] as Record<string, unknown>;
     if (!status || Object.keys(rest).length) return chain;
+    // Answers with as many rows as the release should move.
+    const made = calls
+      .filter((call) => call.method === 'insert' && Array.isArray(call.args[0]))
+      .map((call) => call.args[0] as Array<Record<string, unknown>>)
+      .filter((rows) => rows[0]?.placement !== undefined)
+      .at(-1) ?? [];
+    let platforms: unknown[] | null = null;
+    let asked: string[] | null = null;
     const released = {
       eq: () => released,
-      in: (_column: string, ids: string[]) => ({ select: async () => ({ data: ids.map((id) => ({ id })), error: null }) }),
+      in: (column: string, wanted: string[]) => {
+        if (column === 'platform') platforms = wanted;
+        else asked = wanted;
+        return released;
+      },
+      select: async () => ({
+        data: asked
+          ? asked.map((id) => ({ id }))
+          : made.filter((row) => !platforms || platforms.includes((row as { platform?: unknown }).platform)),
+        error: null,
+      }),
     };
     return released;
   });
@@ -1471,7 +1489,7 @@ describe('createScheduledBatch', () => {
     expect(enqueueAndDispatch).toHaveBeenCalledTimes(4);
   });
 
-  it('rolls back all created rows when enqueue fails mid-batch', async () => {
+  it('keeps the released posts when a publish job cannot be made, as the sender makes it', async () => {
     // 1. Draft lookup
     supabaseMock.enqueueResult({ data: { id: 'draft-1' }, error: null });
     // Media ownership: Instagram needs a picture.
@@ -1546,14 +1564,11 @@ describe('createScheduledBatch', () => {
       mode: 'schedule',
     });
 
-    // Must return a hard error with no contentItemIds
-    expect(result.error).toBe('We could not schedule your posts, so nothing was scheduled. Please try again.');
-    expect(result.contentItemIds).toBeUndefined();
-    expect(result.success).toBeUndefined();
-
-    // Verify rollback was attempted — delete calls should be present
-    const deleteCalls = supabaseMock.calls.filter((c) => c.method === 'delete');
-    expect(deleteCalls.length).toBeGreaterThan(0);
+    expect(result.error).toBeUndefined();
+    expect(result.success).toBe(true);
+    expect(result.contentItemIds).toEqual(['ci-1', 'ci-2']);
+    // Only the finished wizard draft is removed.
+    expect(supabaseMock.calls.filter((c) => c.method === 'delete')).toHaveLength(1);
   });
 });
 

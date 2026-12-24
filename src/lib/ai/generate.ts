@@ -10,6 +10,7 @@ import { zodResponseFormat } from 'openai/helpers/zod';
 
 import { getOpenAIClient } from './client';
 import { AI_MAX_OUTPUT_TOKENS } from '@/lib/ai/limits';
+import { abortWith } from '@/lib/ai/abort';
 import { copyTimeoutMs, isReasoningModel, resolveCopyModel } from './models';
 import { trackAiCall } from './usage';
 import { AiGenerationResponseSchema, type AiGenerationResponse } from './schemas';
@@ -32,6 +33,8 @@ export interface GenerateOptions {
   model?: string;
   /** Brand to record this call against (AI usage log). */
   usageAccountId?: string;
+  /** Aborted when whoever asked has gone away. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -46,6 +49,7 @@ export async function generatePlatformCopy(
 ): Promise<AiGenerationResponse> {
   const client = getOpenAIClient();
   const controller = new AbortController();
+  abortWith(controller, options.signal);
   const model = options.model ?? resolveCopyModel();
   const reasoning = isReasoningModel(model);
   // AI-09: 30s timeout, 60s for reasoning models, which take longer.

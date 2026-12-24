@@ -1,10 +1,11 @@
 /**
  * Campaign planning in the create wizard (tasks/SPEC-event-copy-engine.md B3).
  *
- * An event campaign's slots are written one at a time, in the order they go
- * out. Each slot is told its job, its place in the campaign, and how the
- * campaign's other posts opened and which questions they asked, so no two
- * posts open the same way. The jobs and the question budget come from
+ * The campaign's first post is written alone, then the rest side by side. Each
+ * is told its job, its place in the campaign, and how the posts already written
+ * opened and which questions they asked. Posts written side by side cannot see
+ * each other, so any that repeats another's opening is then written once more,
+ * unless the owner has edited or approved it, so no two posts open the same way. The jobs and the question budget come from
  * src/lib/ai/slot-jobs.ts, as they do for the ops rewrite tool. Other content
  * types are written as before, without a plan.
  */

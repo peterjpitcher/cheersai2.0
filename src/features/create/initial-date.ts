@@ -8,20 +8,39 @@ import { DateTime } from 'luxon';
 import { DEFAULT_POST_TIME, DEFAULT_TIMEZONE, STORY_POST_TIME } from '@/lib/constants';
 import type { ContentType, ScheduleSlot } from '@/types/content';
 
-/** Null when the date is not a real one, or nothing can be scheduled on it any more. */
+const isDay = (date: string | undefined): date is string => Boolean(date && /^\d{4}-\d{2}-\d{2}$/.test(date));
+
+function usualTime(date: string, contentType: ContentType): DateTime {
+  const usual = contentType === 'story' ? STORY_POST_TIME : DEFAULT_POST_TIME;
+  return DateTime.fromISO(`${date}T${usual}`, { zone: DEFAULT_TIMEZONE });
+}
+
+/** True when the date asked for is today and there is no time left to post on it. */
+export function noTimeLeftOn(date: string | undefined, contentType: ContentType, now: DateTime = DateTime.now()): boolean {
+  if (!isDay(date)) return false;
+  const local = now.setZone(DEFAULT_TIMEZONE);
+  return local.toISODate() === date
+    && usualTime(date, contentType) <= local
+    && local.plus({ hours: 1 }).startOf('hour').toISODate() !== date;
+}
+
+/**
+ * Null when the date is not a real one, or has gone. A day with no time left
+ * gives the next day at the usual time.
+ */
 export function slotForDate(
   date: string | undefined,
   contentType: ContentType,
   now: DateTime = DateTime.now(),
 ): ScheduleSlot | null {
-  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  if (!isDay(date)) return null;
   const local = now.setZone(DEFAULT_TIMEZONE);
-  const usual = contentType === 'story' ? STORY_POST_TIME : DEFAULT_POST_TIME;
-  let at = DateTime.fromISO(`${date}T${usual}`, { zone: DEFAULT_TIMEZONE });
-  if (!at.isValid) return null;
-  // Today after the usual time: the next full hour, if the day still has one.
-  if (at <= local) at = local.plus({ hours: 1 }).startOf('hour');
-  if (at.toISODate() !== date) return null;
+  let at = usualTime(date, contentType);
+  if (!at.isValid || date < local.toISODate()!) return null;
+  if (noTimeLeftOn(date, contentType, now)) at = usualTime(local.plus({ days: 1 }).toISODate()!, contentType);
+  // Today after the usual time: the next full hour.
+  else if (at <= local) at = local.plus({ hours: 1 }).startOf('hour');
+  const day = at.toISODate()!;
   const time = at.toFormat('HH:mm');
-  return { key: `manual:${date}:${time}`, date, time, source: 'manual' };
+  return { key: `manual:${day}:${time}`, date: day, time, source: 'manual' };
 }

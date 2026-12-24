@@ -30,6 +30,7 @@ import { PLATFORM_LABELS, isMetaPlatform, type CreatablePlatform } from '@/lib/p
 import { POST_MESSAGES, hasTimePassed, metaFeedPostIssues } from '@/lib/publishing/post-rules';
 import { generateContent, regenerateWithModifier, type GenerationResult } from '@/features/create/generate-client';
 import { campaignSlotPlan, planCampaignJobs } from '@/features/create/steps/campaign-plan';
+import { openingOf, sameOpening } from '@/lib/ai/slot-jobs';
 import { GENERATION_BATCH_SIZE, selectNextGenerationBatch } from '@/features/create/steps/generation-batch';
 import { defaultSlotMedia } from '@/features/create/steps/slot-media';
 import { SLOT_JOB_LABELS } from '@/lib/ai/slot-jobs';
@@ -97,13 +98,6 @@ function slotToIso(slot: ScheduleSlot): string {
   return DateTime.fromISO(`${slot.date}T${slot.time}`, { zone: DEFAULT_TIMEZONE }).toISO()!;
 }
 
-function createEmptyStoryCopy(): PlatformCopy {
-  return {
-    facebook: { body: '' },
-    instagram: { body: '' },
-  };
-}
-
 function storyCopySignature(copies: SlotGeneratedCopy[]): string {
   return JSON.stringify(
     copies.map((copy) => ({
@@ -112,6 +106,7 @@ function storyCopySignature(copies: SlotGeneratedCopy[]): string {
       label: copy.label ?? null,
       status: copy.status,
       approved: copy.approved === true,
+      storyOnly: copy.storyOnly === true,
       mediaIds: copy.mediaIds ?? null,
       bannerTextOverride: copy.bannerTextOverride ?? null,
       facebookBody: copy.copy?.facebook.body ?? null,
@@ -369,9 +364,9 @@ export function GenerateStep({
       : [...selectedSlots].sort((a, b) => slotToIso(a).localeCompare(slotToIso(b))),
   [publishMode, selectedSlots]);
 
-  // Event campaigns: each slot's job, in send order (B3). Their slots are then
-  // written one at a time so each post knows how the others opened. Null for
-  // every other kind of post, which is still written three at a time.
+  // Event campaigns: each slot's job, in send order (B3). The first is written
+  // alone, then the rest side by side, each told its job and the openings known
+  // by then. Null for every other kind of post, which is written without a plan.
   const slotJobs = useMemo(
     () => (isStorySchedule ? null : planCampaignJobs(contentBrief, effectiveSlots.map((slot) => slotToIso(slot)))),
     [contentBrief, effectiveSlots, isStorySchedule],
@@ -395,20 +390,22 @@ export function GenerateStep({
     const nextCopies: SlotGeneratedCopy[] = effectiveSlots.map((slot) => {
       const existing = generatedSlotCopies.find((copy) => copy.slotKey === slot.key);
       return {
+        // Words written for a feed post stay, in case the feed is ticked again.
+        // Typed overlay text and pictures carry through too.
+        ...existing,
         slotKey: slot.key,
         scheduledAt: publishMode === 'now' && slot.key === POST_NOW_SLOT_KEY ? null : slotToIso(slot),
         label: slot.label,
-        copy: createEmptyStoryCopy(),
+        copy: existing?.copy ?? null,
         warnings: [],
         status: 'ready',
+        error: undefined,
         approved: true,
-        mediaIds: existing?.mediaIds,
-        // Carry typed overlay text through the rebuild. Without this, any change
-        // that shifts the signature (a retimed slot, replaced media) silently
-        // discards text the user has already typed.
-        bannerTextOverride: existing?.bannerTextOverride,
+        storyOnly: true,
       };
     });
+    // Words for a date taken off the schedule are kept in case it comes back.
+    nextCopies.push(...generatedSlotCopies.filter((copy) => !effectiveSlots.some((slot) => slot.key === copy.slotKey)));
 
     if (storyCopySignature(generatedSlotCopies) === storyCopySignature(nextCopies)) {
       return;
@@ -434,6 +431,14 @@ export function GenerateStep({
     publishMode,
     selectedMediaIds,
   ]);
+
+  // Back on the feed: a story's automatic approval never carries to a feed post.
+  useEffect(() => {
+    if (isStorySchedule || !generatedSlotCopies.some((copy) => copy.storyOnly)) return;
+    onSlotCopiesChange((cards) => cards.map((card) => (
+      card.storyOnly ? { ...card, storyOnly: undefined, approved: false, status: card.copy ? 'ready' : 'pending' } : card
+    )));
+  }, [generatedSlotCopies, isStorySchedule, onSlotCopiesChange]);
 
   // Per-slot story readiness, keyed by slotKey. Computed for every slot so the
   // card and the final action button read the same verdict, and so a brief that
@@ -524,16 +529,17 @@ export function GenerateStep({
   const cardProblems = new Map<string, string[]>();
   for (const slot of effectiveSlots) {
     const sc = generatedSlotCopies.find((copy) => copy.slotKey === slot.key);
-    if (!sc || sc.status !== 'ready' || !sc.copy) continue;
+    if (!sc || sc.status !== 'ready' || (!sc.copy && !isStorySchedule)) continue;
     const problems: string[] = [];
-    if (!isStorySchedule) {
+    if (!isStorySchedule && sc.copy) {
       const types = (sc.mediaIds ?? selectedMediaIds).map(
         (id) => libraryItems?.find((item) => item.id === id)?.mediaType ?? 'image',
       );
       for (const platform of platforms.filter(isMetaPlatform)) {
         const copy = sc.copy[platform];
         if (!copy) continue;
-        const body = composeBody(platform, copy);
+        // A link or hashtags alone are not a caption.
+        const body = (copy.publishBodyOverride ?? copy.body).trim() ? composeBody(platform, copy) : '';
         problems.push(...metaFeedPostIssues(platform, types, body).map((issue) => issue.message));
       }
     }
@@ -547,7 +553,7 @@ export function GenerateStep({
   // Count ready / approved vs total
   const readyCount = liveCopies.filter(sc => sc.status === 'ready').length;
   const writingCount = liveCopies.filter(sc => sc.status === 'generating').length;
-  const approvedCount = liveCopies.filter(sc => sc.approved && sc.status === 'ready' && sc.copy).length;
+  const approvedCount = liveCopies.filter(sc => sc.approved && sc.status === 'ready' && (sc.copy || isStorySchedule)).length;
   const totalCount = effectiveSlots.length;
   // A platform ticked after the copy was written (or a LinkedIn caption emptied)
   // leaves an approved post with nothing to say there: block the final button.
@@ -678,7 +684,7 @@ export function GenerateStep({
   function startWriting(targets: ScheduleSlot[]): void {
     const targetKeys = new Set(targets.map((slot) => slot.key));
     for (const key of targetKeys) inFlightRef.current.add(key);
-    onSlotCopiesChange((cards) => {
+    const mark = (cards: SlotGeneratedCopy[]): SlotGeneratedCopy[] => {
       const live = effectiveSlots.flatMap((slot, index): SlotGeneratedCopy[] => {
         const existing = cards.find((card) => card.slotKey === slot.key);
         // A default picture only where the slot has none of its own: undefined, never an
@@ -699,7 +705,10 @@ export function GenerateStep({
       });
       // Words for a date taken off the schedule are kept in case it comes back.
       return [...live, ...cards.filter((card) => !effectiveSlots.some((slot) => slot.key === card.slotKey))];
-    });
+    };
+    // Kept here too, so a post written straight after reads these cards.
+    copiesRef.current = mark(copiesRef.current);
+    onSlotCopiesChange(mark);
     // Expand the cards being written so progress shows.
     setExpandedCards((prev) => new Set([...prev, ...targetKeys]));
   }
@@ -733,12 +742,17 @@ export function GenerateStep({
 
     startWriting(targets);
     let failedCount = 0;
+    const write = async (slot: ScheduleSlot): Promise<void> => {
+      if (!(await writeSlot(slot))) failedCount += 1;
+    };
+    // A campaign's first post goes alone, so every other knows how it opened.
+    const [first, ...rest] = targets;
+    if (slotJobs) await write(first!);
     await limitConcurrency(
-      targets.map((slot) => async () => {
-        if (!(await writeSlot(slot))) failedCount += 1;
-      }),
+      (slotJobs ? rest : targets).map((slot) => () => write(slot)),
       GENERATION_CONCURRENCY,
     );
+    if (slotJobs) await rewriteRepeatedOpenings(targets);
 
     // Summarise failed posts; each card says why.
     if (failedCount > 0) {
@@ -750,6 +764,38 @@ export function GenerateStep({
         mediaIds: selectedMediaIds,
         slots: effectiveSlots.map(s => ({ key: s.key, date: s.date, time: s.time, label: s.label })),
       });
+    }
+  }
+
+  /**
+   * Posts written side by side can open alike. Each of those just written whose
+   * first line repeats another post's is written once more, one at a time, so
+   * it knows the rest. A post the owner has edited or approved is left alone.
+   */
+  async function rewriteRepeatedOpenings(written: ScheduleSlot[]): Promise<void> {
+    const openings = (card: SlotGeneratedCopy): Array<[string, string]> =>
+      platforms.flatMap((platform): Array<[string, string]> => {
+        const copy = card.copy?.[platform];
+        const text = copy?.publishBodyOverride ?? copy?.body ?? '';
+        return text.trim() ? [[platform, openingOf(text)]] : [];
+      });
+    const settled = (card: SlotGeneratedCopy): boolean =>
+      Boolean(card.approved) || platforms.some((platform) => card.copy?.[platform]?.publishBodyOverride !== undefined);
+    const cards = effectiveSlots.flatMap((slot) => {
+      const card = copiesRef.current.find((sc) => sc.slotKey === slot.key);
+      return card?.status === 'ready' && card.copy ? [{ slot, card }] : [];
+    });
+    const repeats = cards.filter(({ slot, card }, index) =>
+      written.includes(slot) && !settled(card) && cards.some((other, otherIndex) =>
+        otherIndex !== index
+        // The earlier post keeps its opening, unless the later one is the owner's.
+        && (otherIndex < index || settled(other.card))
+        && openings(card).some(([platform, line]) =>
+          openings(other.card).some(([otherPlatform, otherLine]) => platform === otherPlatform && sameOpening(line, otherLine)))));
+    for (const { slot } of repeats) {
+      if (inFlightRef.current.has(slot.key)) continue;
+      startWriting([slot]);
+      await writeSlot(slot);
     }
   }
 
@@ -1208,7 +1254,7 @@ export function GenerateStep({
                   )}
 
                   {/* Ready story state: media only, no generated copy */}
-                  {status === 'ready' && slotCopy?.copy && isStorySchedule && (
+                  {status === 'ready' && isStorySchedule && (
                     <div className="space-y-3">
                       <div className="mx-auto w-full max-w-[260px]">
                         <MediaFrame

@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 
 import { generateContent, regenerateWithModifier } from '@/app/actions/ai-generate';
+import { MODIFIER_MAX_CHARS } from '@/lib/ai/limits';
 import type { ContentBrief } from '@/features/create/schemas/content-schemas';
 import { getCurrentUser } from '@/lib/auth/server';
 import { createLogger } from '@/lib/logging';
@@ -26,7 +27,7 @@ export const maxDuration = 180;
 const bodySchema = z.object({
   contentId: z.string().min(1).max(100),
   brief: z.record(z.string(), z.unknown()),
-  modifier: z.string().min(1).max(500).optional(),
+  modifier: z.string().min(1).max(MODIFIER_MAX_CHARS).optional(),
   context: z
     .object({
       mediaIds: z.array(z.string().max(100)).max(20).optional(),
@@ -55,7 +56,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const parsed = bodySchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return fail('We could not write this post. Refresh the page and try again.', 400);
     const { contentId, brief, modifier, context } = parsed.data;
-    const input = context as Parameters<typeof generateContent>[2];
+    const input = { ...context, signal: request.signal } as Parameters<typeof generateContent>[2];
 
     const result = modifier
       ? await regenerateWithModifier(contentId, brief as unknown as ContentBrief, modifier, input)

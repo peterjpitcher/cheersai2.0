@@ -2,7 +2,7 @@ import { DateTime } from 'luxon';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { regenerateWithModifier } from '@/features/create/generate-client';
-import { slotForDate } from '@/features/create/initial-date';
+import { noTimeLeftOn, slotForDate } from '@/features/create/initial-date';
 import { normaliseBannerText } from '@/lib/banner/text';
 
 const user = vi.hoisted(() => vi.fn());
@@ -20,6 +20,14 @@ const now = DateTime.fromISO('2026-05-20T15:20:00', { zone: 'Europe/London' });
 describe('the date the wizard was opened for', () => {
   it('picks the usual time on a later day', () => {
     expect(slotForDate('2026-05-25', 'event', now)).toMatchObject({ date: '2026-05-25', source: 'manual' });
+  });
+
+  it('opens on tomorrow when today has no time left, and says so', () => {
+    const late = DateTime.fromISO('2026-05-20T23:20:00', { zone: 'Europe/London' });
+
+    expect(noTimeLeftOn('2026-05-20', 'instant_post', late)).toBe(true);
+    expect(slotForDate('2026-05-20', 'instant_post', late)).toMatchObject({ date: '2026-05-21' });
+    expect(noTimeLeftOn('2026-05-20', 'instant_post', now)).toBe(false);
   });
 
   it('picks a time still ahead on the same day, and nothing for a day that has gone', () => {
@@ -58,6 +66,14 @@ describe('POST /api/create/generate', () => {
 
     expect((await post({ contentId: 'c', brief: {} }, { origin: 'https://elsewhere.test' })).status).toBe(403);
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it("hands the request's own signal to the writing", async () => {
+    user.mockResolvedValue({ activeAccountId: 'a' });
+
+    await post({ contentId: 'c', brief: {}, context: { signal: 'not a signal' } });
+
+    expect((write.mock.calls[0] as unknown[])[2]).toMatchObject({ signal: expect.any(AbortSignal) });
   });
 
   it('writes for a signed-in owner', async () => {

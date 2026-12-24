@@ -57,9 +57,9 @@ describe('writing a post', () => {
   });
 
   it('refuses a brief that is too long for the model', async () => {
-    const result = await generateContent('content-1', { ...brief, prompt: 'a'.repeat(6001) } as ContentBrief);
+    const result = await generateContent('content-1', { ...brief, prompt: 'a'.repeat(12_001) } as ContentBrief);
 
-    expect(result.error).toBe('The brief is too long. Keep it under 6000 characters.');
+    expect(result.error).toBe('The brief is too long. Keep it under 12000 characters.');
     expect(model).not.toHaveBeenCalled();
   });
 
@@ -67,5 +67,21 @@ describe('writing a post', () => {
     await regenerateWithModifier('content-1', brief, 'Make it shorter.', { currentCopy: { facebook: 'My edited words about Jo.' } });
 
     expect(model.mock.calls[0]?.[0].userPrompt).toContain('My edited words about Jo.');
+  });
+});
+
+describe('a long brief', () => {
+  it('accepts one as long as the longest stored with a live post', async () => {
+    expect((await generateContent('content-1', { ...brief, prompt: 'a'.repeat(8188) } as ContentBrief)).error).toBeUndefined();
+  });
+});
+
+describe('when whoever asked has gone', () => {
+  it('passes the signal on to the model call', async () => {
+    const controller = new AbortController();
+
+    await generateContent('content-1', brief, { signal: controller.signal });
+
+    expect(model.mock.calls[0]?.[0].signal).toBe(controller.signal);
   });
 });

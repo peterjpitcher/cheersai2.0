@@ -154,55 +154,94 @@ function takesPlacement(platform: CreatablePlatform, placement: 'feed' | 'story'
 interface RollbackOptions {
   supabase: ReturnType<typeof Object>;
   contentItemIds: string[];
+  /** The status each post is released with. */
+  releaseStatus: (contentItemId: string) => 'scheduled' | 'queued';
   accountId: string;
   campaignId: string | null;
   deleteCampaign: boolean;
 }
 
+/** Ids in one request: a longer list makes an address the server refuses. */
+const ID_CHUNK = 100;
+
+function chunks<T>(items: T[]): T[][] {
+  return Array.from({ length: Math.ceil(items.length / ID_CHUNK) }, (_, i) => items.slice(i * ID_CHUNK, (i + 1) * ID_CHUNK));
+}
+
+/** A job of the app's own, or a Google post, that has gone out or may have. */
+function hasStarted(job: { state: string; claimed_at: string | null }): boolean {
+  if (job.state === 'held') return Boolean(job.claimed_at);
+  return ['sending', 'claimed', 'sent', 'uncertain'].includes(job.state);
+}
+
 /**
- * Best-effort rollback of rows created during a failed createScheduledBatch.
- * Deletes in reverse dependency order: publish_jobs, attachments, variants,
- * content_items, and optionally the campaign.
- * If rollback itself fails, logs the error with all IDs for manual cleanup.
+ * Undo a batch that was not saved whole. Its posts go back to draft, which
+ * nothing sends, then every one that no sender has taken is deleted. A post
+ * being sent, sent, or unconfirmed is kept and put back as it was.
  */
 async function rollbackCreatedScheduledBatch({
   supabase,
   contentItemIds,
+  releaseStatus,
   accountId,
   campaignId,
   deleteCampaign,
 }: RollbackOptions): Promise<{ kept: string[]; failed: boolean }> {
   const db = supabase as SupabaseClient;
-  let kept: string[] = [];
+  const kept = new Set<string>();
+  // A failed write comes back as { error } and does not throw, so each is checked.
+  const done = <T extends { error: unknown }>(result: T): T => {
+    if (result.error) throw result.error;
+    return result;
+  };
 
   try {
-    // 1. Delete the jobs nothing has taken. A post being sent, or sent, stays.
-    const unsent = await discardUnsentJobs(db, accountId, contentItemIds);
-    kept = unsent.kept;
-    const ids = unsent.discard;
-    // A failed delete comes back as { error } and does not throw, so each is checked.
-    const done = ({ error }: { error: unknown }): void => {
-      if (error) throw error;
-    };
-    // 2. Delete content_media_attachments
-    done(await db.from('content_media_attachments').delete().in('content_item_id', ids));
-    // 3. Delete content_variants
-    done(await db.from('content_variants').delete().in('content_item_id', ids));
-    // 4. Delete content_items
-    done(await db.from('content_items').delete().eq('account_id', accountId).in('id', ids));
+    // 1. Take back anything already released, before looking at who has it.
+    for (const ids of chunks(contentItemIds)) {
+      done(await db.from('content_items').update({ status: 'draft' }).eq('account_id', accountId).in('id', ids).in('status', ['scheduled', 'queued']));
+    }
+
+    for (const ids of chunks(contentItemIds)) {
+      // 2. Posts a sender has moved on, or has taken in its own table.
+      const { data: posts } = done(await db.from('content_items').select('id, status').eq('account_id', accountId).in('id', ids));
+      for (const post of (posts ?? []) as Array<{ id: string; status: string }>) {
+        if (post.status && !['draft', 'failed'].includes(post.status)) kept.add(post.id);
+      }
+      for (const table of ['platform_send_jobs', 'gbp_posts']) {
+        const { data: jobs } = done(await db.from(table).select('content_item_id, state, claimed_at').eq('account_id', accountId).in('content_item_id', ids));
+        for (const job of (jobs ?? []) as Array<{ content_item_id: string; state: string; claimed_at: string | null }>) {
+          if (hasStarted(job)) kept.add(job.content_item_id);
+        }
+      }
+
+      // 3. Delete the publish jobs nothing has taken, then what belongs to the rest.
+      const open = ids.filter((id) => !kept.has(id));
+      if (!open.length) continue;
+      const unsent = await discardUnsentJobs(db, accountId, open);
+      unsent.kept.forEach((id) => kept.add(id));
+      if (!unsent.discard.length) continue;
+      done(await db.from('content_media_attachments').delete().in('content_item_id', unsent.discard));
+      done(await db.from('content_variants').delete().in('content_item_id', unsent.discard));
+      done(await db.from('content_items').delete().eq('account_id', accountId).in('id', unsent.discard));
+    }
+
+    // 4. A kept post goes on as it was going to.
+    for (const id of kept) {
+      done(await db.from('content_items').update({ status: releaseStatus(id) }).eq('account_id', accountId).eq('id', id).eq('status', 'draft'));
+    }
     // 5. Delete the campaign, unless a kept post still belongs to it
-    if (deleteCampaign && campaignId && !kept.length) {
+    if (deleteCampaign && campaignId && !kept.size) {
       done(await db.from('campaigns').delete().eq('account_id', accountId).eq('id', campaignId));
     }
   } catch (rollbackErr) {
-    // Rollback failed — log IDs for manual cleanup
+    // Rollback failed: log IDs for manual cleanup
     console.error(
       '[createScheduledBatch] ROLLBACK FAILED. Manual cleanup needed.',
       { contentItemIds, campaignId, error: rollbackErr },
     );
-    return { kept, failed: true };
+    return { kept: [...kept], failed: true };
   }
-  return { kept, failed: false };
+  return { kept: [...kept], failed: false };
 }
 
 /** "That time has passed", naming the posts it applies to. */
@@ -401,7 +440,10 @@ export async function scheduleContentBatch(
     for (const platform of eligiblePlatforms.filter(isMetaPlatform)) {
       for (const slot of slotCopies) {
         const types = (slot.mediaIds ?? selectedMediaIds).map((id) => mediaTypes.get(id));
-        const [issue] = metaFeedPostIssues(platform, types, feedBody(platform, slot, slot.copy[platform]));
+        const copy = slot.copy[platform];
+        // A link or hashtags alone are not a caption.
+        const words = (copy?.publishBodyOverride ?? copy?.body ?? '').trim();
+        const [issue] = metaFeedPostIssues(platform, types, words ? feedBody(platform, slot, copy) : '');
         if (issue) return { error: issue.message };
       }
     }
@@ -725,6 +767,9 @@ export async function scheduleContentBatch(
     .from('content_variants')
     .upsert(variantPayloads, { onConflict: 'content_item_id' });
 
+  const releaseStatus = (position: number): 'scheduled' | 'queued' =>
+    mode === 'schedule' || isSendPlatform(slotPlatformIndex[position]!.platform) ? 'scheduled' : 'queued';
+
   /** Undo everything this batch made, and say what became of it. */
   const abandon = async (
     step: string,
@@ -734,6 +779,7 @@ export async function scheduleContentBatch(
     const { kept, failed } = await rollbackCreatedScheduledBatch({
       supabase,
       contentItemIds: insertedItems.map((i) => i.id),
+      releaseStatus: (id) => releaseStatus(insertedItems.findIndex((item) => item.id === id)),
       accountId,
       campaignId,
       deleteCampaign: createdCampaign,
@@ -781,27 +827,35 @@ export async function scheduleContentBatch(
     if (attachError) return abandon('media attachment insert', attachError);
   }
 
-  // Everything is written: release it, one statement for each status, so posts
-  // become due only once the whole batch exists. If the run stops after this,
-  // the sender makes any job still missing.
-  const releases = new Map<'scheduled' | 'queued', string[]>();
-  insertedItems.forEach((item, index) => {
-    const status = mode === 'schedule' || isSendPlatform(slotPlatformIndex[index].platform) ? 'scheduled' : 'queued';
-    releases.set(status, [...(releases.get(status) ?? []), item.id]);
+  // Everything is written: release it, so posts become due only once the whole
+  // batch exists. A campaign made here is released by its id in one statement
+  // (two when the statuses differ); otherwise by post id, in chunks.
+  const releases = new Map<'scheduled' | 'queued', number[]>();
+  insertedItems.forEach((_, position) => {
+    const status = releaseStatus(position);
+    releases.set(status, [...(releases.get(status) ?? []), position]);
   });
-  for (const [status, ids] of releases) {
-    const { data: released, error: releaseError } = await supabase
-      .from('content_items')
-      .update({ status })
-      .eq('account_id', accountId)
-      .in('id', ids)
-      .select('id');
-    if (releaseError) return abandon('release', releaseError);
+  for (const [status, positions] of releases) {
+    const update = () => supabase.from('content_items').update({ status }).eq('account_id', accountId).eq('status', 'draft');
+    const requests = createdCampaign && campaignId
+      ? [() => {
+          const whole = update().eq('campaign_id', campaignId);
+          return releases.size > 1
+            ? whole.in('platform', [...new Set(positions.map((position) => slotPlatformIndex[position]!.platform))])
+            : whole;
+        }]
+      : chunks(positions.map((position) => insertedItems[position]!.id)).map((ids) => () => update().in('id', ids));
+    let moved = 0;
+    for (const request of requests) {
+      const { data: released, error: releaseError } = await request().select('id');
+      if (releaseError) return abandon('release', releaseError);
+      moved += released?.length ?? 0;
+    }
     // A post left as a draft would never be sent, so every row must have moved.
-    if ((released?.length ?? 0) !== ids.length) return abandon('release', 'not every post was released');
+    if (moved !== positions.length) return abandon('release', 'not every post was released');
   }
 
-  // Enqueue publish jobs for ALL modes — enqueueAndDispatch handles
+  // Enqueue publish jobs for ALL modes: enqueueAndDispatch handles
   // future vs immediate scheduling internally (PUB-03)
   for (const [index, item] of insertedItems.entries()) {
     const { slotIdx, platform, placement } = slotPlatformIndex[index];
@@ -822,7 +876,11 @@ export async function scheduleContentBatch(
         placement,
       });
     } catch (publishError) {
-      return abandon(`publish job for ${item.id}`, publishError);
+      // The posts are released, so they stay: the sender makes a missing job itself.
+      logger.error('createScheduledBatch publish job not made; the sender will make it', toLoggableError(publishError instanceof Error ? publishError.message : publishError), {
+        accountId,
+        contentItemId: item.id,
+      });
     }
   }
 
