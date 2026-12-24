@@ -10,21 +10,23 @@ import {
   type PerformanceToneMetric,
 } from '@/lib/campaigns/performance-matrix';
 import type { AdSet, Campaign, CampaignObjective, CampaignPerformanceMetrics, CampaignStatus, OptimisationActionSummary } from '@/types/campaigns';
+import {
+  ActivateReplacementButton,
+  ApplyRecommendationButton,
+  ControlledTestButton,
+  DismissRecommendationButton,
+} from '@/features/campaigns/ActionButton';
 import { CampaignActions } from '@/features/campaigns/CampaignActions';
 import { BudgetEditor } from '@/features/campaigns/BudgetEditor';
 import { DraftImagePicker } from '@/features/campaigns/DraftImagePicker';
 import { isOwner } from '@/lib/auth/roles';
 import { requireAuthContext } from '@/lib/auth/server';
-import { describeSpend } from '@/lib/campaigns/spend';
+import { STACKED_CELL, STACKED_ROW, STACKED_TABLE, STACKED_WIDE_CELL, formatSyncedAt, metaStatusLabel } from '@/lib/campaigns/display';
+import { formatCount, formatPercentage } from '@/lib/campaigns/figures';
+import { describeSpend, formatPounds } from '@/lib/campaigns/spend';
 import { campaignHasFinished, isOnAtMeta } from '@/lib/campaigns/dashboard';
 import { listMediaAssets } from '@/lib/library/data';
-import {
-  activateOptimisationReplacementAd,
-  applyOptimisationRecommendation,
-  getCampaignOptimisationActions,
-  getCampaignWithTree,
-  setCampaignControlledTest,
-} from '../actions';
+import { getCampaignOptimisationActions, getCampaignWithTree } from '../actions';
 
 interface CampaignDetailPageProps {
   params: Promise<{ id: string }>;
@@ -127,8 +129,20 @@ export default async function CampaignDetailPage({ params }: CampaignDetailPageP
         }
       />
 
+      {campaign.performance.bookingsUnavailable && (
+        <p role="status" className="rounded-lg border border-[var(--c-orange)] bg-[var(--c-orange-soft)] px-4 py-3 text-sm">
+          Bookings could not be loaded, so only the bookings Meta reports are shown. Refresh the page to try again.
+        </p>
+      )}
+
+      {campaign.bookingsTruncated && (
+        <p role="status" className="rounded-lg border border-[var(--c-orange)] bg-[var(--c-orange-soft)] px-4 py-3 text-sm">
+          There are more bookings than can be read at once, so the oldest are left out of the booking figures here.
+        </p>
+      )}
+
       {/* Status badge */}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <span
           className="inline-block rounded-full px-3 py-1 text-xs font-semibold"
           style={{ backgroundColor: statusStyle.bg, color: statusStyle.fg }}
@@ -322,17 +336,22 @@ function OptimisationHistory({ actions, isOwner }: { actions: OptimisationAction
                 className="rounded-full px-2 py-0.5 text-xs font-semibold"
                 style={{ backgroundColor: 'var(--c-paper-2)', color: 'var(--c-ink-3)' }}
               >
-                {action.status}
+                {action.status === 'skipped' ? 'dismissed' : action.status}
               </span>
               <span className="text-sm font-semibold" style={{ color: 'var(--c-ink)' }}>
                 {detailActionLabel(action.actionType)}
               </span>
               <span className="text-xs" style={{ color: 'var(--c-ink-3)' }}>
-                {action.adName ?? 'Ad'} · {formatDateTime(action.appliedAt ?? action.createdAt)}
+                {action.adName ?? 'Ad'} · {formatSyncedAt(action.appliedAt ?? action.createdAt)}
               </span>
             </div>
             <p className="mt-1 text-sm" style={{ color: 'var(--c-ink-3)' }}>{action.reason}</p>
             <DetailRecommendationPreview action={action} isOwner={isOwner} />
+            {action.status === 'planned' && (
+              <div className="mt-2">
+                <DismissRecommendationButton actionId={action.id} />
+              </div>
+            )}
             {action.error && <p className="mt-1 text-sm" style={{ color: 'var(--c-claret)' }}>{action.error}</p>}
           </div>
         ))}
@@ -341,35 +360,10 @@ function OptimisationHistory({ actions, isOwner }: { actions: OptimisationAction
   );
 }
 
-async function applyOptimisationRecommendationFormAction(formData: FormData) {
-  'use server';
-  const actionId = String(formData.get('actionId') ?? '');
-  if (actionId) {
-    await applyOptimisationRecommendation(actionId);
-  }
-}
-
-async function activateOptimisationReplacementAdFormAction(formData: FormData) {
-  'use server';
-  const actionId = String(formData.get('actionId') ?? '');
-  if (actionId) {
-    await activateOptimisationReplacementAd(actionId);
-  }
-}
-
-async function setCampaignControlledTestFormAction(formData: FormData) {
-  'use server';
-  const campaignId = String(formData.get('campaignId') ?? '');
-  if (campaignId) {
-    await setCampaignControlledTest(campaignId, formData.get('enabled') === 'true');
-  }
-}
-
 function ControlledTestPanel({ campaign }: { campaign: Campaign }) {
   const enabled = campaign.controlledTest === true;
   return (
-    <form
-      action={setCampaignControlledTestFormAction}
+    <div
       className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
       style={{
         borderRadius: 'var(--r-xl)',
@@ -387,21 +381,10 @@ function ControlledTestPanel({ campaign }: { campaign: Campaign }) {
             : 'Turn this on while ads in this campaign are being compared. A rewrite added mid-test takes over the ad set’s delivery.'}
         </p>
       </div>
-      <input type="hidden" name="campaignId" value={campaign.id} />
-      <input type="hidden" name="enabled" value={enabled ? 'false' : 'true'} />
-      <button
-        type="submit"
-        className="shrink-0 px-3 py-1.5 text-xs font-semibold transition-colors"
-        style={{
-          borderRadius: 'var(--r-md)',
-          border: '1px solid var(--c-line)',
-          backgroundColor: 'var(--c-paper)',
-          color: 'var(--c-ink)',
-        }}
-      >
-        {enabled ? 'End controlled test' : 'Mark as controlled test'}
-      </button>
-    </form>
+      <div className="shrink-0">
+        <ControlledTestButton campaignId={campaign.id} enabled={enabled} />
+      </div>
+    </div>
   );
 }
 
@@ -442,21 +425,9 @@ function DetailRecommendationPreview({ action, isOwner }: { action: Optimisation
           Cannot be applied: {action.copyProblems.join('; ')}.
         </p>
       ) : action.status === 'planned' && (
-        <form action={applyOptimisationRecommendationFormAction} className="mt-2">
-          <input type="hidden" name="actionId" value={action.id} />
-          <button
-            type="submit"
-            className="px-3 py-1.5 text-xs font-semibold transition-colors"
-            style={{
-              borderRadius: 'var(--r-md)',
-              border: '1px solid var(--c-line)',
-              backgroundColor: 'var(--c-card)',
-              color: 'var(--c-ink)',
-            }}
-          >
-            Create paused replacement
-          </button>
-        </form>
+        <div className="mt-2">
+          <ApplyRecommendationButton actionId={action.id} />
+        </div>
       )}
       {action.replacementAdId && action.replacementAdStatus === 'PAUSED' && action.campaignControlledTest && (
         <p className="mt-2 text-xs" style={{ color: 'var(--c-ink-3)' }}>
@@ -464,24 +435,12 @@ function DetailRecommendationPreview({ action, isOwner }: { action: Optimisation
         </p>
       )}
       {action.replacementAdId && action.replacementAdStatus === 'PAUSED' && !action.campaignControlledTest && isOwner && (
-        <form action={activateOptimisationReplacementAdFormAction} className="mt-2">
+        <div className="mt-2">
           <p className="mb-2 text-xs" style={{ color: 'var(--c-ink-3)' }}>
             Replacement ad created paused. Check it, then switch it on.
           </p>
-          <input type="hidden" name="actionId" value={action.id} />
-          <button
-            type="submit"
-            className="px-3 py-1.5 text-xs font-semibold transition-colors"
-            style={{
-              borderRadius: 'var(--r-md)',
-              border: '1px solid var(--c-line)',
-              backgroundColor: 'var(--c-card)',
-              color: 'var(--c-ink)',
-            }}
-          >
-            Switch on replacement ad
-          </button>
-        </form>
+          <ActivateReplacementButton actionId={action.id} />
+        </div>
       )}
       {action.replacementAdId && action.replacementAdStatus === 'ACTIVE' && (
         <p className="mt-2 text-xs" style={{ color: 'var(--c-status-posted-fg)' }}>Replacement ad is live.</p>
@@ -542,7 +501,7 @@ function PerformanceMatrix({ campaign, adSets }: { campaign: Campaign; adSets: A
           <p className="text-sm font-semibold" style={{ color: 'var(--c-ink)' }}>Performance matrix</p>
           <p className="text-xs" style={{ color: 'var(--c-ink-3)' }}>
             {campaign.metaCampaignId
-              ? `Last synced: ${formatDateTime(campaign.lastSyncedAt)}`
+              ? `Last synced: ${formatSyncedAt(campaign.lastSyncedAt)}`
               : 'Publish campaign before performance appears.'}
           </p>
         </div>
@@ -551,19 +510,19 @@ function PerformanceMatrix({ campaign, adSets }: { campaign: Campaign; adSets: A
             className="rounded-full px-2.5 py-1 text-xs font-semibold"
             style={{ backgroundColor: 'var(--c-paper-2)', color: 'var(--c-ink-3)' }}
           >
-            Meta: {campaign.metaStatus}
+            Meta: {metaStatusLabel(campaign.metaStatus)}
           </span>
         )}
       </div>
 
       <div className="overflow-x-auto">
-        <table className="min-w-[1280px] w-full border-separate border-spacing-0 text-sm">
+        <table className={`w-full border-separate border-spacing-0 text-sm md:min-w-[1280px] ${STACKED_TABLE}`}>
           <thead>
             <tr
               className="text-left text-xs font-semibold uppercase tracking-wide"
               style={{ backgroundColor: 'var(--c-paper)', color: 'var(--c-ink-3)' }}
             >
-              <th className="sticky left-0 z-20 min-w-[340px] px-4 py-3" style={{ borderBottom: '1px solid var(--c-line)', backgroundColor: 'var(--c-paper)' }}>Name</th>
+              <th className="sticky left-0 z-20 px-4 py-3 md:min-w-[340px]" style={{ borderBottom: '1px solid var(--c-line)', backgroundColor: 'var(--c-paper)' }}>Name</th>
               <th className="px-3 py-3" style={{ borderBottom: '1px solid var(--c-line)' }}>Type</th>
               <th className="px-3 py-3" style={{ borderBottom: '1px solid var(--c-line)' }}>Meta status</th>
               <th className="px-3 py-3 text-right" style={{ borderBottom: '1px solid var(--c-line)' }}>Reach</th>
@@ -649,11 +608,11 @@ function PerformanceAdSetGroup({
       ))}
 
       {sortedAds.length === 0 && (
-        <tr style={{ backgroundColor: 'var(--c-card)' }}>
-          <td className="sticky left-0 z-10 px-8 py-3 text-sm" style={{ borderBottom: '1px solid var(--c-line)', backgroundColor: 'var(--c-card)', color: 'var(--c-ink-3)' }}>
+        <tr className="max-md:block" style={{ backgroundColor: 'var(--c-card)' }}>
+          <td className="sticky left-0 z-10 px-8 max-md:block py-3 text-sm" style={{ borderBottom: '1px solid var(--c-line)', backgroundColor: 'var(--c-card)', color: 'var(--c-ink-3)' }}>
             No ads in this ad set.
           </td>
-          <td colSpan={12} className="px-3 py-3" style={{ borderBottom: '1px solid var(--c-line)' }} />
+          <td colSpan={12} className="px-3 py-3 max-md:hidden" style={{ borderBottom: '1px solid var(--c-line)' }} />
         </tr>
       )}
     </>
@@ -702,9 +661,9 @@ function PerformanceRow({
   const fontWeight = (variant === 'campaign' || variant === 'adset') ? 600 : 400;
 
   return (
-    <tr style={{ backgroundColor: rowBg, fontWeight }}>
+    <tr className={STACKED_ROW} style={{ backgroundColor: rowBg, fontWeight }}>
       <td
-        className="sticky left-0 z-10 px-4 py-3"
+        className={`px-4 py-3 md:sticky md:left-0 md:z-10 ${STACKED_WIDE_CELL}`}
         style={{
           borderBottom: '1px solid var(--c-line)',
           backgroundColor: stickyBg,
@@ -713,7 +672,7 @@ function PerformanceRow({
       >
         <div className={variant === 'ad' ? 'pl-4' : ''}>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="truncate" style={{ color: 'var(--c-ink)' }}>{name}</span>
+            <span className="min-w-0 break-words md:truncate" style={{ color: 'var(--c-ink)' }}>{name}</span>
             {isTopAd && (
               <span
                 className="rounded-full px-2 py-0.5 text-xs font-semibold"
@@ -728,48 +687,54 @@ function PerformanceRow({
           )}
         </div>
       </td>
-      <td className="px-3 py-3" style={{ borderBottom: '1px solid var(--c-line)' }}>
+      <td data-label="Type" className={`px-3 py-3 ${STACKED_CELL}`} style={{ borderBottom: '1px solid var(--c-line)' }}>
         <span className={typeBadgeClass(type)}>{type}</span>
       </td>
-      <td className="px-3 py-3" style={{ borderBottom: '1px solid var(--c-line)', color: 'var(--c-ink-3)' }}>{metaStatus ?? '—'}</td>
-      <MetricTableCell value={formatNumber(performance.reach)} />
-      <MetricTableCell value={formatNumber(performance.impressions)} />
+      <td data-label="Meta status" className={`px-3 py-3 ${STACKED_CELL}`} style={{ borderBottom: '1px solid var(--c-line)', color: 'var(--c-ink-3)' }}>{metaStatusLabel(metaStatus)}</td>
+      <MetricTableCell label="Reach" value={formatCount(performance.reach)} />
+      <MetricTableCell label="Impressions" value={formatCount(performance.impressions)} />
       <MetricTableCell
-        value={formatNumber(performance.clicks)}
+        label="Link clicks"
+        value={formatCount(performance.clicks)}
         tone={getTone('clicks', performance.clicks, toneSource)}
       />
       <MetricTableCell
-        value={formatNumber(performance.conversions)}
+        label="Bookings"
+        value={formatCount(performance.conversions)}
         tone={getTone('conversions', performance.conversions, toneSource)}
       />
       <MetricTableCell
-        value={formatCurrency(performance.costPerConversion)}
+        label="Cost/booking"
+        value={performance.conversions > 0 ? formatPounds(performance.costPerConversion) : 'No bookings yet'}
         tone={getTone('costPerConversion', performance.costPerConversion, toneSource)}
       />
       <MetricTableCell
+        label="Conv. rate"
         value={formatPercentage(performance.conversionRate)}
         tone={getTone('conversionRate', performance.conversionRate, toneSource)}
       />
       <MetricTableCell
+        label="CTR"
         value={formatPercentage(performance.ctr)}
         tone={getTone('ctr', performance.ctr, toneSource)}
       />
       <MetricTableCell
-        value={formatCurrency(performance.cpc)}
+        label="CPC"
+        value={performance.clicks > 0 ? formatPounds(performance.cpc) : 'No clicks yet'}
         tone={getTone('cpc', performance.cpc, toneSource)}
       />
-      <MetricTableCell value={formatCurrency(performance.spend)} />
-      <td className="px-3 py-3 text-xs" style={{ borderBottom: '1px solid var(--c-line)', color: 'var(--c-ink-3)' }}>
-        {formatDateTime(lastSyncedAt)}
+      <MetricTableCell label="Spend" value={formatPounds(performance.spend)} />
+      <td data-label="Last synced" className={`px-3 py-3 text-xs ${STACKED_CELL}`} style={{ borderBottom: '1px solid var(--c-line)', color: 'var(--c-ink-3)' }}>
+        {formatSyncedAt(lastSyncedAt)}
       </td>
     </tr>
   );
 }
 
-function MetricTableCell({ value, tone = 'neutral' }: { value: string; tone?: PerformanceTone }) {
+function MetricTableCell({ label, value, tone = 'neutral' }: { label: string; value: string; tone?: PerformanceTone }) {
   return (
-    <td className="px-3 py-3 text-right tabular-nums" style={{ borderBottom: '1px solid var(--c-line)' }}>
-      <span className={`inline-flex min-w-16 justify-end rounded-md px-2 py-1 metric-${tone}`}>
+    <td data-label={label} className={`px-3 py-3 text-right tabular-nums ${STACKED_CELL}`} style={{ borderBottom: '1px solid var(--c-line)' }}>
+      <span className={`inline-flex min-w-16 justify-end rounded-md px-2 py-1 max-md:min-w-0 max-md:justify-start max-md:[&.metric-neutral]:px-0 metric-${tone}`}>
         {value}
       </span>
     </td>
@@ -790,24 +755,4 @@ function typeBadgeClass(type: 'Campaign' | 'Ad set' | 'Ad') {
   if (type === 'Campaign') return `${base} type-badge-campaign`;
   if (type === 'Ad set') return `${base} type-badge-adset`;
   return `${base} type-badge-ad`;
-}
-
-function formatNumber(value: number) {
-  return value.toLocaleString('en-GB');
-}
-
-function formatCurrency(value: number) {
-  return `£${value.toFixed(2)}`;
-}
-
-function formatPercentage(value: number) {
-  return `${value.toFixed(2)}%`;
-}
-
-function formatDateTime(value: Date | null) {
-  if (!value) return 'Never';
-  return new Intl.DateTimeFormat('en-GB', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(value);
 }

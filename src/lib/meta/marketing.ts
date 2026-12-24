@@ -1,5 +1,9 @@
 import { getMetaGraphApiBase } from '@/lib/meta/graph';
+import { META_BOOKING_ACTION_TYPE, bookingRate, costPerBooking, linkCpc, linkCtr } from '@/lib/campaigns/figures';
 import { metaFetch, META_TIMEOUT_MS } from '@/lib/meta/graph-client';
+import { createLogger } from '@/lib/logging';
+
+const logger = createLogger('meta-marketing');
 
 // ─── Error class ─────────────────────────────────────────────────────────────
 
@@ -1105,12 +1109,14 @@ export async function readMetaObjectStatus(
 export async function updateMetaBudget(
   objectId: string,
   accessToken: string,
-  change: { dailyBudget?: number; lifetimeBudget?: number; endTime?: string },
+  /** `endTime` is an ad set's end; a campaign's own end is `stopTime`. */
+  change: { dailyBudget?: number; lifetimeBudget?: number; endTime?: string; stopTime?: string },
 ): Promise<void> {
   const body: Record<string, unknown> = {};
   if (change.dailyBudget !== undefined) body.daily_budget = Math.round(change.dailyBudget * 100);
   if (change.lifetimeBudget !== undefined) body.lifetime_budget = Math.round(change.lifetimeBudget * 100);
   if (change.endTime !== undefined) body.end_time = change.endTime;
+  if (change.stopTime !== undefined) body.stop_time = change.stopTime;
   await metaPost<Record<string, unknown>>(`/${objectId}`, accessToken, body);
 }
 
@@ -1144,10 +1150,7 @@ export async function fetchMetaObjectInsights(
       spend?: string;
       impressions?: string;
       reach?: string;
-      clicks?: string;
       inline_link_clicks?: string;
-      ctr?: string;
-      cpc?: string;
       actions?: Array<{ action_type?: string; value?: string }>;
       cost_per_action_type?: Array<{ action_type?: string; value?: string }>;
     }>;
@@ -1160,7 +1163,7 @@ export async function fetchMetaObjectInsights(
   }
 
   const insightParams: Record<string, string> = {
-    fields: 'spend,impressions,reach,clicks,inline_link_clicks,ctr,cpc,actions,cost_per_action_type',
+    fields: 'spend,impressions,reach,inline_link_clicks,actions,cost_per_action_type',
   };
   if (options?.since && options.until) {
     insightParams.time_range = JSON.stringify({
@@ -1179,33 +1182,27 @@ export async function fetchMetaObjectInsights(
   ]);
 
   const row = insightsResult.data?.[0];
-  const clicks =
-    row?.inline_link_clicks !== undefined
-      ? parseInt(row.inline_link_clicks, 10)
-      : row?.clicks !== undefined
-        ? parseInt(row.clicks, 10)
-        : 0;
+  // Meta leaves inline_link_clicks out when there were none. All clicks would overstate it.
+  const clicks = row?.inline_link_clicks !== undefined ? parseInt(row.inline_link_clicks, 10) : 0;
   const spend = row?.spend !== undefined ? parseFloat(row.spend) : 0;
-  const conversions = sumPurchaseActions(row?.actions);
+  const impressions = row?.impressions !== undefined ? parseInt(row.impressions, 10) : 0;
+  warnOnOtherPurchaseTypes(row?.actions);
+  const conversions = bookingActionValue(row?.actions);
   const reactions = sumActionValues(row?.actions, 'post_reaction');
   const comments = sumActionValues(row?.actions, 'comment');
   const shares = sumActionValues(row?.actions, 'post');
-  const reportedCostPerConversion = findPurchaseActionValue(row?.cost_per_action_type);
+  const reportedCostPerConversion = bookingActionValue(row?.cost_per_action_type);
   const costPerConversion =
-    reportedCostPerConversion > 0
-      ? reportedCostPerConversion
-      : conversions > 0
-        ? spend / conversions
-        : 0;
-  const conversionRate = clicks > 0 ? (conversions / clicks) * 100 : 0;
+    reportedCostPerConversion > 0 ? reportedCostPerConversion : costPerBooking(spend, conversions);
+  const conversionRate = bookingRate(conversions, clicks);
 
   return {
     spend,
-    impressions: row?.impressions !== undefined ? parseInt(row.impressions, 10) : 0,
+    impressions,
     reach: row?.reach !== undefined ? parseInt(row.reach, 10) : 0,
     clicks,
-    ctr: row?.ctr !== undefined ? parseFloat(row.ctr) : 0,
-    cpc: row?.cpc !== undefined ? parseFloat(row.cpc) : 0,
+    ctr: linkCtr(clicks, impressions),
+    cpc: linkCpc(spend, clicks),
     conversions,
     reactions,
     comments,
@@ -1216,13 +1213,6 @@ export async function fetchMetaObjectInsights(
     effectiveStatus: campaignResult.effective_status,
   };
 }
-
-const PURCHASE_ACTION_TYPES = new Set([
-  'offsite_conversion.fb_pixel_purchase',
-  'purchase',
-  'omni_purchase',
-  'onsite_conversion.purchase',
-]);
 
 function sumActionValues(
   actions: Array<{ action_type?: string; value?: string }> | undefined,
@@ -1236,21 +1226,18 @@ function sumActionValues(
   }, 0);
 }
 
-function sumPurchaseActions(actions: Array<{ action_type?: string; value?: string }> | undefined): number {
-  if (!Array.isArray(actions)) return 0;
-  return actions.reduce((total, action) => {
-    if (!action.action_type || !PURCHASE_ACTION_TYPES.has(action.action_type)) return total;
-    const parsed = Number(action.value ?? 0);
-    return Number.isFinite(parsed) ? total + parsed : total;
-  }, 0);
+/** Bookings read as none if Meta reports them only under another name, so say which names it used. */
+function warnOnOtherPurchaseTypes(actions: Array<{ action_type?: string }> | undefined): void {
+  if (!Array.isArray(actions)) return;
+  const types = actions.map((action) => action.action_type ?? '');
+  if (types.includes(META_BOOKING_ACTION_TYPE)) return;
+  const others = types.filter((type) => type.includes('purchase'));
+  if (others.length) logger.warn('purchases reported only under other action types', { types: others });
 }
 
-function findPurchaseActionValue(actions: Array<{ action_type?: string; value?: string }> | undefined): number {
-  if (!Array.isArray(actions)) return 0;
-  const match = actions.find((action) => action.action_type && PURCHASE_ACTION_TYPES.has(action.action_type));
-  if (!match) return 0;
-  const parsed = Number(match.value ?? 0);
-  return Number.isFinite(parsed) ? parsed : 0;
+/** The one Meta action counted as a booking. */
+function bookingActionValue(actions: Array<{ action_type?: string; value?: string }> | undefined): number {
+  return sumActionValues(actions, META_BOOKING_ACTION_TYPE);
 }
 
 export async function fetchCampaignInsights(

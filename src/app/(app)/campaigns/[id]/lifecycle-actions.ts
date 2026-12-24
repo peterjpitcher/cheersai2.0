@@ -9,8 +9,18 @@ import { changeBudget, checkOnMeta, resumeOnMeta, type BudgetChange } from '@/li
 import { assertCampaignMediaBelongsToBrand } from '@/lib/campaigns/media-ownership';
 import type { SpendTerms } from '@/lib/campaigns/spend';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
+import { ownerMessage } from '@/lib/errors/owner-message';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
 
 type Result = { success?: boolean; error?: string; message?: string };
+
+const logger = createLogger('campaign-actions');
+
+function notAdded(error: unknown): Result {
+  logger.error('could not add the campaign image', toLoggableError(error));
+  return { error: 'The image was not added. Please try again.' };
+}
 
 function refresh(campaignId: string) {
   revalidatePath('/campaigns');
@@ -55,7 +65,8 @@ export async function setCampaignImage(campaignId: string, mediaAssetId: string)
   try {
     await assertCampaignMediaBelongsToBrand(supabase, ctx.accountId, [{ adset_media_asset_id: mediaAssetId, ads: [] }]);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : 'Could not check that image.' };
+    logger.error('could not check a campaign image', toLoggableError(error));
+    return { error: ownerMessage(error, 'Could not check that image.') };
   }
 
   const { data: campaign, error: campaignError } = await supabase
@@ -65,7 +76,7 @@ export async function setCampaignImage(campaignId: string, mediaAssetId: string)
     .eq('account_id', ctx.accountId)
     .is('archived_at', null)
     .maybeSingle<{ id: string; status: string }>();
-  if (campaignError) return { error: campaignError.message };
+  if (campaignError) return notAdded(campaignError);
   if (!campaign || campaign.status !== 'DRAFT') return { error: 'Images can only be added to a draft.' };
 
   const { data: updated, error } = await supabase
@@ -74,7 +85,7 @@ export async function setCampaignImage(campaignId: string, mediaAssetId: string)
     .eq('campaign_id', campaign.id)
     .is('adset_media_asset_id', null)
     .select('id');
-  if (error) return { error: error.message };
+  if (error) return notAdded(error);
   if (!updated?.length) return { error: 'The image was not added: every ad set already has one.' };
 
   refresh(campaignId);

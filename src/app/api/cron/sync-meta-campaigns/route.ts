@@ -95,7 +95,7 @@ async function handle(request: Request) {
     try {
       await checkCompletedCampaign(campaign.id, supabase);
     } catch (err) {
-      console.error(`[sync-meta-campaigns] Could not check completed campaign ${campaign.id}:`, err);
+      logger.error(`could not check completed campaign ${campaign.id}`, toLoggableError(err));
       failedCampaignIds.push(campaign.id);
     }
   }

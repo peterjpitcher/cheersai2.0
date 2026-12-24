@@ -334,14 +334,15 @@ describe('a campaign paused or switched back on in Ads Manager', () => {
   }
 
   it('shows a campaign paused in Ads Manager as paused, scoped to the brand and only if the app has not changed it meanwhile', async () => {
-    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const info = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     try {
       const { updates, statusCalls, sync } = setUp('ACTIVE', 'PAUSED');
       await sync();
 
       expect(updates[0].payload).toMatchObject({ meta_status: 'PAUSED' });
       expect(statusCalls).toEqual([{ payload: { status: 'PAUSED' }, filters: [['id', 'campaign-1'], ['account_id', 'account-1'], ['status', 'ACTIVE']] }]);
-      expect(info).toHaveBeenCalledWith('[performance-sync] campaign status now follows Meta', { campaignId: 'campaign-1', from: 'ACTIVE', to: 'PAUSED' });
+      const line = String(info.mock.calls.at(-1)?.[0]);
+      for (const part of ['campaign status now follows Meta', 'campaign-1', '"ACTIVE"', '"PAUSED"']) expect(line).toContain(part);
     } finally {
       info.mockRestore();
     }

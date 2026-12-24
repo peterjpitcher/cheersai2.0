@@ -101,7 +101,7 @@ describe('saveAndPublishCampaign', () => {
 
     const result = await saveAndPublishCampaign(mockPayload, mockMeta, TERMS);
 
-    expect(result).toEqual({ error: 'DB constraint violation' });
+    expect(result).toEqual({ error: 'The campaign was not saved. Please try again.' });
     expect(publishCampaign).not.toHaveBeenCalled();
   });
 });

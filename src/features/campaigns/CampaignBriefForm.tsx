@@ -46,7 +46,7 @@ import {
 import { DEFAULT_FOOD_SERVICE_HOURS } from '@/lib/campaigns/food-schedule';
 import { buildBriefFromEvent, deriveStartDate } from './event-import-utils';
 import { CampaignTree } from './CampaignTree';
-import { describeSpend, type SpendTerms } from '@/lib/campaigns/spend';
+import { describeSpend, formatSpendDay, type SpendTerms } from '@/lib/campaigns/spend';
 import { FoodBookingSchedulePreview } from './FoodBookingSchedulePreview';
 
 type FormState = 'brief' | 'generating' | 'review';
@@ -1238,7 +1238,7 @@ export function CampaignBriefForm({ mediaLibrary, isOwner = false }: CampaignBri
         >
           <p className="eyebrow mb-1">Campaign checks</p>
           <div className="space-y-1 text-sm" style={{ color: 'var(--c-ink)' }}>
-            <p>{campaignKind === 'event' ? 'Event campaign' : 'Evergreen campaign'} · {startDate} to {endDate}</p>
+            <p>{campaignKind === 'event' ? 'Event campaign' : 'Evergreen campaign'} · {startDate ? formatSpendDay(startDate) : ''} to {endDate ? formatSpendDay(endDate) : ''}</p>
             <p className="font-semibold">
               {`Spend: ${describeSpend({ budgetType, budgetAmount, startDate, endDate: endDate || null }, campaignKind)}`}
             </p>

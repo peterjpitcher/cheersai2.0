@@ -179,7 +179,26 @@ export async function POST(request: Request) {
   } catch {
     return jsonNoStore({ error: 'Invalid booking conversion payload.' }, { status: 400 });
   }
-  const metaEventId = nullIfEmpty(parsedPayload.metaEventId) ?? parsedPayload.bookingId;
+  // What an earlier post for this booking recorded. A failed read only loses that memory, and Meta
+  // still drops a repeat that carries the same event id, so the booking is stored and sent anyway.
+  const { data: earlier, error: earlierError } = await supabase
+    .from('booking_conversion_events')
+    .select('meta_event_id, capi_status, occurred_at')
+    .eq('account_id', accountId)
+    .eq('booking_id', parsedPayload.bookingId)
+    .maybeSingle<{ meta_event_id: string | null; capi_status: string | null; occurred_at: string | null }>();
+  if (earlierError) {
+    logger.error('Could not read the earlier post for this booking', toLoggableError(earlierError));
+  }
+  const alreadySent = earlier?.capi_status === 'sent';
+  const storedEventId = nullIfEmpty(earlier?.meta_event_id);
+  const suppliedEventId = nullIfEmpty(parsedPayload.metaEventId);
+  // Once sent, the id Meta holds is kept. Before that a sender's own id wins over the booking id
+  // an earlier post fell back to.
+  const metaEventId = (alreadySent ? storedEventId : null)
+    ?? suppliedEventId
+    ?? storedEventId
+    ?? parsedPayload.bookingId;
 
   // Keep occurredAt inside Meta's ~7-day CAPI acceptance window. A future timestamp is bad data
   // (reject it); a stale one is clamped so the event stays deliverable and the retry cron (which
@@ -191,7 +210,9 @@ export async function POST(request: Request) {
   }
   const MAX_OCCURRED_AGE_MS = 6.5 * 24 * 60 * 60 * 1000;
   const occurredAtMs = Number.isFinite(providedMs) ? Math.max(providedMs, nowMs - MAX_OCCURRED_AGE_MS) : nowMs;
-  const occurredAt = new Date(occurredAtMs).toISOString();
+  // A booking posted again keeps the time first stored. What Meta is sent stays inside its window.
+  const storedAt = earlier?.occurred_at ?? new Date(occurredAtMs).toISOString();
+  const occurredAt = new Date(Math.max(Date.parse(storedAt), nowMs - MAX_OCCURRED_AGE_MS)).toISOString();
   const hasMetaConsent = parsedPayload.metaConsentGranted === true;
   const emailSha256 = hasMetaConsent ? nullIfEmpty(parsedPayload.emailSha256)?.toLowerCase() ?? null : null;
   const phoneSha256 = hasMetaConsent ? nullIfEmpty(parsedPayload.phoneSha256)?.toLowerCase() ?? null : null;
@@ -209,7 +230,7 @@ export async function POST(request: Request) {
       booking_id: parsedPayload.bookingId,
       meta_event_id: metaEventId,
       booking_type: parsedPayload.bookingType,
-      occurred_at: occurredAt,
+      occurred_at: storedAt,
       // Consent describes the post, not the booking, so it and the identifiers it
       // gates are still written every time: a post without consent clears the browser
       // identifiers exactly as it did before. Do not fold these into the merge below.
@@ -275,7 +296,7 @@ export async function POST(request: Request) {
     }
   }
 
-  if (hasMetaConsent) {
+  if (hasMetaConsent && !alreadySent) {
     const capiResult = await forwardBookingConversionToMetaCapi({
       supabase,
       accountId,

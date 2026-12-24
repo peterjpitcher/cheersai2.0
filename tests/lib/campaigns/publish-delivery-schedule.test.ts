@@ -456,7 +456,7 @@ describe('publishCampaign rolls back when Meta does not confirm the schedule', (
 
     const result = await publishCampaign('campaign-123');
 
-    expect(result.error).toBe('Meta read timed out');
+    expect(result.error).toBe('Publishing did not finish. Check the campaign and Ads Manager, then try again.');
     expect(marketing.setMetaObjectStatus).not.toHaveBeenCalled();
     expect(marketing.pauseMetaObject).toHaveBeenCalledWith('meta_adset_123', 'token');
     expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ status: 'DRAFT', meta_status: null }));

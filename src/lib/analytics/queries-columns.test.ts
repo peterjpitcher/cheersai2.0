@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ createServiceSupabaseClient: vi.fn() }));
 vi.mock('@/lib/supabase/service', () => mocks);
 
-import { getBestDayTimeSlots, getPostAnalytics } from '@/lib/analytics/queries';
+import { getAnalyticsResults } from '@/lib/analytics/queries';
 
 const POSTED_AT = '2026-12-01T12:00:00.000Z';
 
@@ -11,7 +11,10 @@ const POSTED_AT = '2026-12-01T12:00:00.000Z';
  * publish_jobs has no scheduled_for in production, so naming it there is an
  * error. The time lives on the content item.
  */
+const ordered: string[] = [];
+
 function analyticsDb(failure?: string) {
+  ordered.length = 0;
   mocks.createServiceSupabaseClient.mockReturnValue({
     from: () => ({
       select: (columns: string) => {
@@ -25,6 +28,8 @@ function analyticsDb(failure?: string) {
                   publish_job_id: 'job-1',
                   platform: 'facebook',
                   engagement_rate: 0.5,
+                  reach: 100,
+                  engagement_count: 50,
                   publish_jobs: { content_item_id: 'c1', content_items: { content_type: 'event', scheduled_for: POSTED_AT } },
                 },
               ],
@@ -34,6 +39,11 @@ function analyticsDb(failure?: string) {
           eq: () => chain,
           gte: () => chain,
           lte: () => chain,
+          order: (column: string) => {
+            ordered.push(column);
+            return chain;
+          },
+          range: () => chain,
           returns: () => Promise.resolve(result),
         };
         return chain;
@@ -48,17 +58,19 @@ describe('analytics queries', () => {
   it('lists posts with the time on the content item', async () => {
     analyticsDb();
 
-    const posts = await getPostAnalytics('acc-1', { start: '2026-11-01', end: '2026-12-31' });
+    const { posts, bestTimes } = await getAnalyticsResults('acc-1', { start: '2026-11-01', end: '2026-12-31' });
 
     expect(posts).toHaveLength(1);
     expect(posts[0]).toMatchObject({ contentItemId: 'c1', contentType: 'event', scheduledFor: POSTED_AT });
-    await expect(getBestDayTimeSlots('acc-1')).resolves.toHaveLength(1);
+    expect(bestTimes).toHaveLength(1);
+    // Both reads end on the row id, so pages never repeat or miss a row.
+    expect(ordered.filter((column) => column === 'id')).toHaveLength(2);
+    expect(ordered.at(-1)).toBe('id');
   });
 
   it('throws when the read fails, rather than returning nothing', async () => {
     analyticsDb('connection lost');
 
-    await expect(getPostAnalytics('acc-1', { start: '2026-11-01', end: '2026-12-31' })).rejects.toThrow('connection lost');
-    await expect(getBestDayTimeSlots('acc-1')).rejects.toThrow('connection lost');
+    await expect(getAnalyticsResults('acc-1', { start: '2026-11-01', end: '2026-12-31' })).rejects.toThrow('Could not read');
   });
 });

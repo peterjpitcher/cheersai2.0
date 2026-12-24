@@ -1,4 +1,8 @@
 import type { createServiceSupabaseClient } from '@/lib/supabase/service';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('publish-lock');
 
 type SupabaseClientLike = ReturnType<typeof createServiceSupabaseClient>;
 
@@ -117,8 +121,8 @@ export async function releasePublish(
       .eq('id', campaignId)
       .eq('account_id', accountId)
       .in('publish_started_at', claimStamps(claim));
-    if (error) console.error('[publish-lock] Could not release the publish claim', { campaignId, error: error.message });
+    if (error) logger.error('could not release the publish claim', toLoggableError(error), { campaignId });
   } catch (error) {
-    console.error('[publish-lock] Could not release the publish claim', { campaignId, error });
+    logger.error('could not release the publish claim', toLoggableError(error), { campaignId });
   }
 }

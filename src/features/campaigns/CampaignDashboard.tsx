@@ -1,8 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useState, useTransition, type ComponentType, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -23,13 +22,10 @@ import {
 
 import { featureFlags } from '@/env';
 import {
-  activateOptimisationReplacementAd,
-  applyOptimisationRecommendation,
   runCampaignDashboardOptimisation,
   syncCampaignDashboardPerformance,
 } from '@/app/(app)/campaigns/actions';
 import { Btn } from '@/components/ui/button';
-import { useToast } from '@/components/providers/toast-provider';
 import type {
   CampaignDashboardAttentionItem,
   CampaignDashboardDeliveryStatus,
@@ -37,6 +33,15 @@ import type {
   DashboardAttentionSeverity,
 } from '@/lib/campaigns/dashboard';
 import type { CutoffRecommendation } from '@/lib/campaigns/food-cutoff-tuning';
+import {
+  STACKED_CELL,
+  STACKED_ROW,
+  STACKED_TABLE,
+  STACKED_WIDE_CELL,
+  formatSyncedAt,
+} from '@/lib/campaigns/display';
+import { formatCount, formatPercentage } from '@/lib/campaigns/figures';
+import { formatPounds } from '@/lib/campaigns/spend';
 import {
   getPerformanceTone,
   sortAdsByPerformance,
@@ -47,6 +52,12 @@ import type {
   CampaignPerformanceMetrics,
   OptimisationActionSummary,
 } from '@/types/campaigns';
+import {
+  ActionButton,
+  ActivateReplacementButton,
+  ApplyRecommendationButton,
+  DismissRecommendationButton,
+} from './ActionButton';
 import { DeleteCampaignButton } from './DeleteCampaignButton';
 
 interface CampaignDashboardProps {
@@ -137,18 +148,25 @@ export function CampaignDashboard({ dashboard, isOwner = false }: CampaignDashbo
 
   return (
     <div className="space-y-5">
+      {dashboard.notices?.length ? (
+        <div role="status" className="space-y-1 rounded-lg border border-[var(--c-orange)] bg-[var(--c-orange-soft)] px-4 py-3 text-sm">
+          {dashboard.notices.map((notice) => (
+            <p key={notice}>{notice}</p>
+          ))}
+        </div>
+      ) : null}
       <SummaryMetrics dashboard={dashboard} />
       <CampaignScoreboard dashboard={dashboard} isOwner={isOwner} />
       <CommandCentre dashboard={dashboard} />
 
-      <section className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]">
+      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]">
         <ActionQueue dashboard={dashboard} />
         <PerformanceFocus dashboard={dashboard} />
       </section>
 
       <section className={featureFlags.foodBooking
-        ? 'grid gap-5 xl:grid-cols-3'
-        : 'grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(360px,480px)]'}
+        ? 'grid grid-cols-1 gap-5 xl:grid-cols-3'
+        : 'grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(360px,480px)]'}
       >
         <RecommendationsPanel actions={dashboard.optimisationActions} isOwner={isOwner} />
         <EventBookingInsightsPanel dashboard={dashboard} />
@@ -167,7 +185,7 @@ function CommandCentre({ dashboard }: { dashboard: CampaignDashboardModel }) {
 
   return (
     <section
-      className="grid gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_auto]"
+      className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_auto]"
       style={{
         borderRadius: 'var(--r-lg)',
         border: `1px solid ${styles.border}`,
@@ -204,14 +222,14 @@ function CommandCentre({ dashboard }: { dashboard: CampaignDashboardModel }) {
 
       <div className="flex flex-wrap items-center gap-2 lg:justify-end">
         <PrimaryActionButton action={action} />
-        <DashboardActionButton
+        <ActionButton
           run={() => syncCampaignDashboardPerformance()}
           label="Sync"
           icon={RefreshCw}
           successMessage="Performance synced"
           errorTitle="Sync failed"
         />
-        <DashboardActionButton
+        <ActionButton
           run={() => runCampaignDashboardOptimisation()}
           label="Optimise"
           icon={Target}
@@ -223,59 +241,10 @@ function CommandCentre({ dashboard }: { dashboard: CampaignDashboardModel }) {
   );
 }
 
-function DashboardActionButton({
-  run,
-  label,
-  variant = 'outline',
-  icon,
-  successMessage,
-  errorTitle,
-}: {
-  run: () => Promise<{ success?: boolean; error?: string }>;
-  label: string;
-  variant?: 'primary' | 'outline';
-  icon?: ComponentType<{ className?: string }>;
-  successMessage: string;
-  errorTitle: string;
-}) {
-  const toast = useToast();
-  const router = useRouter();
-  const [isPending, startTransition] = useTransition();
-
-  return (
-    <Btn
-      type="button"
-      variant={variant}
-      size="sm"
-      icon={icon}
-      disabled={isPending}
-      onClick={() =>
-        startTransition(async () => {
-          try {
-            const result = await run();
-            if ('error' in result && result.error) {
-              toast.error(errorTitle, { description: result.error });
-              return;
-            }
-            toast.success(successMessage);
-            router.refresh();
-          } catch (error) {
-            toast.error(errorTitle, {
-              description: error instanceof Error ? error.message : 'Unexpected error.',
-            });
-          }
-        })
-      }
-    >
-      {label}
-    </Btn>
-  );
-}
-
 function PrimaryActionButton({ action }: { action: PrimaryAction }) {
   if (action.form === 'sync') {
     return (
-      <DashboardActionButton
+      <ActionButton
         run={() => syncCampaignDashboardPerformance()}
         label={action.label}
         variant="primary"
@@ -288,7 +257,7 @@ function PrimaryActionButton({ action }: { action: PrimaryAction }) {
 
   if (action.form === 'optimise') {
     return (
-      <DashboardActionButton
+      <ActionButton
         run={() => runCampaignDashboardOptimisation()}
         label={action.label}
         variant="primary"
@@ -302,7 +271,7 @@ function PrimaryActionButton({ action }: { action: PrimaryAction }) {
   if (!action.href) return null;
 
   return (
-    <Btn asChild size="sm">
+    <Btn asChild size="sm" className="max-md:min-h-11">
       <Link href={action.href}>
         {action.label}
         <ArrowRight className="h-3.5 w-3.5" />
@@ -313,23 +282,23 @@ function PrimaryActionButton({ action }: { action: PrimaryAction }) {
 
 function SummaryMetrics({ dashboard }: { dashboard: CampaignDashboardModel }) {
   return (
-    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <SummaryMetric
         label="Bookings"
-        value={formatNumber(dashboard.totals.conversions)}
+        value={formatCount(dashboard.totals.conversions)}
         detail={formatBookingSourceDetail(dashboard.totals)}
         icon={<Trophy className="h-4 w-4" />}
       />
       <SummaryMetric
         label="Spend"
-        value={formatCurrency(dashboard.totals.spend)}
-        detail={`${formatNumber(dashboard.totals.clicks)} link clicks`}
+        value={formatPounds(dashboard.totals.spend)}
+        detail={`${formatCount(dashboard.totals.clicks)} link clicks`}
         icon={<MousePointerClick className="h-4 w-4" />}
       />
       <SummaryMetric
         label="Reach"
-        value={formatNumber(dashboard.totals.reach)}
-        detail={`${formatNumber(dashboard.totals.impressions)} impressions`}
+        value={formatCount(dashboard.totals.reach)}
+        detail={`${formatCount(dashboard.totals.impressions)} impressions`}
         icon={<Target className="h-4 w-4" />}
       />
       <SummaryMetric
@@ -428,7 +397,7 @@ function ActionQueueRow({ item }: { item: WorkQueueItem }) {
   return (
     <Link
       href={item.href}
-      className="grid gap-3 px-4 py-3 transition hover:bg-[var(--c-paper)] md:grid-cols-[minmax(0,1fr),auto]"
+      className="grid grid-cols-1 gap-3 px-4 py-3 transition hover:bg-[var(--c-paper)] md:grid-cols-[minmax(0,1fr),auto]"
     >
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
@@ -440,7 +409,7 @@ function ActionQueueRow({ item }: { item: WorkQueueItem }) {
           )}
           {item.createdAt && (
             <span className="text-xs" style={{ color: 'var(--c-ink-4)' }}>
-              {formatDateTime(item.createdAt)}
+              {formatSyncedAt(item.createdAt)}
             </span>
           )}
         </div>
@@ -476,7 +445,9 @@ function PerformanceFocus({ dashboard }: { dashboard: CampaignDashboardModel }) 
     >
       <SectionHeader
         title="Performance focus"
-        detail={hasBookings ? 'Use this to decide where to scale or copy learning from.' : 'Waiting for tracked bookings.'}
+        detail={hasBookings
+          ? 'Use this to decide where to scale or copy learning from.'
+          : dashboard.totals.bookingsUnavailable ? 'Bookings could not be loaded.' : 'Waiting for tracked bookings.'}
         icon={<Trophy className="h-4 w-4" />}
       />
 
@@ -489,7 +460,7 @@ function PerformanceFocus({ dashboard }: { dashboard: CampaignDashboardModel }) 
             metrics={[
               ['Bookings', formatBookingMetric(topCampaign.performance)],
               ['Cost/booking', formatCostPerBooking(topCampaign.performance)],
-              ['Spend', formatCurrency(topCampaign.performance.spend)],
+              ['Spend', formatPounds(topCampaign.performance.spend)],
             ]}
           />
         ) : null}
@@ -501,7 +472,7 @@ function PerformanceFocus({ dashboard }: { dashboard: CampaignDashboardModel }) 
             title={bestAd.name}
             detail={bestAd.headline}
             metrics={[
-              ['Bookings', formatNumber(bestAd.performance.conversions)],
+              ['Bookings', formatCount(bestAd.performance.conversions)],
               ['Cost/booking', formatCostPerBooking(bestAd.performance)],
               ['Campaign', bestAd.campaignName],
             ]}
@@ -517,10 +488,10 @@ function PerformanceFocus({ dashboard }: { dashboard: CampaignDashboardModel }) 
           </div>
         )}
 
-        <div className="grid gap-3 sm:grid-cols-3">
-          <MiniStat label="30d bookings" value={formatNumber(dashboard.eventBookingInsights.totalBookings30d)} />
-          <MiniStat label="90d bookings" value={formatNumber(dashboard.eventBookingInsights.totalBookings90d)} />
-          <MiniStat label="90d value" value={formatCurrency(dashboard.eventBookingInsights.totalValue90d)} />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <MiniStat label="30d bookings" value={formatCount(dashboard.eventBookingInsights.totalBookings30d)} />
+          <MiniStat label="90d bookings" value={formatCount(dashboard.eventBookingInsights.totalBookings90d)} />
+          <MiniStat label="90d value" value={formatPounds(dashboard.eventBookingInsights.totalValue90d)} />
         </div>
       </div>
     </section>
@@ -547,7 +518,7 @@ function FocusBlock({
           <p className="text-[11px] font-semibold uppercase" style={{ color: 'var(--c-ink-3)' }}>
             {label}
           </p>
-          <Link href={href} className="mt-1 block truncate text-sm font-semibold hover:underline" style={{ color: 'var(--c-ink)' }}>
+          <Link href={href} className="mt-1 block truncate text-sm font-semibold hover:underline max-md:py-3" style={{ color: 'var(--c-ink)' }}>
             {title}
           </Link>
           {detail && (
@@ -556,18 +527,18 @@ function FocusBlock({
             </p>
           )}
         </div>
-        <Link href={href} aria-label={`Open ${title}`} className="shrink-0 p-1" style={{ color: 'var(--c-ink-3)' }}>
+        <Link href={href} aria-label={`Open ${title}`} className="shrink-0 p-1 max-md:inline-flex max-md:h-11 max-md:w-11 max-md:items-center max-md:justify-center" style={{ color: 'var(--c-ink-3)' }}>
           <ArrowUpRight className="h-4 w-4" />
         </Link>
       </div>
 
       <dl className="mt-3 grid gap-2 sm:grid-cols-3">
         {metrics.map(([metricLabel, value]) => (
-          <div key={metricLabel}>
+          <div key={metricLabel} className="min-w-0">
             <dt className="text-[11px]" style={{ color: 'var(--c-ink-3)' }}>
               {metricLabel}
             </dt>
-            <dd className="truncate text-sm font-semibold tabular-nums" style={{ color: 'var(--c-ink)' }}>
+            <dd className="break-words text-sm font-semibold tabular-nums" style={{ color: 'var(--c-ink)' }}>
               {value}
             </dd>
           </div>
@@ -620,6 +591,7 @@ function CampaignScoreboard({ dashboard, isOwner }: { dashboard: CampaignDashboa
                 type="button"
                 variant="outline"
                 size="sm"
+                className="max-md:min-h-11"
                 icon={Archive}
                 aria-pressed={showFinished}
                 onClick={() => setShowFinished((value) => !value)}
@@ -644,7 +616,7 @@ function CampaignScoreboard({ dashboard, isOwner }: { dashboard: CampaignDashboa
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="min-w-[1220px] w-full text-sm">
+          <table className={`w-full text-sm md:min-w-[1220px] ${STACKED_TABLE}`}>
             <thead>
               <tr
                 className="text-xs font-semibold uppercase"
@@ -658,7 +630,7 @@ function CampaignScoreboard({ dashboard, isOwner }: { dashboard: CampaignDashboa
                 <th className="px-3 py-3 text-left">Status</th>
                 <th className="px-3 py-3 text-right">Reach</th>
                 <th className="px-3 py-3 text-right">Engagement</th>
-                <th className="px-3 py-3 text-right">Clicks</th>
+                <th className="px-3 py-3 text-right">Link clicks</th>
                 <th className="px-3 py-3 text-right">CTR</th>
                 <th className="px-3 py-3 text-right">Bookings</th>
                 <th className="px-3 py-3 text-right">Cost/booking</th>
@@ -672,41 +644,43 @@ function CampaignScoreboard({ dashboard, isOwner }: { dashboard: CampaignDashboa
                 const topAd = campaign.topAd;
 
                 return (
-                  <tr key={campaign.id} className="transition hover:bg-[var(--c-paper)]">
-                    <td className="px-4 py-3">
-                      <Link href={`/campaigns/${campaign.id}`} className="font-semibold hover:underline" style={{ color: 'var(--c-ink)' }}>
+                  <tr key={campaign.id} className={`transition hover:bg-[var(--c-paper)] ${STACKED_ROW}`}>
+                    <td className={`px-4 py-3 break-words ${STACKED_WIDE_CELL}`}>
+                      <Link href={`/campaigns/${campaign.id}`} className="font-semibold hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center" style={{ color: 'var(--c-ink)' }}>
                         {campaign.name}
                       </Link>
-                      <p className="mt-0.5 truncate text-xs capitalize" style={{ color: 'var(--c-ink-3)' }}>
+                      <p className="mt-0.5 text-xs capitalize md:truncate" style={{ color: 'var(--c-ink-3)' }}>
                         {campaign.campaignKind} - {campaign.audienceMode === 'local_interests' ? 'Local + interests' : 'Local only'}
                         {topAd ? ` - top ad: ${topAd.name}` : ''}
                       </p>
                     </td>
-                    <td className="px-3 py-3">
+                    <td className={`px-3 py-3 ${STACKED_WIDE_CELL}`}>
                       <DeliveryStatusBadge status={campaign.deliveryStatus} />
                       <p className="mt-1 text-xs" style={{ color: 'var(--c-ink-3)' }}>
                         {campaign.deliveryStatus.detail}
                       </p>
                     </td>
-                    <MetricCell value={formatNumber(campaign.performance.reach)} />
+                    <MetricCell label="Reach" value={formatCount(campaign.performance.reach)} />
                     <EngagementCell performance={campaign.performance} />
-                    <MetricCell value={formatNumber(campaign.performance.clicks)} />
-                    <MetricCell value={formatPercentage(campaign.performance.ctr)} />
+                    <MetricCell label="Link clicks" value={formatCount(campaign.performance.clicks)} />
+                    <MetricCell label="CTR" value={formatPercentage(campaign.performance.ctr)} />
                     <MetricCell
+                      label="Bookings"
                       value={formatBookingMetric(campaign.performance)}
                       tone={getPerformanceTone('conversions', campaign.performance.conversions, performanceContext)}
                     />
                     <MetricCell
+                      label="Cost/booking"
                       value={formatCostPerBooking(campaign.performance)}
                       tone={getPerformanceTone('costPerConversion', campaign.performance.costPerConversion, performanceContext)}
                     />
-                    <MetricCell value={formatCurrency(campaign.performance.spend)} />
-                    <td className="px-3 py-3 text-xs" style={{ color: 'var(--c-ink-3)' }}>
-                      {formatDateTime(campaign.lastSyncedAt)}
+                    <MetricCell label="Spend" value={formatPounds(campaign.performance.spend)} />
+                    <td data-label="Last sync" className={`px-3 py-3 text-xs ${STACKED_CELL}`} style={{ color: 'var(--c-ink-3)' }}>
+                      {formatSyncedAt(campaign.lastSyncedAt)}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className={`px-4 py-3 ${STACKED_WIDE_CELL}`}>
                       <div className="flex items-center justify-end gap-3">
-                        <Link href={`/campaigns/${campaign.id}`} className="text-xs font-semibold hover:underline" style={{ color: 'var(--c-orange-hi)' }}>
+                        <Link href={`/campaigns/${campaign.id}`} className="text-xs font-semibold hover:underline max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center max-md:justify-center" style={{ color: 'var(--c-orange-hi)' }}>
                           Open
                         </Link>
                         {isOwner && <DeleteCampaignButton campaignId={campaign.id} campaignName={campaign.name} />}
@@ -788,7 +762,7 @@ function RecommendationItem({ action, isOwner }: { action: OptimisationActionSum
                   : 'var(--c-ink-3)',
           }}
         >
-          {action.status}
+          {recommendationStatusLabel(action.status)}
         </span>
         <p className="text-sm font-semibold" style={{ color: 'var(--c-ink)' }}>
           {actionLabel(action.actionType)}
@@ -802,6 +776,11 @@ function RecommendationItem({ action, isOwner }: { action: OptimisationActionSum
         {action.reason}
       </p>
       <RecommendationPreview action={action} isOwner={isOwner} />
+      {action.status === 'planned' && (
+        <div className="mt-2">
+          <DismissRecommendationButton actionId={action.id} />
+        </div>
+      )}
       {action.error && (
         <p className="mt-2 text-sm" style={{ color: 'var(--c-claret)' }}>
           {action.error}
@@ -834,10 +813,10 @@ function EventBookingInsightsPanel({ dashboard }: { dashboard: CampaignDashboard
         </p>
       ) : (
         <div className="space-y-4 p-4">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <MiniStat label="Bookings" value={formatNumber(insights.totalBookings90d)} />
-            <MiniStat label="Seats" value={formatNumber(insights.totalTickets90d)} />
-            <MiniStat label="Value" value={formatCurrency(insights.totalValue90d)} />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <MiniStat label="Bookings" value={formatCount(insights.totalBookings90d)} />
+            <MiniStat label="Seats" value={formatCount(insights.totalTickets90d)} />
+            <MiniStat label="Value" value={formatPounds(insights.totalValue90d)} />
           </div>
           <InsightList title="Top categories" items={insights.topCategories90d} />
           <InsightList title="Top events" items={insights.topEvents90d} />
@@ -871,16 +850,16 @@ function FoodBookingInsightsPanel({ dashboard }: { dashboard: CampaignDashboardM
         </p>
       ) : (
         <div className="space-y-4 p-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <MiniStat label="Tables" value={formatNumber(insights.totalBookings90d)} />
-            <MiniStat label="Value" value={formatCurrency(insights.totalValue90d)} />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <MiniStat label="Tables" value={formatCount(insights.totalBookings90d)} />
+            <MiniStat label="Value" value={formatPounds(insights.totalValue90d)} />
             <MiniStat
               label="Cost/table"
               value={insights.costPerTableBooking === null
                 ? 'No spend yet'
-                : formatCurrency(insights.costPerTableBooking)}
+                : formatPounds(insights.costPerTableBooking)}
             />
-            <MiniStat label="Sunday roast" value={formatNumber(insights.sundayRoastBookings90d)} />
+            <MiniStat label="Sunday roast" value={formatCount(insights.sundayRoastBookings90d)} />
           </div>
           <InsightList title="Top services" items={insights.topServices90d} />
           <InsightList title="Decision stages" items={insights.topDecisionStages90d} />
@@ -964,12 +943,12 @@ function InsightList({
 
 function formatInsightListMetric(item: InsightListItem) {
   if (typeof item.tickets === 'number') {
-    return `${formatNumber(item.bookings)} / ${formatNumber(item.tickets)} seats`;
+    return `${formatCount(item.bookings)} / ${formatCount(item.tickets)} seats`;
   }
   if (typeof item.costPerBooking === 'number') {
-    return `${formatNumber(item.bookings)} / ${formatCurrency(item.costPerBooking)}`;
+    return `${formatCount(item.bookings)} / ${formatPounds(item.costPerBooking)}`;
   }
-  return `${formatNumber(item.bookings)} bookings`;
+  return `${formatCount(item.bookings)} bookings`;
 }
 
 function AdvancedPerformanceDetails({ dashboard }: { dashboard: CampaignDashboardModel }) {
@@ -1001,14 +980,14 @@ function AdvancedPerformanceDetails({ dashboard }: { dashboard: CampaignDashboar
         {activeCampaigns.map((campaign) => (
           <div key={campaign.id} className="px-4 py-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <Link href={`/campaigns/${campaign.id}`} className="font-semibold hover:underline" style={{ color: 'var(--c-ink)' }}>
+              <Link href={`/campaigns/${campaign.id}`} className="min-w-0 break-words font-semibold hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center" style={{ color: 'var(--c-ink)' }}>
                 {campaign.name}
               </Link>
               <span className="text-xs" style={{ color: 'var(--c-ink-3)' }}>
-                {formatNumber(campaign.performance.conversions)} bookings - {formatCurrency(campaign.performance.spend)} spend
+                {formatCount(campaign.performance.conversions)} bookings - {formatPounds(campaign.performance.spend)} spend
               </span>
             </div>
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {campaign.adSets.map((adSet) => (
                 <AdSetMiniMatrix key={adSet.id} adSet={adSet} />
               ))}
@@ -1041,7 +1020,7 @@ function AdSetMiniMatrix({ adSet }: { adSet: AdSet }) {
           {adSet.name}
         </p>
         <p className="text-xs" style={{ color: 'var(--c-ink-3)' }}>
-          {adSet.phaseStart ?? 'No start'} - {formatNumber(adSet.performance.conversions)} bookings - {formatCurrency(adSet.performance.spend)}
+          {adSet.phaseStart ?? 'No start'} - {formatCount(adSet.performance.conversions)} bookings - {formatPounds(adSet.performance.spend)}
         </p>
       </div>
       <div className="divide-y divide-[var(--c-line)]">
@@ -1065,7 +1044,7 @@ function AdSetMiniMatrix({ adSet }: { adSet: AdSet }) {
                 </p>
               </div>
               <span className={metricPill(getPerformanceTone('conversions', ad.performance.conversions, context))}>
-                {formatNumber(ad.performance.conversions)}
+                {formatCount(ad.performance.conversions)}
               </span>
               <span className="text-xs tabular-nums" style={{ color: 'var(--c-ink-3)' }}>
                 {formatCostPerBooking(ad.performance)}
@@ -1108,7 +1087,7 @@ function OptimisationHistory({ actions }: { actions: OptimisationActionSummary[]
         </span>
       </summary>
       <div className="overflow-x-auto border-t" style={{ borderColor: 'var(--c-line)' }}>
-        <table className="min-w-[940px] w-full text-sm">
+        <table className={`w-full text-sm md:min-w-[940px] ${STACKED_TABLE}`}>
           <thead>
             <tr
               className="text-xs font-semibold uppercase"
@@ -1127,8 +1106,8 @@ function OptimisationHistory({ actions }: { actions: OptimisationActionSummary[]
           </thead>
           <tbody className="divide-y divide-[var(--c-line)]">
             {actions.map((action) => (
-              <tr key={action.id}>
-                <td className="px-4 py-3">
+              <tr key={action.id} className={STACKED_ROW}>
+                <td className={`px-4 py-3 ${STACKED_WIDE_CELL}`}>
                   <p className="font-medium" style={{ color: 'var(--c-ink)' }}>
                     {actionLabel(action.actionType)}
                   </p>
@@ -1141,13 +1120,13 @@ function OptimisationHistory({ actions }: { actions: OptimisationActionSummary[]
                     </p>
                   )}
                 </td>
-                <td className="px-3 py-3" style={{ color: 'var(--c-ink-3)' }}>
+                <td data-label="Campaign" className={`px-3 py-3 break-words ${STACKED_CELL}`} style={{ color: 'var(--c-ink-3)' }}>
                   {action.campaignName ?? 'Campaign'}
                 </td>
-                <td className="px-3 py-3" style={{ color: 'var(--c-ink-3)' }}>
+                <td data-label="Ad" className={`px-3 py-3 break-words ${STACKED_CELL}`} style={{ color: 'var(--c-ink-3)' }}>
                   {action.adName ?? 'Ad'}
                 </td>
-                <td className="px-3 py-3">
+                <td data-label="Status" className={`px-3 py-3 ${STACKED_CELL}`}>
                   <span
                     className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold"
                     style={{
@@ -1165,11 +1144,11 @@ function OptimisationHistory({ actions }: { actions: OptimisationActionSummary[]
                             : 'var(--c-ink-3)',
                     }}
                   >
-                    {action.status}
+                    {recommendationStatusLabel(action.status)}
                   </span>
                 </td>
-                <td className="px-3 py-3 text-xs" style={{ color: 'var(--c-ink-3)' }}>
-                  {formatDateTime(action.appliedAt ?? action.createdAt)}
+                <td data-label="When" className={`px-3 py-3 text-xs ${STACKED_CELL}`} style={{ color: 'var(--c-ink-3)' }}>
+                  {formatSyncedAt(action.appliedAt ?? action.createdAt)}
                 </td>
               </tr>
             ))}
@@ -1231,12 +1210,7 @@ function RecommendationPreview({ action, isOwner }: { action: OptimisationAction
             Cannot be applied: {action.copyProblems.join('; ')}.
           </p>
         ) : action.status === 'planned' && (
-          <DashboardActionButton
-            run={() => applyOptimisationRecommendation(action.id)}
-            label="Create paused replacement"
-            successMessage="Paused replacement ad created"
-            errorTitle="Could not apply recommendation"
-          />
+          <ApplyRecommendationButton actionId={action.id} />
         )}
         {action.replacementAdId && action.replacementAdStatus === 'PAUSED' && (
           <>
@@ -1245,14 +1219,7 @@ function RecommendationPreview({ action, isOwner }: { action: OptimisationAction
                 ? 'Replacement ad created paused. It stays off while this campaign is a controlled test.'
                 : 'Replacement ad created paused. Check it, then switch it on.'}
             </p>
-            {!action.campaignControlledTest && isOwner && (
-              <DashboardActionButton
-                run={() => activateOptimisationReplacementAd(action.id)}
-                label="Switch on replacement ad"
-                successMessage="Replacement ad switched on"
-                errorTitle="Could not switch on the replacement ad"
-              />
-            )}
+            {!action.campaignControlledTest && isOwner && <ActivateReplacementButton actionId={action.id} />}
           </>
         )}
         {action.replacementAdId && action.replacementAdStatus !== 'PAUSED' && (
@@ -1330,9 +1297,9 @@ function DeliveryStatusBadge({ status }: { status: CampaignDashboardDeliveryStat
   );
 }
 
-function MetricCell({ value, tone = 'neutral' }: { value: string; tone?: PerformanceTone }) {
+function MetricCell({ label, value, tone = 'neutral' }: { label: string; value: string; tone?: PerformanceTone }) {
   return (
-    <td className="px-3 py-3 text-right tabular-nums">
+    <td data-label={label} className={`px-3 py-3 text-right tabular-nums ${STACKED_CELL}`}>
       <span className={metricPill(tone)}>{value}</span>
     </td>
   );
@@ -1340,14 +1307,14 @@ function MetricCell({ value, tone = 'neutral' }: { value: string; tone?: Perform
 
 function EngagementCell({ performance }: { performance: CampaignPerformanceMetrics }) {
   const total = performance.reactions + performance.comments + performance.shares;
-  const detail = `${formatNumber(performance.reactions)} reactions · ${formatNumber(performance.comments)} comments · ${formatNumber(performance.shares)} shares`;
+  const detail = `${formatCount(performance.reactions)} reactions · ${formatCount(performance.comments)} comments · ${formatCount(performance.shares)} shares`;
 
   return (
-    <td className="min-w-64 px-3 py-3 text-right tabular-nums">
+    <td data-label="Engagement" className={`px-3 py-3 text-right tabular-nums md:min-w-64 ${STACKED_CELL}`}>
       <p className="font-semibold" style={{ color: 'var(--c-ink)' }}>
-        {formatNumber(total)}
+        {formatCount(total)}
       </p>
-      <p className="mt-1 whitespace-nowrap text-xs" style={{ color: 'var(--c-ink-3)' }}>
+      <p className="mt-1 text-xs md:whitespace-nowrap" style={{ color: 'var(--c-ink-3)' }}>
         {detail}
       </p>
     </td>
@@ -1503,7 +1470,7 @@ function comparableCostPerBooking(performance: CampaignPerformanceMetrics) {
 }
 
 function metricPill(tone: PerformanceTone) {
-  const base = 'inline-flex min-w-14 justify-end rounded-md px-2 py-1 text-xs tabular-nums';
+  const base = 'inline-flex min-w-14 justify-end rounded-md px-2 py-1 text-xs tabular-nums max-md:min-w-0 max-md:justify-start max-md:[&.metric-neutral]:px-0';
   if (tone === 'best') return `${base} font-semibold metric-best`;
   if (tone === 'good') return `${base} metric-good`;
   if (tone === 'weak') return `${base} metric-weak`;
@@ -1521,6 +1488,10 @@ function awaitsApproval(action: OptimisationActionSummary) {
   return !action.copyProblems?.length;
 }
 
+function recommendationStatusLabel(status: OptimisationActionSummary['status']): string {
+  return status === 'skipped' ? 'dismissed' : status;
+}
+
 function actionLabel(actionType: OptimisationActionSummary['actionType']) {
   if (actionType === 'pause_ad') return 'Pause recommendation';
   if (actionType === 'tracking_issue') return 'Booking blocker';
@@ -1528,29 +1499,22 @@ function actionLabel(actionType: OptimisationActionSummary['actionType']) {
   return actionType;
 }
 
-function formatNumber(value: number) {
-  return value.toLocaleString('en-GB');
-}
-
-function formatCurrency(value: number) {
-  return `£${value.toFixed(2)}`;
-}
-
 function formatCostPerBooking(performance: CampaignPerformanceMetrics) {
-  if (performance.conversions <= 0) return 'No bookings yet';
-  return `${formatCurrency(performance.costPerConversion)} cost/booking`;
+  if (performance.conversions <= 0) return performance.bookingsUnavailable ? 'Bookings not loaded' : 'No bookings yet';
+  return `${formatPounds(performance.costPerConversion)} cost/booking`;
 }
 
 function formatBookingMetric(performance: CampaignPerformanceMetrics) {
   const blended = performance.blendedBookings ?? performance.conversions;
+  if (performance.bookingsUnavailable && blended <= 0) return 'Not loaded';
   const meta = performance.metaConversions ?? performance.conversions;
   const firstParty = performance.firstPartyBookings ?? 0;
 
   if (firstParty > meta) {
-    return `${formatNumber(blended)} (${formatNumber(firstParty)} first-party)`;
+    return `${formatCount(blended)} (${formatCount(firstParty)} first-party)`;
   }
 
-  return formatNumber(blended);
+  return formatCount(blended);
 }
 
 function formatBookingSourceDetail(performance: CampaignPerformanceMetrics) {
@@ -1558,23 +1522,11 @@ function formatBookingSourceDetail(performance: CampaignPerformanceMetrics) {
   const firstParty = performance.firstPartyBookings ?? 0;
   const base = formatCostPerBooking(performance);
 
-  if (firstParty > 0 || meta !== performance.conversions) {
-    return `${base} | Meta ${formatNumber(meta)} / first-party ${formatNumber(firstParty)}`;
+  if (!performance.bookingsUnavailable && (firstParty > 0 || meta !== performance.conversions)) {
+    return `${base} | Meta ${formatCount(meta)} / first-party ${formatCount(firstParty)}`;
   }
 
   return base;
-}
-
-function formatPercentage(value: number) {
-  return `${value.toFixed(2)}%`;
-}
-
-function formatDateTime(value: Date | null) {
-  if (!value) return 'Never';
-  return new Intl.DateTimeFormat('en-GB', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(value);
 }
 
 function readProposedCopy(payload: Record<string, unknown>) {

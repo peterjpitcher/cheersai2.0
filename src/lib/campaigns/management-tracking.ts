@@ -1,3 +1,4 @@
+import { OwnerError } from '@/lib/errors/owner-message';
 import {
   createManagementMetaAdsLink,
   ManagementApiError,
@@ -212,13 +213,13 @@ function stringValue(value: unknown): string | null {
 function mapManagementTrackingError(error: unknown): Error {
   if (error instanceof ManagementApiError) {
     if (error.code === 'UNAUTHORIZED') {
-      return new Error('Management API rejected the stored credentials, so central campaign click links could not be created.');
+      return new OwnerError('Management API rejected the stored credentials, so central campaign click links could not be created.');
     }
     if (error.code === 'FORBIDDEN') {
-      return new Error('Management API key is missing the permissions needed to create central campaign click links.');
+      return new OwnerError('Management API key is missing the permissions needed to create central campaign click links.');
     }
     if (error.code === 'NETWORK') {
-      return new Error('Management API is unreachable, so central campaign click links could not be created.');
+      return new OwnerError('Management API is unreachable, so central campaign click links could not be created.');
     }
     return new Error(error.message);
   }

@@ -1,6 +1,7 @@
 import { DateTime } from 'luxon';
 
 import { isOnAtMeta } from '@/lib/campaigns/dashboard';
+import { insightsDateRange } from '@/lib/campaigns/figures';
 import { isMetaObjectMissing } from '@/lib/campaigns/meta-state';
 import { getMetaAdAccountTokens } from '@/lib/meta/ad-account-tokens';
 import { fetchMetaObjectInsights, readMetaBudget, type CampaignInsights } from '@/lib/meta/marketing';
@@ -8,6 +9,11 @@ import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { isSchemaMissingErrorWithWarning } from '@/lib/supabase/errors';
 import { noLivePublishFilter } from '@/lib/campaigns/publish-lock';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
+import { OwnerError } from '@/lib/errors/owner-message';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('performance-sync');
 
 type SupabaseClientLike = ReturnType<typeof createServiceSupabaseClient>;
 
@@ -69,10 +75,10 @@ export async function syncMetaCampaignPerformance(
     throw new Error(campaignError.message);
   }
   if (!campaign) {
-    throw new Error('Campaign not found.');
+    throw new OwnerError('Campaign not found.');
   }
   if (!campaign.meta_campaign_id) {
-    throw new Error('Publish this campaign before syncing performance.');
+    throw new OwnerError('Publish this campaign before syncing performance.');
   }
 
   const { data: adAccountRow, error: adAccountError } = await supabase
@@ -87,13 +93,13 @@ export async function syncMetaCampaignPerformance(
   const { accessToken } = await getMetaAdAccountTokens(supabase, campaign.account_id);
   const adAccount = adAccountRow && accessToken ? { ...adAccountRow, access_token: accessToken } : null;
   if (!adAccount?.access_token) {
-    throw new Error('Meta Ads account not connected. Please reconnect in Connections.');
+    throw new OwnerError('Meta Ads account not connected. Please reconnect in Connections.');
   }
   if (adAccount.token_expires_at && new Date(adAccount.token_expires_at) < new Date()) {
-    throw new Error('Your Meta Ads token has expired. Please reconnect your Meta Ads account in Connections.');
+    throw new OwnerError('Your Meta Ads token has expired. Please reconnect your Meta Ads account in Connections.');
   }
 
-  const dateRange = buildInsightsDateRange(campaign.start_date, campaign.end_date);
+  const dateRange = insightsDateRange(campaign.start_date, campaign.end_date);
   const syncedAt = new Date().toISOString();
   // Europe/London calendar day this sync is captured for; one history row per ad per day.
   const capturedOn = DateTime.now().setZone(DEFAULT_TIMEZONE).toISODate() ?? syncedAt.slice(0, 10);
@@ -109,7 +115,7 @@ export async function syncMetaCampaignPerformance(
   // Something deleted on Meta is skipped without counting: it will never be readable again.
   const objectFailed = (kind: string, id: string, error: unknown) => {
     if (!isMetaObjectMissing(error)) failed++;
-    console.error(`[performance-sync] failed to sync ${kind} ${id}; sync continues`, error);
+    logger.error(`failed to sync ${kind} ${id}; sync continues`, toLoggableError(error));
   };
   // WF-2: the history table is advisory (fatigue detection); one failed append must
   // never abort the rest of the nightly sync. Log the first failure only.
@@ -137,7 +143,7 @@ export async function syncMetaCampaignPerformance(
         if (historyError && !historyAppendFailureLogged) {
           historyAppendFailureLogged = true;
           if (!isSchemaMissingErrorWithWarning(historyError, 'performance-sync ad_metrics_history append')) {
-            console.error('[performance-sync] failed to append ad metrics history; sync continues', historyError);
+            logger.error('failed to append ad metrics history; sync continues', toLoggableError(historyError));
           }
         }
         adsSynced++;
@@ -180,7 +186,7 @@ export async function checkCompletedCampaign(campaignId: string, supabase: Supab
   if (!campaign) return;
 
   const { accessToken } = await getMetaAdAccountTokens(supabase, campaign.account_id);
-  if (!accessToken) throw new Error('Meta Ads account not connected.');
+  if (!accessToken) throw new OwnerError('Meta Ads account not connected.');
 
   const day = (at: DateTime) => at.setZone(DEFAULT_TIMEZONE).toISODate() as string;
   // The last sync is the one that completed it.
@@ -318,7 +324,7 @@ async function followMetaCampaignStatus(
   if (error) {
     throw new Error(error.message);
   }
-  console.info('[performance-sync] campaign status now follows Meta', {
+  logger.info('campaign status now follows Meta', {
     campaignId: campaign.id,
     from: campaign.status,
     to: next,
@@ -421,15 +427,5 @@ function buildMetricsUpdate(insights: CampaignInsights, syncedAt: string) {
     metrics_cost_per_conversion: insights.costPerConversion,
     metrics_conversion_rate: insights.conversionRate,
     last_synced_at: syncedAt,
-  };
-}
-
-function buildInsightsDateRange(startDate: string, endDate: string | null): { since: string; until: string } {
-  const today = new Date().toISOString().slice(0, 10);
-  const until = endDate && endDate < today ? endDate : today;
-
-  return {
-    since: startDate <= until ? startDate : until,
-    until,
   };
 }

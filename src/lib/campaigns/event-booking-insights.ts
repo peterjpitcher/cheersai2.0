@@ -1,5 +1,7 @@
 import { DateTime } from 'luxon';
 
+import { readCapped } from '@/lib/analytics/read-capped';
+import { BOOKING_READ_CAP } from '@/lib/campaigns/booking-stats';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 
 type SupabaseClientLike = ReturnType<typeof createServiceSupabaseClient>;
@@ -37,6 +39,8 @@ export interface EventBookingInsights {
   topCategories90d: EventBookingInsightItem[];
   topEvents90d: EventBookingInsightItem[];
   topCampaigns90d: EventBookingInsightItem[];
+  /** More bookings exist than were read. */
+  truncated?: boolean;
 }
 
 export const EMPTY_EVENT_BOOKING_INSIGHTS: EventBookingInsights = {
@@ -61,19 +65,22 @@ export async function fetchEventBookingInsights(
     .minus({ days: 90 })
     .toISO() ?? new Date(0).toISOString();
 
-  const { data, error } = await supabase
-    .from('booking_conversion_events')
-    .select('booking_id, booking_type, event_id, event_slug, event_name, event_category_name, event_category_slug, event_date, tickets, value, currency, food_intent, utm_campaign, occurred_at')
-    .eq('account_id', accountId)
-    .eq('booking_type', 'event')
-    .gte('occurred_at', since)
-    .order('occurred_at', { ascending: false });
+  const { rows, truncated } = await readCapped<BookingConversionEventRow>(
+    BOOKING_READ_CAP,
+    (from, to) =>
+      supabase
+        .from('booking_conversion_events')
+        .select('booking_id, booking_type, event_id, event_slug, event_name, event_category_name, event_category_slug, event_date, tickets, value, currency, food_intent, utm_campaign, occurred_at')
+        .eq('account_id', accountId)
+        .eq('booking_type', 'event')
+        .gte('occurred_at', since)
+        .order('occurred_at', { ascending: false })
+        .order('booking_id', { ascending: true })
+        .range(from, to),
+    'the event bookings',
+  );
 
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  return buildEventBookingInsights((data ?? []) as BookingConversionEventRow[], options?.now);
+  return { ...buildEventBookingInsights(rows, options?.now), ...(truncated ? { truncated } : {}) };
 }
 
 export function buildEventBookingInsights(

@@ -4,16 +4,14 @@
  * All functions are account-scoped for data isolation.
  */
 
+import { DateTime } from 'luxon';
+
+import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 
 import { aggregateByPlatform, aggregateByContentType, computeBestTimeSlots } from './aggregations';
-import type {
-  DateRange,
-  PostAnalytics,
-  PlatformEngagement,
-  ContentTypePerformance,
-  BestTimeSlot,
-} from './types';
+import { readCapped } from './read-capped';
+import type { AnalyticsResults, DateRange, PostAnalytics } from './types';
 import type { MetaPlatform } from '@/lib/platforms/registry';
 
 // ---------------------------------------------------------------------------
@@ -66,81 +64,80 @@ function mapSnapshotToPostAnalytics(row: AnalyticsSnapshotRow): PostAnalytics {
 // Query functions
 // ---------------------------------------------------------------------------
 
-/**
- * Fetch per-post analytics for an account within a date range.
- * Joins analytics_snapshots -> publish_jobs -> content_items for content metadata.
- */
-export async function getPostAnalytics(
-  accountId: string,
-  dateRange: DateRange,
-): Promise<PostAnalytics[]> {
+/** The most post results one screen reads. Past it, the newest are kept and the page says so. */
+export const ANALYTICS_ROW_CAP = 5_000;
+/** Best times are worked out from the last year of posts. */
+const BEST_TIMES_DAYS = 365;
+
+interface BestTimeRow {
+  reach: number | null;
+  engagement_count: number | null;
+  publish_jobs: { content_items: { scheduled_for: string | null } | null } | null;
+}
+
+async function readPostAnalytics(accountId: string, dateRange: DateRange) {
   const supabase = createServiceSupabaseClient();
-
-  const { data, error } = await supabase
-    .from('analytics_snapshots')
-    .select(
-      'publish_job_id, platform, impressions, reach, engagement_count, engagement_rate, clicks, shares, comments, snapshot_date, publish_jobs(content_item_id, content_items(content_type, scheduled_for))',
-    )
-    .eq('account_id', accountId)
-    .gte('snapshot_date', dateRange.start)
-    .lte('snapshot_date', dateRange.end)
-    .returns<AnalyticsSnapshotRow[]>();
-
-  if (error || !data) {
-    throw new Error(`Failed to fetch post analytics: ${error?.message ?? 'no data returned'}`);
-  }
-
-  return data.map(mapSnapshotToPostAnalytics);
+  const { rows, truncated } = await readCapped<AnalyticsSnapshotRow>(
+    ANALYTICS_ROW_CAP,
+    (from, to) =>
+      supabase
+        .from('analytics_snapshots')
+        .select(
+          'publish_job_id, platform, impressions, reach, engagement_count, engagement_rate, clicks, shares, comments, snapshot_date, publish_jobs(content_item_id, content_items(content_type, scheduled_for))',
+        )
+        .eq('account_id', accountId)
+        .gte('snapshot_date', dateRange.start)
+        .lte('snapshot_date', dateRange.end)
+        .order('snapshot_date', { ascending: false })
+        .order('publish_job_id')
+        .order('id')
+        .range(from, to)
+        .returns<AnalyticsSnapshotRow[]>(),
+    'your post results',
+  );
+  return { posts: rows.map(mapSnapshotToPostAnalytics), truncated };
 }
 
-/**
- * Get engagement aggregated by platform for an account within a date range.
- */
-export async function getEngagementByPlatform(
-  accountId: string,
-  dateRange: DateRange,
-): Promise<PlatformEngagement[]> {
-  const posts = await getPostAnalytics(accountId, dateRange);
-  return aggregateByPlatform(posts);
-}
-
-/**
- * Get engagement aggregated by content type for an account within a date range.
- */
-export async function getEngagementByContentType(
-  accountId: string,
-  dateRange: DateRange,
-): Promise<ContentTypePerformance[]> {
-  const posts = await getPostAnalytics(accountId, dateRange);
-  return aggregateByContentType(posts);
-}
-
-/**
- * Get top 5 best-performing day-of-week + hour slots for an account.
- * Uses all-time analytics_snapshots, timed from each post's content item.
- */
-export async function getBestDayTimeSlots(accountId: string): Promise<BestTimeSlot[]> {
+/** Best day and hour slots over the last year, timed from each post's content item. */
+async function readBestTimes(accountId: string) {
   const supabase = createServiceSupabaseClient();
-
-  const { data, error } = await supabase
-    .from('analytics_snapshots')
-    .select(
-      'engagement_rate, publish_jobs(content_items(scheduled_for))',
-    )
-    .eq('account_id', accountId)
-    .returns<Array<{
-      engagement_rate: number | null;
-      publish_jobs: { content_items: { scheduled_for: string | null } | null } | null;
-    }>>();
-
-  if (error || !data) {
-    throw new Error(`Failed to fetch best time slots: ${error?.message ?? 'no data returned'}`);
-  }
-
-  const items = data.flatMap((row) => {
+  const since = DateTime.now().setZone(DEFAULT_TIMEZONE).minus({ days: BEST_TIMES_DAYS }).toISODate()!;
+  const { rows, truncated } = await readCapped<BestTimeRow>(
+    ANALYTICS_ROW_CAP,
+    (from, to) =>
+      supabase
+        .from('analytics_snapshots')
+        .select('reach, engagement_count, publish_jobs(content_items(scheduled_for))')
+        .eq('account_id', accountId)
+        .gte('snapshot_date', since)
+        .order('snapshot_date', { ascending: false })
+        .order('publish_job_id')
+        .order('id')
+        .range(from, to)
+        .returns<BestTimeRow[]>(),
+    'your best posting times',
+  );
+  const items = rows.flatMap((row) => {
     const scheduledFor = row.publish_jobs?.content_items?.scheduled_for;
-    return scheduledFor ? [{ scheduledFor, engagementRate: row.engagement_rate }] : [];
+    return scheduledFor ? [{ scheduledFor, reach: row.reach, engagementCount: row.engagement_count }] : [];
   });
+  return { slots: computeBestTimeSlots(items), truncated };
+}
 
-  return computeBestTimeSlots(items);
+/**
+ * The whole Analytics page: the posts in the date range, read once and totalled three ways, and
+ * the best times, which do not follow the date range. The two reads run together.
+ */
+export async function getAnalyticsResults(accountId: string, dateRange: DateRange): Promise<AnalyticsResults> {
+  const [range, best] = await Promise.all([
+    readPostAnalytics(accountId, dateRange),
+    readBestTimes(accountId),
+  ]);
+  return {
+    posts: range.posts,
+    platforms: aggregateByPlatform(range.posts),
+    contentTypes: aggregateByContentType(range.posts),
+    bestTimes: best.slots,
+    truncated: { posts: range.truncated, bestTimes: best.truncated },
+  };
 }

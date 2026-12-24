@@ -142,6 +142,8 @@ export interface CampaignPerformanceMetrics {
   blendedBookingValue?: number;
   costPerConversion: number;
   conversionRate: number;
+  /** Tracked bookings could not be read, so these are Meta's own figures alone. */
+  bookingsUnavailable?: boolean;
 }
 
 export interface MetaAdAccount {
@@ -330,6 +332,8 @@ export interface Campaign {
   autoConfirm: boolean;
   createdAt: Date;
   adSets?: AdSet[];
+  /** There were more tracked bookings than could be read, so the oldest are not counted. */
+  bookingsTruncated?: boolean;
 }
 
 // AI generation output shape

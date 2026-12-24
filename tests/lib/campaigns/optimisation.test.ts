@@ -884,7 +884,7 @@ describe('runMetaCampaignOptimisation action recording', () => {
   /** Chainable, awaitable Supabase query stub: filters return the chain, awaiting resolves `result`. */
   function thenableChain(result: MockResult) {
     const chain: Record<string, unknown> = {};
-    for (const method of ['select', 'eq', 'is', 'gte', 'in', 'not', 'order']) {
+    for (const method of ['select', 'eq', 'is', 'gte', 'in', 'not', 'order', 'range', 'limit', 'neq', 'filter']) {
       chain[method] = vi.fn(() => chain);
     }
     chain.single = vi.fn(async () => result);
@@ -944,6 +944,7 @@ describe('runMetaCampaignOptimisation action recording', () => {
         case 'meta_optimisation_actions':
           return {
             select: vi.fn(() => thenableChain({ data: args.recentActionRows ?? [], error: null })),
+            update: vi.fn(() => thenableChain({ data: null, error: null })),
             insert: vi.fn((payload: Record<string, unknown>) => {
               actionInserts.push(payload);
               return Promise.resolve({ error: args.actionInsertError ?? null });
@@ -1164,6 +1165,123 @@ describe('runMetaCampaignOptimisation action recording', () => {
 
     expect(result.plannedActions).toBe(0);
     expect(harness.actionInserts).toHaveLength(0);
+  });
+
+  it('supersedes a waiting recommendation this run no longer makes, and does not repeat one dismissed', async () => {
+    const waiting = {
+      id: 'old-1',
+      campaign_id: 'campaign-1',
+      ad_id: 'gone-ad',
+      action_type: 'pause_ad',
+      reason: 'No longer true.',
+      status: 'planned',
+      recommendation_payload: {},
+    };
+    const updates: Array<Record<string, unknown>> = [];
+    const harness = optimisationRunHarness({
+      campaigns: fatiguedCampaignFixture(),
+      historyRows: fatiguedHistoryDbRows('ad-1'),
+    });
+    const from = (harness.supabase as unknown as { from: (table: string) => unknown }).from;
+    const supabase = {
+      from: (table: string) => {
+        const base = from(table) as Record<string, unknown>;
+        if (table !== 'meta_optimisation_actions') return base;
+        return {
+          ...base,
+          select: () => {
+            let status = '';
+            const chain = thenableChain({ data: [], error: null });
+            chain.eq = vi.fn((column: string, value: string) => {
+              if (column === 'status') status = value;
+              return chain;
+            });
+            chain.then = (resolve: (value: MockResult) => unknown) =>
+              Promise.resolve({
+                data: status === 'planned'
+                  ? [waiting]
+                  : status === 'skipped'
+                    ? [{ ...waiting, id: 'dismissed', ad_id: 'ad-1', action_type: 'creative_fatigue', status: 'skipped' }]
+                    : [],
+                error: null,
+              }).then(resolve);
+            return chain;
+          },
+          update: (payload: Record<string, unknown>) => {
+            updates.push(payload);
+            return thenableChain({ data: null, error: null });
+          },
+        };
+      },
+    } as never;
+
+    const result = await runMetaCampaignOptimisation({ accountId: 'account-1', supabase });
+
+    expect(result.plannedActions).toBe(0);
+    expect(updates).toEqual([
+      expect.objectContaining({
+        status: 'skipped',
+        recommendation_payload: expect.objectContaining({ supersededAt: expect.any(String) }),
+      }),
+    ]);
+  });
+
+  it('does not repeat advice applied this week, however long ago it was raised', async () => {
+    const harness = optimisationRunHarness({
+      campaigns: fatiguedCampaignFixture(),
+      historyRows: fatiguedHistoryDbRows('ad-1'),
+    });
+    const applied = {
+      id: 'applied', campaign_id: 'campaign-1', ad_id: 'ad-1', action_type: 'creative_fatigue',
+      reason: 'Earlier.', status: 'applied', recommendation_payload: {},
+    };
+    const from = (harness.supabase as unknown as { from: (table: string) => unknown }).from;
+    const supabase = {
+      from: (table: string) => {
+        const base = from(table) as Record<string, unknown>;
+        if (table !== 'meta_optimisation_actions') return base;
+        return {
+          ...base,
+          select: () => {
+            const asked: string[] = [];
+            const chain = thenableChain({ data: [], error: null });
+            chain.eq = vi.fn((_column: string, value: string) => (asked.push(value), chain));
+            chain.gte = vi.fn((column: string) => (asked.push(column), chain));
+            chain.then = (resolve: (value: MockResult) => unknown) =>
+              // Raised ten days ago and applied today: only the time it was applied is recent.
+              Promise.resolve({ data: asked.includes('applied') && asked.includes('applied_at') ? [applied] : [], error: null }).then(resolve);
+            return chain;
+          },
+        };
+      },
+    } as never;
+
+    const result = await runMetaCampaignOptimisation({ accountId: 'account-1', supabase });
+
+    expect(result.plannedActions).toBe(0);
+  });
+
+  it('reads all the fatigue history, past the first thousand rows', async () => {
+    const filler = Array.from({ length: 1000 }, (_, index) => ({ ...fatiguedHistoryDbRows('another-ad')[0], ad_id: `other-${index}` }));
+    const rows = [...filler, ...fatiguedHistoryDbRows('ad-1')];
+    const harness = optimisationRunHarness({ campaigns: fatiguedCampaignFixture() });
+    const from = (harness.supabase as unknown as { from: (table: string) => unknown }).from;
+    const supabase = {
+      from: (table: string) => {
+        if (table !== 'ad_metrics_history') return from(table);
+        let range: [number, number] = [0, 999];
+        const chain = thenableChain({ data: [], error: null });
+        chain.range = vi.fn((start: number, end: number) => ((range = [start, end]), chain));
+        chain.then = (resolve: (value: MockResult) => unknown) =>
+          // As the hosted database does: at most a thousand rows a read.
+          Promise.resolve({ data: rows.slice(range[0], Math.min(range[1] + 1, range[0] + 1000)), error: null }).then(resolve);
+        return chain;
+      },
+    } as never;
+
+    const result = await runMetaCampaignOptimisation({ accountId: 'account-1', supabase });
+
+    expect(result.plannedActions).toBe(1);
   });
 
   it('WF-4: counts failed action inserts in the run summary instead of silently succeeding', async () => {

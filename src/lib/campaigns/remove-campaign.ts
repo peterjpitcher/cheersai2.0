@@ -3,6 +3,10 @@ import { stopOnMeta } from '@/lib/campaigns/meta-state';
 import { claimPublish, releasePublish } from '@/lib/campaigns/publish-lock';
 import { mustWrite } from '@/lib/campaigns/writes';
 import type { createServiceSupabaseClient } from '@/lib/supabase/service';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('remove-campaign');
 
 type SupabaseClientLike = ReturnType<typeof createServiceSupabaseClient>;
 
@@ -22,7 +26,8 @@ export async function removeCampaign(
   try {
     claimed = await claimPublish(supabase, campaignId, accountId, { columns: 'id, meta_campaign_id' });
   } catch (error) {
-    return { error: error instanceof Error ? error.message : 'Could not delete the campaign.' };
+    logger.error('could not claim the campaign', toLoggableError(error), { campaignId });
+    return { error: 'Could not delete the campaign. Please try again.' };
   }
   if (!claimed) {
     const { data, error } = await supabase
@@ -31,7 +36,10 @@ export async function removeCampaign(
       .eq('id', campaignId)
       .eq('account_id', accountId)
       .maybeSingle<{ id: string; archived_at: string | null }>();
-    if (error) return { error: `Could not load the campaign: ${error.message}` };
+    if (error) {
+      logger.error('could not load the campaign', toLoggableError(error), { campaignId });
+      return { error: 'Could not load the campaign. Please try again.' };
+    }
     return { error: !data || data.archived_at ? 'Campaign not found.' : BUSY };
   }
 
@@ -58,7 +66,10 @@ async function remove(
       .eq('account_id', accountId)
       .eq('publish_started_at', claim)
       .select('id');
-    if (deleteError) return { error: deleteError.message };
+    if (deleteError) {
+      logger.error('could not delete the campaign', toLoggableError(deleteError), { campaignId });
+      return { error: 'Could not delete the campaign. Please try again.' };
+    }
     if (!deleted?.length) return { error: BUSY };
     return { success: true };
   }
@@ -76,7 +87,7 @@ async function remove(
       .update({ status: 'NEEDS_ATTENTION', archived_at: null, publish_error: message })
       .eq('id', campaignId)
       .eq('account_id', accountId);
-    if (error) console.error('[removeCampaign] Could not record the unconfirmed stop', { campaignId, error: error.message });
+    if (error) logger.error('could not record the unconfirmed stop', toLoggableError(error), { campaignId });
     return { error: message };
   }
 
@@ -92,7 +103,7 @@ async function remove(
       'the removal',
     );
   } catch (writeError) {
-    console.error('[removeCampaign] Stopped on Meta but not removed', { campaignId, error: writeError });
+    logger.error('stopped on Meta but not removed', toLoggableError(writeError), { campaignId });
     return { error: 'The ads are stopped on Meta, but the campaign could not be removed here. Try deleting it again.' };
   }
 

@@ -115,7 +115,7 @@ function campaign(adSets: AdSet[], overrides: Partial<Campaign> = {}): Campaign 
   return {
     id: 'campaign-1',
     accountId: 'account-1',
-    metaCampaignId: null,
+    metaCampaignId: 'meta-campaign-1',
     name: 'Food bookings',
     objective: 'OUTCOME_SALES',
     problemBrief: 'Food bookings',

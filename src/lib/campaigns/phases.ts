@@ -1,3 +1,4 @@
+import { OwnerError } from '@/lib/errors/owner-message';
 import type { CampaignPhaseType } from '@/types/campaigns';
 
 export interface CampaignPhase {
@@ -35,7 +36,7 @@ export function calculatePhases(
   );
 
   if (daysBetween < 0) {
-    throw new Error(
+    throw new OwnerError(
       `startDate (${startDate}) must not be after eventDate (${eventDate})`,
     );
   }
@@ -99,7 +100,7 @@ export function calculateEvergreenPhases(
   const durationDays = calculateInclusiveDurationDays(startDate, endDate);
 
   if (durationDays > MAX_EVERGREEN_DAYS) {
-    throw new Error(`Evergreen campaigns can run for a maximum of ${MAX_EVERGREEN_DAYS} days.`);
+    throw new OwnerError(`Evergreen campaigns can run for a maximum of ${MAX_EVERGREEN_DAYS} days.`);
   }
 
   return [
@@ -119,7 +120,7 @@ export function calculateInclusiveDurationDays(startDate: string, endDate: strin
   const durationDays = Math.round((end.getTime() - start.getTime()) / MS_PER_DAY) + 1;
 
   if (durationDays < 1) {
-    throw new Error(`startDate (${startDate}) must not be after endDate (${endDate})`);
+    throw new OwnerError(`startDate (${startDate}) must not be after endDate (${endDate})`);
   }
 
   return durationDays;
@@ -127,12 +128,12 @@ export function calculateInclusiveDurationDays(startDate: string, endDate: strin
 
 function parseDateOnly(value: string, label: string): Date {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    throw new Error(`${label} must be an ISO date in YYYY-MM-DD format.`);
+    throw new OwnerError(`${label} must be an ISO date in YYYY-MM-DD format.`);
   }
 
   const parsed = new Date(`${value}T00:00:00.000Z`);
   if (!Number.isFinite(parsed.getTime())) {
-    throw new Error(`${label} is not a valid date.`);
+    throw new OwnerError(`${label} is not a valid date.`);
   }
 
   return parsed;

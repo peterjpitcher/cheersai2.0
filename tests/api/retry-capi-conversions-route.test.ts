@@ -69,13 +69,15 @@ function buildSupabaseMock(rows: Record<string, unknown>[], captured: Captured) 
           return Promise.resolve({ data: accountIds.map((id) => ({ id })), error: null });
         }
         let accountId: unknown;
+        let filterText = '';
         const query = {
           eq: vi.fn((column: string, value: unknown) => {
             if (column === 'account_id') accountId = value;
             return query;
           }),
           or: vi.fn((filter: string) => {
-            captured.orFilter = filter;
+            captured.orFilter = [captured.orFilter, filter].filter(Boolean).join(' | ');
+            filterText = filter;
             return query;
           }),
           gte: vi.fn((column: string, value: unknown) => {
@@ -85,7 +87,11 @@ function buildSupabaseMock(rows: Record<string, unknown>[], captured: Captured) 
           order: vi.fn(() => query),
           limit: vi.fn(async (n: number) => {
             captured.limits = [...(captured.limits ?? []), n];
-            return { data: rows.filter((row) => row.account_id === accountId).slice(0, n), error: null };
+            const sendable = filterText.startsWith('capi_status.is.null');
+            const matching = rows.filter(
+              (row) => row.account_id === accountId && (row.capi_status === 'skipped') !== sendable,
+            );
+            return { data: matching.slice(0, n), error: null };
           }),
         };
         return query;
@@ -127,6 +133,21 @@ describe('retry-capi-conversions cron', () => {
     expect(response.status).toBe(401);
   });
 
+  it('sends rows that can go now ahead of rows still waiting on setup', async () => {
+    const waiting = Array.from({ length: 30 }, (_, i) =>
+      makeRow({ booking_id: `W-${i}`, meta_event_id: `W-${i}`, capi_status: 'skipped', capi_error: 'missing_match_keys' }),
+    );
+    createServiceSupabaseClientMock.mockReturnValue(
+      buildSupabaseMock([...waiting, makeRow({ booking_id: 'NEW', meta_event_id: 'NEW' })], captured),
+    );
+    forwardToCapiMock.mockResolvedValue({ status: 'sent' });
+
+    await GET(makeRequest());
+
+    expect(forwardToCapiMock.mock.calls[0]![0].conversion.bookingId).toBe('NEW');
+    expect(captured.limits).toEqual([25, 24]);
+  });
+
   it('re-forwards eligible rows and records a successful send', async () => {
     createServiceSupabaseClientMock.mockReturnValue(buildSupabaseMock([makeRow()], captured));
     forwardToCapiMock.mockResolvedValue({ status: 'sent', eventId: 'TB-1' });
@@ -137,7 +158,7 @@ describe('retry-capi-conversions cron', () => {
     expect(body).toMatchObject({ attempted: 1, sent: 1, failed: 0, skipped: 0 });
     // Lock the PostgREST eligibility filter — a typo here silently retries nothing.
     expect(captured.orFilter).toBe(
-      'capi_status.is.null,capi_status.eq.failed,and(capi_status.eq.skipped,capi_error.eq.not_configured),and(capi_status.eq.skipped,capi_error.eq.missing_match_keys)',
+      'capi_status.is.null,capi_status.eq.failed | and(capi_status.eq.skipped,capi_error.eq.not_configured),and(capi_status.eq.skipped,capi_error.eq.missing_match_keys)',
     );
     expect(forwardToCapiMock).toHaveBeenCalledTimes(1);
     const conversion = forwardToCapiMock.mock.calls[0]![0].conversion;
@@ -221,7 +242,8 @@ describe('retry-capi-conversions cron', () => {
 
     // Brand B is sent in this run; brand A contributes at most its per-brand share.
     expect(body).toMatchObject({ attempted: 27, sent: 2, skipped: 25 });
-    expect(captured.limits).toEqual([25, 25]);
+    // Each brand is asked for sendable rows first, then for waiting rows with the room left.
+    expect(captured.limits).toEqual([25, 25, 25, 23]);
     const bookingIds = forwardToCapiMock.mock.calls.map((call) => call[0].conversion.bookingId);
     expect(bookingIds).toEqual(expect.arrayContaining(['B-1', 'B-2']));
     // Unconfigured rows stay retryable for when the pixel is set up.

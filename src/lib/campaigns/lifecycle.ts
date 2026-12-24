@@ -7,7 +7,7 @@ import { DateTime } from 'luxon';
 
 import { splitBudgetPence, splitError } from '@/lib/campaigns/budget-allocation';
 import { loadMetaAccess } from '@/lib/campaigns/meta-access';
-import { isMetaObjectMissing, stopOnMeta } from '@/lib/campaigns/meta-state';
+import { isMetaObjectMissing, metaWords, stopOnMeta } from '@/lib/campaigns/meta-state';
 import {
   cancelClaim,
   claimPublish,
@@ -20,6 +20,7 @@ import { formatPounds, spendMatches, type SpendTerms } from '@/lib/campaigns/spe
 import { toLondonDateTime, toNextMidnightLondon } from '@/lib/campaigns/time-utils';
 import { mustWrite } from '@/lib/campaigns/writes';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
+import { OwnerError, ownerMessage } from '@/lib/errors/owner-message';
 import {
   readMetaBudget,
   readMetaObjectStatus,
@@ -27,6 +28,10 @@ import {
   updateMetaBudget,
 } from '@/lib/meta/marketing';
 import type { createServiceSupabaseClient } from '@/lib/supabase/service';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('campaign-lifecycle');
 
 type SupabaseClientLike = ReturnType<typeof createServiceSupabaseClient>;
 type Result = { success: true; message?: string } | { error: string };
@@ -94,7 +99,10 @@ async function loadCampaign(
     .eq('account_id', accountId)
     .is('archived_at', null)
     .maybeSingle<LifecycleCampaign>();
-  if (error) return { error: `Could not load the campaign: ${error.message}` };
+  if (error) {
+    logger.error('could not load the campaign', toLoggableError(error), { campaignId });
+    return { error: 'Could not load the campaign. Please try again.' };
+  }
   if (!data) return { error: NOT_FOUND };
   return { campaign: data };
 }
@@ -110,7 +118,8 @@ async function withClaim(
   try {
     claimed = await claimPublish<LifecycleCampaign>(supabase, campaignId, accountId, { columns: COLUMNS });
   } catch (error) {
-    return { error: error instanceof Error ? error.message : 'Could not start on this campaign.' };
+    logger.error('could not claim the campaign', toLoggableError(error), { campaignId });
+    return { error: 'Could not start on this campaign. Please try again.' };
   }
   if (!claimed) {
     const loaded = await loadCampaign(supabase, accountId, campaignId);
@@ -201,7 +210,7 @@ async function saveUnproven(
       'the campaign',
     );
   } catch (error) {
-    console.error('[campaigns] Failed to record that a campaign may be spending', { campaignId, error });
+    logger.error('failed to record that a campaign may be spending', toLoggableError(error), { campaignId });
   }
 }
 
@@ -222,7 +231,7 @@ async function stopAfterFailure(
   try {
     await saveClaimed(run, { status: 'PAUSED', meta_status: 'PAUSED', publish_error: message }, true);
   } catch (error) {
-    console.error('[campaigns] Failed to record a failed change', { campaignId: run.campaign.id, error });
+    logger.error('failed to record a failed change', toLoggableError(error), { campaignId: run.campaign.id });
   }
   return { error: message };
 }
@@ -249,7 +258,7 @@ async function cancelCurrentClaim(
     if (!isPublishInProgress(current)) return true;
     return await cancelClaim(supabase, campaignId, accountId, current as string);
   } catch (error) {
-    console.error('[campaigns] Could not cancel the run in progress', { campaignId, error });
+    logger.error('could not cancel the run in progress', toLoggableError(error), { campaignId });
     return false;
   }
 }
@@ -340,7 +349,7 @@ export async function pauseOnMeta(supabase: SupabaseClientLike, accountId: strin
     await mustWrite(update(unsettled).select('id'), 'the pause');
     return { success: true, message: STILL_RUNNING };
   } catch (error) {
-    console.error('[campaigns] Paused on Meta but not saved', { campaignId, error });
+    logger.error('paused on Meta but not saved', toLoggableError(error), { campaignId });
     return { error: 'The campaign is paused on Meta, but that could not be saved here. Press Check on Meta.' };
   }
 }
@@ -361,7 +370,8 @@ export async function checkOnMeta(supabase: SupabaseClientLike, accountId: strin
       effective = read.effectiveStatus?.toUpperCase() ?? configured;
     } catch (error) {
       if (!isMetaObjectMissing(error)) {
-        return { error: `Meta could not be checked, so nothing was changed. ${error instanceof Error ? error.message : ''}`.trim() };
+        logger.error('could not check the campaign on Meta', toLoggableError(error), { campaignId: campaign.id });
+        return { error: `Meta could not be checked, so nothing was changed. ${metaWords(error, '')}`.trim() };
       }
       // Stopping also proves the "does not exist" answer can be believed.
       const stop = await stopOnMeta(campaign.meta_campaign_id, access.accessToken, access.adAccountId);
@@ -389,7 +399,8 @@ export async function checkOnMeta(supabase: SupabaseClientLike, accountId: strin
       try {
         difference = await budgetDifference(campaign, access.accessToken);
       } catch (error) {
-        return { error: `Meta could not be checked, so nothing was changed. ${error instanceof Error ? error.message : ''}`.trim() };
+        logger.error('could not check the campaign on Meta', toLoggableError(error), { campaignId: campaign.id });
+        return { error: `Meta could not be checked, so nothing was changed. ${metaWords(error, '')}`.trim() };
       }
       if (difference) {
         const problem = `${message} ${difference} Press Pause campaign, then save the budget again.`;
@@ -481,7 +492,8 @@ async function resume(run: Run, confirmed: SpendTerms | undefined): Promise<Resu
     const difference = await budgetDifference(campaign, access.accessToken);
     if (difference) return { error: `${difference} Save the budget again before resuming.` };
   } catch (error) {
-    return { error: `Meta could not be checked, so the campaign stays paused. ${error instanceof Error ? error.message : ''}`.trim() };
+    logger.error('could not check the budget on Meta', toLoggableError(error), { campaignId: campaign.id });
+    return { error: `Meta could not be checked, so the campaign stays paused. ${metaWords(error, '')}`.trim() };
   }
 
   try {
@@ -495,17 +507,18 @@ async function resume(run: Run, confirmed: SpendTerms | undefined): Promise<Resu
       await setMetaObjectStatus(metaId, access.accessToken, 'ACTIVE');
     }
     // The last look before money can move: a pause since the start cancels the claim.
-    if (!(await holdsClaim(supabase, campaign.id, accountId, run.claim))) throw new Error('It was paused meanwhile.');
+    if (!(await holdsClaim(supabase, campaign.id, accountId, run.claim))) throw new OwnerError('It was paused meanwhile.');
     await setMetaObjectStatus(campaign.meta_campaign_id, access.accessToken, 'ACTIVE');
     const { status } = await readMetaObjectStatus(campaign.meta_campaign_id, access.accessToken);
-    if (status?.toUpperCase() !== 'ACTIVE') throw new Error('Meta did not confirm that it is on.');
+    if (status?.toUpperCase() !== 'ACTIVE') throw new OwnerError('Meta did not confirm that it is on.');
     await saveClaimed(run, { status: 'ACTIVE', meta_status: 'ACTIVE', publish_error: null });
   } catch (error) {
+    logger.error('could not resume the campaign', toLoggableError(error), { campaignId: campaign.id });
     return stopAfterFailure(
       run,
       access.accessToken,
       access.adAccountId,
-      `The campaign could not be resumed. ${error instanceof Error ? error.message : ''}`.trim(),
+      `The campaign could not be resumed. ${metaWords(error, '')}`.trim(),
     );
   }
   return { success: true };
@@ -609,12 +622,12 @@ async function editBudget(run: Run, change: BudgetChange): Promise<Result> {
         .update({ budget_amount: adSet.budget_amount, phase_end: adSet.phase_end })
         .eq('id', adSet.id)
         .eq('campaign_id', campaign.id);
-      if (error) console.error('[campaigns] Could not put an ad set back', { adSetId: adSet.id, error: error.message });
+      if (error) logger.error('could not put an ad set back', toLoggableError(error), { adSetId: adSet.id });
     }
     try {
       await saveClaimed(run, { budget_amount: campaign.budget_amount, end_date: campaign.end_date }, true);
     } catch (error) {
-      console.error('[campaigns] Could not put the campaign budget back', { campaignId: campaign.id, error });
+      logger.error('could not put the campaign budget back', toLoggableError(error), { campaignId: campaign.id });
     }
   };
 
@@ -626,7 +639,8 @@ async function editBudget(run: Run, change: BudgetChange): Promise<Result> {
       await persist(new Map(), {});
     } catch (error) {
       await restoreRows();
-      return { error: error instanceof Error ? error.message : 'The change could not be saved.' };
+      logger.error('could not save the change', toLoggableError(error), { campaignId: campaign.id });
+      return { error: ownerMessage(error, 'The change could not be saved.') };
     }
     return { success: true };
   }
@@ -635,9 +649,10 @@ async function editBudget(run: Run, change: BudgetChange): Promise<Result> {
   if ('error' in access) return access;
   const type = food ? ('campaign' as const) : ('adset' as const);
   const field = daily ? 'dailyBudgetMinor' : 'lifetimeBudgetMinor';
-  const unreadable = (error: unknown) => ({
-    error: `Meta could not be checked, so nothing was changed. ${error instanceof Error ? error.message : ''}`.trim(),
-  });
+  const unreadable = (error: unknown) => {
+    logger.error('could not read the budget on Meta', toLoggableError(error), { campaignId: campaign.id });
+    return { error: `Meta could not be checked, so nothing was changed. ${metaWords(error, '')}`.trim() };
+  };
 
   // Finished stages keep their money, so only the rest of the total is left to share.
   let spentPence = 0;
@@ -716,14 +731,15 @@ async function editBudget(run: Run, change: BudgetChange): Promise<Result> {
         ...(endTime ? { endTime } : {}),
       });
       const held = await readMetaBudget(metaId, access.accessToken, type);
-      if (held[field] !== pence) throw new Error('Meta did not confirm the new budget.');
+      if (held[field] !== pence) throw new OwnerError('Meta did not confirm the new budget.');
       if (endTime && (!held.endTime || Date.parse(held.endTime) !== Date.parse(endTime))) {
-        throw new Error('Meta did not confirm the new end date.');
+        throw new OwnerError('Meta did not confirm the new end date.');
       }
     }
     await persist(new Map([...endedPence, ...shares]), { status, ...(over ? { meta_status: 'PAUSED' } : {}) });
   } catch (error) {
-    const reason = error instanceof Error ? error.message : '';
+    logger.error('the budget change did not go through', toLoggableError(error), { campaignId: campaign.id });
+    const reason = metaWords(error, '');
     await restoreRows();
     // Put back anything that did change. If Meta then holds what it held before, the
     // campaign can be left as it was.
@@ -738,7 +754,7 @@ async function editBudget(run: Run, change: BudgetChange): Promise<Result> {
           ...(endTime && old.endTime ? { endTime: old.endTime } : {}),
         });
       } catch (restoreError) {
-        console.error('[campaigns] Could not put a budget back on Meta', { campaignId: campaign.id, metaId, error: restoreError });
+        logger.error('could not put a budget back on Meta', toLoggableError(restoreError), { campaignId: campaign.id, metaId });
       }
     }
     if (JSON.stringify(await readAll().catch(() => null)) === JSON.stringify(before)) {

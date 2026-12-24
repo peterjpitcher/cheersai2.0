@@ -12,41 +12,44 @@ import {
 } from 'recharts';
 
 import { Skeleton } from '@/components/ui/skeleton';
-import type { PlatformEngagement } from '@/lib/analytics/types';
 
 // ---------------------------------------------------------------------------
 // Platform comparison grouped bar chart (ANLY-03)
 // ---------------------------------------------------------------------------
 
+/** One group of posts: a platform, or a kind of content. */
+export interface ComparisonGroup {
+  name: string;
+  totalImpressions: number;
+  totalEngagement: number;
+  weightedEngagementRate: number | null;
+  postCount: number;
+}
+
 interface PlatformComparisonChartProps {
-  data: PlatformEngagement[];
+  data: ComparisonGroup[];
   loading?: boolean;
 }
 
-const PLATFORM_LABELS: Record<string, string> = {
-  facebook: 'Facebook',
-  instagram: 'Instagram',
-};
-
 interface ChartDataPoint {
-  platform: string;
+  name: string;
   impressions: number;
   engagement: number;
   rate: string;
 }
 
-function prepareData(data: PlatformEngagement[]): ChartDataPoint[] {
+function prepareData(data: ComparisonGroup[]): ChartDataPoint[] {
   return data.map((d) => ({
-    platform: PLATFORM_LABELS[d.platform] ?? d.platform,
+    name: d.name,
     impressions: d.totalImpressions,
     engagement: d.totalEngagement,
-    rate: `${(d.weightedEngagementRate * 100).toFixed(1)}%`,
+    rate: d.weightedEngagementRate === null ? 'Not yet' : `${(d.weightedEngagementRate * 100).toFixed(1)}%`,
   }));
 }
 
 /**
- * Grouped bar chart comparing impressions and engagement across platforms.
- * Shows weighted engagement rate as a label.
+ * Grouped bar chart comparing views and engagement across groups of posts.
+ * The tooltip shows each group's engagement rate (interactions divided by people reached).
  */
 export function PlatformComparisonChart({ data, loading }: PlatformComparisonChartProps) {
   if (loading) {
@@ -62,7 +65,7 @@ export function PlatformComparisonChart({ data, loading }: PlatformComparisonCha
       <BarChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
         <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
         <XAxis
-          dataKey="platform"
+          dataKey="name"
           tick={{ fontSize: 12 }}
           className="fill-muted-foreground"
         />
@@ -78,9 +81,9 @@ export function PlatformComparisonChart({ data, loading }: PlatformComparisonCha
             if (!d) return null;
             return (
               <div className="rounded-lg border border-border bg-popover p-3 shadow-md">
-                <p className="text-sm font-medium text-foreground">{d.platform}</p>
+                <p className="text-sm font-medium text-foreground">{d.name}</p>
                 <p className="text-xs text-muted-foreground">
-                  Impressions: {d.impressions.toLocaleString("en-GB")}
+                  Views: {d.impressions.toLocaleString("en-GB")}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   Engagement: {d.engagement.toLocaleString("en-GB")}
@@ -97,7 +100,7 @@ export function PlatformComparisonChart({ data, loading }: PlatformComparisonCha
           dataKey="impressions"
           fill="#1B4DB1"
           radius={[4, 4, 0, 0]}
-          name="Impressions"
+          name="Views"
         />
         <Bar
           dataKey="engagement"

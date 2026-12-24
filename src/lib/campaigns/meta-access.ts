@@ -1,5 +1,10 @@
 import { getMetaAdAccountTokens } from '@/lib/meta/ad-account-tokens';
+import { ownerMessage } from '@/lib/errors/owner-message';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
 import type { createServiceSupabaseClient } from '@/lib/supabase/service';
+
+const logger = createLogger('meta-access');
 
 type SupabaseClientLike = ReturnType<typeof createServiceSupabaseClient>;
 
@@ -16,9 +21,15 @@ export async function loadMetaAccess(
       .select('meta_account_id')
       .eq('account_id', accountId)
       .maybeSingle<{ meta_account_id: string | null }>();
-    if (error) return { error: `Could not load the Meta Ads account: ${error.message}` };
+    if (error) {
+      logger.error('could not load the Meta Ads account', toLoggableError(error), { accountId });
+      return { error: 'Could not load the Meta Ads account. Please try again.' };
+    }
     return { accessToken, adAccountId: data?.meta_account_id ?? null };
   } catch (tokenError) {
-    return { error: tokenError instanceof Error ? tokenError.message : 'Could not load the Meta Ads token.' };
+    logger.error('could not load the Meta Ads token', toLoggableError(tokenError), { accountId });
+    // This one is already written for the owner, and says to reconnect.
+    if (tokenError instanceof Error && tokenError.name === 'MetaAdTokenDecryptError') return { error: tokenError.message };
+    return { error: ownerMessage(tokenError, 'Could not load the Meta Ads token. Reconnect Meta Ads in Connections.') };
   }
 }

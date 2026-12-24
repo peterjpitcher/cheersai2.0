@@ -4,7 +4,15 @@ import { revalidatePath } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 import { z } from 'zod';
 
+import { actionFailure } from '@/lib/actions/result';
 import { requireFeatureContext } from '@/lib/auth/features';
+import { bookingRate, costPerBooking, linkCpc, linkCtr, londonDay } from '@/lib/campaigns/figures';
+import { loadCampaignBookingStats } from '@/lib/campaigns/booking-stats';
+import { readCapped } from '@/lib/analytics/read-capped';
+import { OwnerError, ownerMessage } from '@/lib/errors/owner-message';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+import { mustReadAll } from '@/lib/supabase/read';
 import { refusePaidAction } from '@/lib/campaigns/guards';
 import { removeCampaign } from '@/lib/campaigns/remove-campaign';
 import type { SpendTerms } from '@/lib/campaigns/spend';
@@ -15,7 +23,7 @@ import { assertCampaignMediaBelongsToBrand } from '@/lib/campaigns/media-ownersh
 import { calculateFoodBookingPhases } from '@/lib/campaigns/food-booking-phases';
 import { withNormalisedBudgetWeights } from '@/lib/campaigns/food-budget-weighting';
 import type { CampaignPhase } from '@/lib/campaigns/phases';
-import { applyFirstPartyBookingCount, buildCampaignDashboard, type CampaignDashboardModel } from '@/lib/campaigns/dashboard';
+import { applyFirstPartyBookingCount, withoutTrackedBookings, buildCampaignDashboard, type CampaignDashboardModel } from '@/lib/campaigns/dashboard';
 import {
   EMPTY_EVENT_BOOKING_INSIGHTS,
   fetchEventBookingInsights,
@@ -66,6 +74,7 @@ import {
   resolveMetaInterestsForKeywords,
 } from '@/lib/campaigns/interest-targeting';
 import {
+  MetaApiError,
   createMetaAd,
   createMetaAdCreative,
   searchMetaInterests,
@@ -79,12 +88,7 @@ import {
 } from '@/lib/management-app/client';
 import { getManagementConnectionConfig } from '@/lib/management-app/data';
 import { isSchemaMissingError } from '@/lib/supabase/errors';
-import {
-  buildBlendedBookingSignals,
-  runMetaCampaignOptimisation,
-  type BookingConversionEventForOptimisation,
-  type OptimisationCampaignRow,
-} from '@/lib/campaigns/optimisation';
+import { runMetaCampaignOptimisation, type OptimisationCampaignRow } from '@/lib/campaigns/optimisation';
 import { syncMetaCampaignPerformance } from '@/lib/campaigns/performance-sync';
 import { logOptimisationAuditEvent, logOptimisationAuditEventBestEffort } from '@/lib/campaigns/optimisation-audit';
 import { findRewriteCopyProblems } from '@/lib/campaigns/rewrite-copy';
@@ -115,6 +119,19 @@ import type {
   FoodServiceKey,
   RunDay,
 } from '@/types/campaigns';
+
+const logger = createLogger('campaigns');
+
+/** Log the detail and return words the owner can read. */
+function refusal(context: string, error: unknown, fallback: string): { error: string } {
+  return { error: actionFailure(error, context, fallback).error };
+}
+
+/** The reason Meta gave in words meant for people, or a plain sentence. */
+function metaRefusal(error: unknown, fallback: string): string {
+  if (error instanceof MetaApiError && error.userMessage) return error.userMessage;
+  return ownerMessage(error, fallback);
+}
 
 // ---------------------------------------------------------------------------
 // Input types
@@ -209,7 +226,7 @@ function validateGeoRadiusMiles(value: number): GeoRadiusMiles {
     return value as GeoRadiusMiles;
   }
 
-  throw new Error('Choose a valid local targeting radius.');
+  throw new OwnerError('Choose a valid local targeting radius.');
 }
 
 function validateAudienceMode(value: string | null | undefined): AudienceMode {
@@ -217,7 +234,7 @@ function validateAudienceMode(value: string | null | undefined): AudienceMode {
     return value as AudienceMode;
   }
 
-  throw new Error('Choose a valid audience mode.');
+  throw new OwnerError('Choose a valid audience mode.');
 }
 
 function buildConversionOptimisationConfig(row: {
@@ -378,7 +395,7 @@ async function getEventBookingInsightsForGeneration(
   try {
     return await fetchEventBookingInsights(accountId, { supabase });
   } catch (error) {
-    console.error('[campaigns] Failed to load event booking insights for generation', error);
+    logger.error('failed to load event booking insights for generation', toLoggableError(error));
     return EMPTY_EVENT_BOOKING_INSIGHTS;
   }
 }
@@ -388,16 +405,16 @@ function validateDestinationUrl(value: string): string {
   try {
     parsed = new URL(value);
   } catch {
-    throw new Error('Enter a valid paid CTA URL before generating the campaign.');
+    throw new OwnerError('Enter a valid paid CTA URL before generating the campaign.');
   }
 
   if (!['http:', 'https:'].includes(parsed.protocol)) {
-    throw new Error('Paid CTA URL must use http or https.');
+    throw new OwnerError('Paid CTA URL must use http or https.');
   }
 
   const hostname = parsed.hostname.toLowerCase();
   if (hostname === 'example.com' || hostname === 'www.example.com') {
-    throw new Error('Paid CTA URL cannot be the example.com placeholder.');
+    throw new OwnerError('Paid CTA URL cannot be the example.com placeholder.');
   }
 
   return parsed.toString();
@@ -449,14 +466,14 @@ function validatePaidDestinationAttribution(
   try {
     parsed = new URL(destinationUrl);
   } catch {
-    throw new Error('Enter a valid paid CTA URL before generating the campaign.');
+    throw new OwnerError('Enter a valid paid CTA URL before generating the campaign.');
   }
 
   if (isTrustedShortLink(parsed)) return;
   if (isAnchorUrlWithAttribution(parsed)) return;
   if (sourceSnapshotHasPaidAttribution(sourceSnapshot)) return;
 
-  throw new Error('Paid CTA URL must be a trusted Meta short link or an Anchor URL with campaign attribution.');
+  throw new OwnerError('Paid CTA URL must be a trusted Meta short link or an Anchor URL with campaign attribution.');
 }
 
 /**
@@ -477,7 +494,7 @@ function assertValidDeliverySchedule(input: {
     endDate: input.endDate,
   });
   if (scheduleError) {
-    throw new Error(scheduleError);
+    throw new OwnerError(scheduleError);
   }
 }
 
@@ -488,18 +505,18 @@ function validatePaidCampaignMeta(meta: SaveCampaignMeta): void {
   const audienceMode = validateAudienceMode(meta.audienceMode);
 
   if (meta.budgetAmount <= 0) {
-    throw new Error('Budget must be greater than 0.');
+    throw new OwnerError('Budget must be greater than 0.');
   }
 
   assertValidDeliverySchedule(meta);
 
   if (audienceMode === 'local_interests' && normaliseResolvedInterests(meta.resolvedInterests ?? []).length === 0) {
-    throw new Error('No Meta interests were resolved. Switch Audience to Local only and regenerate before publishing.');
+    throw new OwnerError('No Meta interests were resolved. Switch Audience to Local only and regenerate before publishing.');
   }
 
   if (meta.campaignKind === 'event') {
     if (!meta.adsStopTime) {
-      throw new Error('Event campaigns require an ads stop time.');
+      throw new OwnerError('Event campaigns require an ads stop time.');
     }
     calculatePhases(meta.startDate, meta.endDate, meta.adsStopTime);
     return;
@@ -515,12 +532,12 @@ async function resolvePaidDestination(input: GenerateCampaignInput): Promise<Pai
   validateAudienceMode(input.audienceMode);
 
   if (input.budgetAmount <= 0) {
-    throw new Error('Budget must be greater than 0.');
+    throw new OwnerError('Budget must be greater than 0.');
   }
 
   if (input.campaignKind === 'event') {
     if (!input.adsStopTime) {
-      throw new Error('Event campaigns require an ads stop time.');
+      throw new OwnerError('Event campaigns require an ads stop time.');
     }
 
     const destinationUrl = validateDestinationUrl(input.destinationUrl);
@@ -601,18 +618,18 @@ function buildInterestResolutionWarning(args: {
 
 function mapPaidLinkError(error: unknown): Error {
   if (isSchemaMissingError(error)) {
-    return new Error('Management connection schema is missing. Run the latest Supabase migrations, then configure it in Settings.');
+    return new OwnerError('Management connection schema is missing. Run the latest Supabase migrations, then configure it in Settings.');
   }
 
   if (error instanceof ManagementApiError) {
     if (error.code === 'UNAUTHORIZED') {
-      return new Error('Management API rejected the stored credentials. Check the management app connection in Settings.');
+      return new OwnerError('Management API rejected the stored credentials. Check the management app connection in Settings.');
     }
     if (error.code === 'FORBIDDEN') {
-      return new Error('Management API key is missing read:events/read:menu permissions required for paid Meta links.');
+      return new OwnerError('Management API key is missing read:events/read:menu permissions required for paid Meta links.');
     }
     if (error.code === 'NETWORK') {
-      return new Error('Management API is unreachable, so the paid Meta short link could not be created.');
+      return new OwnerError('Management API is unreachable, so the paid Meta short link could not be created.');
     }
     return new Error(error.message);
   }
@@ -639,7 +656,7 @@ export async function generateCampaignAction(
   const supabase = createServiceSupabaseClient();
 
   // 1. Verify Meta Ads account is connected and setup_complete
-  const { data: adAccountRow } = await supabase
+  const { data: adAccountRow, error: adAccountReadError } = await supabase
     .from('meta_ad_accounts')
     .select('setup_complete, meta_account_id, meta_pixel_id, conversion_event_name, conversion_optimisation_enabled')
     .eq('account_id', accountId)
@@ -650,6 +667,10 @@ export async function generateCampaignAction(
       conversion_event_name?: string | null;
       conversion_optimisation_enabled?: boolean | null;
     }>();
+
+  if (adAccountReadError) {
+    return refusal('read the ad account', adAccountReadError, 'Your Meta Ads account could not be checked. Please try again.');
+  }
 
   let adAccount: (NonNullable<typeof adAccountRow> & {
     access_token: string | null;
@@ -664,7 +685,7 @@ export async function generateCampaignAction(
         conversions_api_access_token: tokens.conversionsApiToken,
       };
     } catch (tokenError) {
-      return { error: tokenError instanceof Error ? tokenError.message : 'Could not load the Meta Ads token.' };
+      return refusal('load the Meta Ads token', tokenError, 'Your Meta Ads sign-in could not be loaded. Reconnect it in Connections.');
     }
   }
 
@@ -676,17 +697,21 @@ export async function generateCampaignAction(
   }
 
   // 2. Fetch venue name from the accounts table for AI context
-  const { data: accountRow } = await supabase
+  const { data: accountRow, error: accountError } = await supabase
     .from('accounts')
     .select('display_name')
     .eq('id', accountId)
     .single<{ display_name: string | null }>();
 
-  const { data: postingDefaults } = await supabase
+  const { data: postingDefaults, error: defaultsError } = await supabase
     .from('posting_defaults')
     .select('venue_location')
     .eq('account_id', accountId)
     .maybeSingle<{ venue_location: string | null }>();
+
+  if (accountError || defaultsError) {
+    return refusal('read the venue details', accountError ?? defaultsError, 'Your venue details could not be loaded. Please try again.');
+  }
 
   const venueName = accountRow?.display_name?.trim() || 'our venue';
   const venueLocation = postingDefaults?.venue_location?.trim() || 'Configured local venue';
@@ -799,9 +824,7 @@ export async function generateCampaignAction(
       interestResolutionWarning,
     };
   } catch (err) {
-    unstable_rethrow(err);
-    const message = err instanceof Error ? err.message : 'Failed to generate campaign.';
-    return { error: message };
+    return refusal('generate a campaign', err, 'The campaign could not be generated. Please try again.');
   }
 }
 
@@ -822,7 +845,7 @@ async function deletePartialCampaignDraft(
   try {
     await supabase.from('meta_campaigns').delete().eq('id', campaignId);
   } catch (cleanupErr) {
-    console.error(`[campaigns] Failed to clean up partial draft ${campaignId}:`, cleanupErr);
+    logger.error('failed to clean up a partial draft', toLoggableError(cleanupErr), { campaignId });
   }
 }
 
@@ -852,7 +875,7 @@ export async function saveCampaignDraft(
     if (deliverySchedule) {
       const offScheduleCopy = findOffScheduleCopy(payload, deliverySchedule);
       if (offScheduleCopy.length > 0) {
-        throw new Error(describeOffScheduleCopyProblem(offScheduleCopy, deliverySchedule));
+        throw new OwnerError(describeOffScheduleCopyProblem(offScheduleCopy, deliverySchedule));
       }
     }
 
@@ -936,8 +959,8 @@ export async function saveCampaignDraft(
       .select('id')
       .single<{ id: string }>();
 
-    if (campaignError) return { error: campaignError.message };
-    if (!campaignRow) return { error: 'Campaign insert returned no data' };
+    if (campaignError) return refusal('save the campaign draft', campaignError, 'The campaign was not saved. Please try again.');
+    if (!campaignRow) return { error: 'The campaign was not saved. Please try again.' };
 
     const campaignId = campaignRow.id;
 
@@ -964,11 +987,11 @@ export async function saveCampaignDraft(
 
       if (adSetError) {
         await deletePartialCampaignDraft(supabase, campaignId);
-        return { error: adSetError.message };
+        return refusal('save an ad set', adSetError, 'The campaign was not saved. Please try again.');
       }
       if (!adSetRow) {
         await deletePartialCampaignDraft(supabase, campaignId);
-        return { error: 'Ad set insert returned no data' };
+        return { error: 'The campaign was not saved. Please try again.' };
       }
 
       const adSetId = adSetRow.id;
@@ -992,7 +1015,7 @@ export async function saveCampaignDraft(
 
         if (adError) {
           await deletePartialCampaignDraft(supabase, campaignId);
-          return { error: adError.message };
+          return refusal('save an ad', adError, 'The campaign was not saved. Please try again.');
         }
       }
     }
@@ -1000,8 +1023,7 @@ export async function saveCampaignDraft(
     revalidatePath('/campaigns');
     return { campaignId };
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to save campaign draft.';
-    return { error: message };
+    return refusal('save the campaign draft', err, 'The campaign was not saved. Please try again.');
   }
 }
 
@@ -1156,7 +1178,7 @@ function normaliseServiceBookingUrls(
       validatePaidDestinationAttribution(validated);
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'Invalid booking URL.';
-      throw new Error(`${FOOD_SERVICE_URL_LABELS[serviceKey]} booking URL: ${detail}`);
+      throw new OwnerError(`${FOOD_SERVICE_URL_LABELS[serviceKey]} booking URL: ${detail}`);
     }
 
     output[serviceKey] = validated;
@@ -1190,19 +1212,19 @@ export async function createFoodBookingCampaign(
     validateGeoRadiusMiles(input.geoRadiusMiles);
     const audienceMode = validateAudienceMode(input.audienceMode);
     if (input.budgetAmount <= 0) {
-      throw new Error('Budget must be greater than 0.');
+      throw new OwnerError('Budget must be greater than 0.');
     }
     // Guard the start date up front: calculateFoodBookingPhases does not throw on a malformed
     // value, it silently yields null-dated windows and a null campaign end_date.
     if (!isValidCalendarDate(input.startDate)) {
-      throw new Error('Start date must be a valid YYYY-MM-DD date.');
+      throw new OwnerError('Start date must be a valid YYYY-MM-DD date.');
     }
 
     const destinationUrl = validateDestinationUrl(brief.bookingUrl);
     const serviceBookingUrls = normaliseServiceBookingUrls(brief.serviceBookingUrls, destinationUrl);
 
     // 1. Verify Meta Ads account is connected and conversion tracking is ready.
-    const { data: adAccount } = await supabase
+    const { data: adAccount, error: adAccountError } = await supabase
       .from('meta_ad_accounts')
       .select('setup_complete, meta_account_id, meta_pixel_id, conversion_event_name, conversion_optimisation_enabled')
       .eq('account_id', accountId)
@@ -1214,6 +1236,9 @@ export async function createFoodBookingCampaign(
         conversion_optimisation_enabled?: boolean | null;
       }>();
 
+    if (adAccountError) {
+      return refusal('read the ad account', adAccountError, 'Your Meta Ads account could not be checked. Please try again.');
+    }
     if (!adAccount?.setup_complete) {
       return {
         error:
@@ -1222,16 +1247,19 @@ export async function createFoodBookingCampaign(
     }
 
     // 2. Venue context for AI copy.
-    const { data: accountRow } = await supabase
+    const { data: accountRow, error: accountError } = await supabase
       .from('accounts')
       .select('display_name')
       .eq('id', accountId)
       .single<{ display_name: string | null }>();
-    const { data: postingDefaults } = await supabase
+    const { data: postingDefaults, error: defaultsError } = await supabase
       .from('posting_defaults')
       .select('venue_location')
       .eq('account_id', accountId)
       .maybeSingle<{ venue_location: string | null }>();
+    if (accountError || defaultsError) {
+      return refusal('read the venue details', accountError ?? defaultsError, 'Your venue details could not be loaded. Please try again.');
+    }
     const venueName = accountRow?.display_name?.trim() || 'our venue';
     const venueLocation = postingDefaults?.venue_location?.trim() || 'Configured local venue';
 
@@ -1360,8 +1388,8 @@ export async function createFoodBookingCampaign(
       .select('id')
       .single<{ id: string }>();
 
-    if (campaignError) return { error: campaignError.message };
-    if (!campaignRow) return { error: 'Campaign insert returned no data' };
+    if (campaignError) return refusal('save the food campaign', campaignError, 'The campaign was not saved. Please try again.');
+    if (!campaignRow) return { error: 'The campaign was not saved. Please try again.' };
 
     const campaignId = campaignRow.id;
 
@@ -1393,11 +1421,11 @@ export async function createFoodBookingCampaign(
 
       if (adSetError) {
         await deletePartialCampaignDraft(supabase, campaignId);
-        return { error: adSetError.message };
+        return refusal('save a food ad set', adSetError, 'The campaign was not saved. Please try again.');
       }
       if (!adSetRow) {
         await deletePartialCampaignDraft(supabase, campaignId);
-        return { error: 'Ad set insert returned no data' };
+        return { error: 'The campaign was not saved. Please try again.' };
       }
 
       const adSetId = adSetRow.id;
@@ -1424,7 +1452,7 @@ export async function createFoodBookingCampaign(
 
         if (adError) {
           await deletePartialCampaignDraft(supabase, campaignId);
-          return { error: adError.message };
+          return refusal('save a food ad', adError, 'The campaign was not saved. Please try again.');
         }
       }
     }
@@ -1448,8 +1476,7 @@ export async function createFoodBookingCampaign(
     if (err instanceof z.ZodError) {
       return { error: err.issues[0]?.message ?? 'Invalid food booking brief.' };
     }
-    const message = err instanceof Error ? err.message : 'Failed to create food booking campaign.';
-    return { error: message };
+    return refusal('create the food campaign', err, 'The campaign could not be created. Please try again.');
   }
 }
 
@@ -1462,23 +1489,21 @@ export async function createFoodBookingCampaign(
  */
 export async function getCampaigns(): Promise<Campaign[]> {
   const { accountId } = await requireFeatureContext('paidAds');
-  const campaigns = await loadAllCampaigns(createServiceSupabaseClient(), accountId);
-  return campaigns.filter((campaign) => !campaign.archivedAt);
-}
-
-/** Removed campaigns included: only booking attribution and past spend may use this. */
-async function loadAllCampaigns(
-  supabase: ReturnType<typeof createServiceSupabaseClient>,
-  accountId: string,
-): Promise<Campaign[]> {
-  const { data, error } = await supabase
-    .from('meta_campaigns')
-    .select('*')
-    .eq('account_id', accountId)
-    .order('created_at', { ascending: false });
-
-  if (error) throw error;
-  return (data ?? []).map(dbRowToCampaign);
+  const supabase = createServiceSupabaseClient();
+  const { rows } = await readCapped<CampaignDbRow>(
+    DASHBOARD_CAMPAIGN_CAP,
+    (from, to) =>
+      supabase
+        .from('meta_campaigns')
+        .select('*')
+        .eq('account_id', accountId)
+        .is('archived_at', null)
+        .order('created_at', { ascending: false })
+        .order('id')
+        .range(from, to),
+    'your campaigns',
+  );
+  return rows.map(dbRowToCampaign);
 }
 
 // ---------------------------------------------------------------------------
@@ -1498,30 +1523,39 @@ export async function getCampaignWithTree(campaignId: string): Promise<Campaign 
     .eq('id', campaignId)
     .eq('account_id', accountId)
     .is('archived_at', null)
-    .single<CampaignDbRowWithTree>();
+    .maybeSingle<CampaignDbRowWithTree>();
 
   if (error) throw error;
   if (!data) return null;
 
   const campaign = dbRowToCampaignWithTree(data);
 
-  // Blend first-party booking conversions into the campaign-level metrics so the detail page's
-  // Bookings / Cost-per-booking / Conv-rate match the /campaigns list, which applies the same
-  // blend. Meta often reports zero Purchase conversions while first-party booking events exist
-  // (pixel/CAPI attribution gap), so without this the detail page shows 0. Ad-set/ad rows stay
-  // Meta-only: first-party events are attributed at campaign level only.
-  //
-  // Dedup context is ALL of the account's campaigns (not just this one) so a booking event shared
-  // by several campaigns is credited to a single campaign consistently on the list and the detail
-  // page (see buildBlendedBookingSignals — R9).
-  // Removed campaigns stay in, so their bookings are not credited to another campaign.
-  const accountCampaigns = await loadAllCampaigns(supabase, accountId);
-  const firstPartyBookingStats = await loadDashboardFirstPartyBookingStats(supabase, accountId, accountCampaigns);
-  const stats = firstPartyBookingStats.get(campaign.id);
-  if (!stats) return campaign;
+  // The same attribution as the list: every campaign of the brand is needed, so a booking that
+  // matches two of them is credited to one. Removed campaigns stay in, so their bookings are not
+  // credited to another campaign. Only the columns attribution reads.
+  // A failed read must not take the page down, because Pause is on it.
+  try {
+    const attributionRows = await mustReadAll<OptimisationCampaignRow>(
+      (from, to) =>
+        supabase
+          .from('meta_campaigns')
+          .select('id, account_id, meta_campaign_id, name, destination_url, source_type, source_id, source_snapshot, campaign_kind, start_date, end_date, status, last_synced_at, metrics_conversions, ad_sets ( id, ads ( id, utm_content_key ) )')
+          .eq('account_id', accountId)
+          .order('id')
+          .range(from, to)
+          .returns<OptimisationCampaignRow[]>(),
+      'your campaigns',
+    );
+    const { stats, truncated } = await loadCampaignBookingStats(supabase, accountId, attributionRows);
+    const figures = truncated ? { ...campaign, bookingsTruncated: true } : campaign;
+    const bookings = stats.get(campaign.id);
 
-  // applyFirstPartyBookingCount spreads the campaign, preserving the nested adSets tree.
-  return applyFirstPartyBookingCount(campaign, stats.bookings, stats.value);
+    // applyFirstPartyBookingCount spreads the campaign, preserving the nested adSets tree.
+    return applyFirstPartyBookingCount(figures, bookings?.bookings ?? 0, bookings?.value ?? 0);
+  } catch (readError) {
+    logger.error('failed to load the tracked bookings', toLoggableError(readError), { campaignId });
+    return withoutTrackedBookings(campaign);
+  }
 }
 
 export async function getCampaignOptimisationActions(campaignId: string): Promise<OptimisationActionSummary[]> {
@@ -1535,106 +1569,76 @@ export async function getCampaignOptimisationActions(campaignId: string): Promis
 // getCampaignDashboard
 // ---------------------------------------------------------------------------
 
+/** The newest campaigns the list reads. The page says so when there are more. */
+const DASHBOARD_CAMPAIGN_CAP = 200;
+
 export async function getCampaignDashboard(): Promise<CampaignDashboardModel> {
   const { accountId } = await requireFeatureContext('paidAds');
   const supabase = createServiceSupabaseClient();
+  const notices: string[] = [];
 
-  const [{ data: campaignsData, error: campaignsError }, actions, eventBookingInsights] =
-    await Promise.all([
-      supabase
-        .from('meta_campaigns')
-        .select('*, ad_sets ( *, ads (*) )')
-        .eq('account_id', accountId)
-        .order('created_at', { ascending: false }),
-      fetchOptimisationActionSummaries(supabase, accountId),
-      fetchEventBookingInsights(accountId, { supabase }).catch((error) => {
-        console.error('[campaigns] Failed to load event booking insights', error);
-        return EMPTY_EVENT_BOOKING_INSIGHTS;
-      }),
-    ]);
+  const [campaignRead, actions, eventBookingInsights] = await Promise.all([
+    readCapped<CampaignDbRowWithTree>(
+      DASHBOARD_CAMPAIGN_CAP,
+      (from, to) =>
+        supabase
+          .from('meta_campaigns')
+          .select('*, ad_sets ( *, ads (*) )')
+          .eq('account_id', accountId)
+          .order('created_at', { ascending: false })
+          .order('id')
+          .range(from, to),
+      'your campaigns',
+    ),
+    fetchOptimisationActionSummaries(supabase, accountId),
+    fetchEventBookingInsights(accountId, { supabase }).catch((error) => {
+      logger.error('failed to load event booking insights', toLoggableError(error));
+      notices.push('Event booking insights could not be loaded. Refresh the page to try again.');
+      return EMPTY_EVENT_BOOKING_INSIGHTS;
+    }),
+  ]);
 
-  if (campaignsError) throw campaignsError;
-
-  const campaigns = (campaignsData ?? []).map((row) => dbRowToCampaignWithTree(row as CampaignDbRowWithTree));
-  const [firstPartyBookingStats, foodBookingInsights] = await Promise.all([
-    loadDashboardFirstPartyBookingStats(supabase, accountId, campaigns),
+  const campaigns = campaignRead.rows.map(dbRowToCampaignWithTree);
+  const [bookingStats, foodBookingInsights] = await Promise.all([
+    loadCampaignBookingStats(supabase, accountId, campaignRead.rows).catch((error) => {
+      logger.error('failed to load the tracked bookings', toLoggableError(error));
+      notices.push('Bookings could not be loaded, so only the bookings Meta reports are shown. Refresh the page to try again.');
+      return null;
+    }),
     fetchFoodBookingInsights(accountId, campaigns, { supabase }).catch((error) => {
-      console.error('[campaigns] Failed to load food booking insights', error);
+      logger.error('failed to load food booking insights', toLoggableError(error));
+      notices.push('Food booking insights could not be loaded. Refresh the page to try again.');
       return EMPTY_FOOD_BOOKING_INSIGHTS;
     }),
   ]);
 
-  return buildCampaignDashboard(campaigns, actions, eventBookingInsights, {
-    firstPartyBookingStats,
-    foodBookingInsights,
-  });
-}
-
-async function loadDashboardFirstPartyBookingStats(
-  supabase: ReturnType<typeof createServiceSupabaseClient>,
-  accountId: string,
-  campaigns: Campaign[],
-): Promise<Map<string, { bookings: number; value: number }>> {
-  if (campaigns.length === 0) return new Map();
-
-  const since = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
-  const { data, error } = await supabase
-    .from('booking_conversion_events')
-    .select('booking_id, booking_type, event_id, event_slug, utm_campaign, utm_content, fbclid, gclid, short_code, value, occurred_at')
-    .eq('account_id', accountId)
-    .gte('occurred_at', since);
-
-  if (error) {
-    console.error('[campaigns] Failed to load first-party booking conversions for dashboard', error);
-    return new Map();
+  if (campaignRead.truncated) {
+    notices.push(`Only your newest ${DASHBOARD_CAMPAIGN_CAP} campaigns are shown, and the totals cover those alone.`);
+  }
+  if (bookingStats?.truncated || eventBookingInsights.truncated || foodBookingInsights.truncated) {
+    notices.push('There are more tracked bookings than can be read at once, so the oldest are not counted.');
   }
 
-  const optimisationRows = campaigns.map(campaignToOptimisationRow);
-  const bookingEvents = ((data ?? []) as BookingConversionEventForOptimisation[])
-    .filter((event) => typeof event.booking_id === 'string' && typeof event.occurred_at === 'string');
-  const signals = buildBlendedBookingSignals(optimisationRows, bookingEvents);
-
-  return new Map(Array.from(signals.entries()).map(([campaignId, signal]) => [
-    campaignId,
-    {
-      bookings: signal.firstPartyBookings,
-      value: signal.firstPartyBookingValue,
-    },
-  ]));
-}
-
-function campaignToOptimisationRow(campaign: Campaign): OptimisationCampaignRow {
   return {
-    id: campaign.id,
-    account_id: campaign.accountId,
-    meta_campaign_id: campaign.metaCampaignId,
-    name: campaign.name,
-    problem_brief: campaign.problemBrief,
-    destination_url: campaign.destinationUrl,
-    source_type: campaign.sourceType,
-    source_id: campaign.sourceId,
-    source_snapshot: campaign.sourceSnapshot,
-    campaign_kind: campaign.campaignKind,
-    end_date: campaign.endDate,
-    status: campaign.status,
-    meta_status: campaign.metaStatus,
-    metrics_spend: campaign.performance.spend,
-    metrics_impressions: campaign.performance.impressions,
-    metrics_clicks: campaign.performance.clicks,
-    metrics_ctr: campaign.performance.ctr,
-    metrics_cpc: campaign.performance.cpc,
-    metrics_conversions: campaign.performance.metaConversions ?? campaign.performance.conversions,
-    last_synced_at: campaign.lastSyncedAt?.toISOString() ?? null,
-    ad_sets: [],
+    ...buildCampaignDashboard(campaigns, actions, eventBookingInsights, {
+      firstPartyBookingStats: bookingStats?.stats,
+      bookingsUnavailable: bookingStats === null,
+      foodBookingInsights,
+    }),
+    notices,
   };
 }
+
+/** Waiting recommendations are read apart from the history, so neither pushes the other off. */
+const PLANNED_RECOMMENDATION_LIMIT = 100;
+const RECOMMENDATION_HISTORY_LIMIT = 20;
 
 async function fetchOptimisationActionSummaries(
   supabase: ReturnType<typeof createServiceSupabaseClient>,
   accountId: string,
   options?: { campaignId?: string },
 ): Promise<OptimisationActionSummary[]> {
-  const runQuery = (selectColumns: string) => {
+  const runQuery = (selectColumns: string, waiting: boolean, legacy: boolean) => {
     let query = supabase
       .from('meta_optimisation_actions')
       .select(selectColumns)
@@ -1643,31 +1647,74 @@ async function fetchOptimisationActionSummaries(
     if (options?.campaignId) {
       query = query.eq('campaign_id', options.campaignId);
     }
+    if (waiting) {
+      query = query.eq('status', 'planned');
+    } else {
+      query = query.neq('status', 'planned');
+      // Advice a later run replaced is not history worth showing.
+      if (!legacy) query = query.is('recommendation_payload->>supersededAt', null);
+    }
 
     return query
       .order('created_at', { ascending: false })
-      .limit(20);
+      .limit(waiting ? PLANNED_RECOMMENDATION_LIMIT : RECOMMENDATION_HISTORY_LIMIT);
+  };
+  const read = async (selectColumns: string, legacy: boolean) => {
+    const [waiting, history] = await Promise.all([
+      runQuery(selectColumns, true, legacy),
+      runQuery(selectColumns, false, legacy),
+    ]);
+    return {
+      error: waiting.error ?? history.error,
+      rows: [...(waiting.data ?? []), ...(history.data ?? [])] as unknown as OptimisationActionDbRow[],
+    };
   };
 
-  const { data, error } = await runQuery(OPTIMISATION_ACTION_SELECT);
-  if (!error) {
-    return (data ?? [])
-      .map((row) => row as unknown as OptimisationActionDbRow)
-      .filter((row) => !isOptimisationActionForFinishedCampaign(row))
-      .map(dbRowToOptimisationActionSummary);
+  let result = await read(OPTIMISATION_ACTION_SELECT, false);
+  if (result.error && isMissingOptimisationRecommendationSchemaError(result.error)) {
+    logger.warn('optimisation recommendation columns are missing; showing the older action history');
+    result = await read(LEGACY_OPTIMISATION_ACTION_SELECT, true);
   }
+  if (result.error) throw result.error;
 
-  if (!isMissingOptimisationRecommendationSchemaError(error)) {
-    throw error;
-  }
-
-  console.warn('[campaigns] Optimisation recommendation columns are missing; falling back to legacy action history.', error);
-  const { data: legacyData, error: legacyError } = await runQuery(LEGACY_OPTIMISATION_ACTION_SELECT);
-  if (legacyError) throw legacyError;
-  return (legacyData ?? [])
-    .map((row) => row as unknown as OptimisationActionDbRow)
+  return result.rows
     .filter((row) => !isOptimisationActionForFinishedCampaign(row))
     .map(dbRowToOptimisationActionSummary);
+}
+
+/** Puts a waiting recommendation aside. The optimiser does not raise it again for 30 days. */
+export async function dismissOptimisationRecommendation(
+  actionId: string,
+): Promise<{ success: true } | { error: string }> {
+  const { accountId } = await requireFeatureContext('paidAds');
+  const supabase = createServiceSupabaseClient();
+  const failed = 'The recommendation was not dismissed. Please try again.';
+
+  const { data: action, error: readError } = await supabase
+    .from('meta_optimisation_actions')
+    .select('id, campaign_id, status, recommendation_payload')
+    .eq('id', actionId)
+    .eq('account_id', accountId)
+    .maybeSingle<{ id: string; campaign_id: string; status: string; recommendation_payload: Record<string, unknown> | null }>();
+  if (readError) return refusal('read a recommendation to dismiss', readError, failed);
+  if (!action || action.status !== 'planned') return { error: 'This recommendation has already been handled.' };
+
+  const { data: updated, error } = await supabase
+    .from('meta_optimisation_actions')
+    .update({
+      status: 'skipped',
+      recommendation_payload: { ...(action.recommendation_payload ?? {}), dismissedAt: new Date().toISOString() },
+    })
+    .eq('id', actionId)
+    .eq('account_id', accountId)
+    .eq('status', 'planned')
+    .select('id');
+  if (error) return refusal('dismiss a recommendation', error, failed);
+  if (!updated?.length) return { error: 'This recommendation has already been handled.' };
+
+  revalidatePath('/campaigns');
+  revalidatePath(`/campaigns/${action.campaign_id}`);
+  return { success: true };
 }
 
 export async function syncCampaignDashboardPerformance(): Promise<{ success: true; synced: number; failed: number } | { error: string; synced: number; failed: number }> {
@@ -1683,7 +1730,7 @@ export async function syncCampaignDashboardPerformance(): Promise<{ success: tru
     .in('status', ['ACTIVE', 'PAUSED', 'NEEDS_ATTENTION']);
 
   if (error) {
-    return { error: error.message, synced: 0, failed: 0 };
+    return { ...refusal('list campaigns to sync', error, 'Your campaigns could not be loaded, so nothing was synced.'), synced: 0, failed: 0 };
   }
 
   let synced = 0;
@@ -1696,7 +1743,7 @@ export async function syncCampaignDashboardPerformance(): Promise<{ success: tru
       else synced++;
     } catch (syncError) {
       failed++;
-      console.error('[syncCampaignDashboardPerformance] Failed to sync campaign:', campaign.id, syncError);
+      logger.error('failed to sync a campaign', toLoggableError(syncError), { campaignId: campaign.id });
     }
   }
 
@@ -1737,7 +1784,7 @@ export async function runCampaignDashboardOptimisation(
     if (isMissingOptimisationRecommendationSchemaError(error)) {
       return { error: 'Database migration missing: apply the conversion-first optimiser migration before running recommendations.' };
     }
-    return { error: error instanceof Error ? error.message : String(error) };
+    return refusal('run the optimiser', error, 'Recommendations could not be refreshed. Please try again.');
   }
 }
 
@@ -1816,7 +1863,7 @@ export async function applyOptimisationRecommendation(
   if (isMissingOptimisationRecommendationSchemaError(actionError)) {
     return { error: 'Database migration missing: apply the conversion-first optimiser migration before approving recommendations.' };
   }
-  if (actionError) return { error: actionError.message };
+  if (actionError) return refusal('read a recommendation', actionError, 'The recommendation was not applied. Please try again.');
   if (!action) return { error: 'Optimisation recommendation not found.' };
   if (action.action_type !== 'copy_rewrite') return { error: 'Only copy rewrite recommendations can be approved.' };
   if (action.status !== 'planned') return { error: 'This recommendation has already been handled.' };
@@ -1847,9 +1894,8 @@ export async function applyOptimisationRecommendation(
         .maybeSingle<ApplyRecommendationCampaignRow>(),
     ]);
 
-  if (adError) return { error: adError.message };
-  if (adSetError) return { error: adSetError.message };
-  if (campaignError) return { error: campaignError.message };
+  const loadError = adError ?? adSetError ?? campaignError;
+  if (loadError) return refusal('read the recommendation ad', loadError, 'The recommendation was not applied. Please try again.');
   if (!ad || !adSet || !campaign) return { error: 'Could not load the ad, ad set, or campaign for this recommendation.' };
   if (campaign.controlled_test === true) return { error: CONTROLLED_TEST_REWRITE_ERROR };
 
@@ -1873,7 +1919,7 @@ export async function applyOptimisationRecommendation(
       details: { campaignId: campaign.id, adId: ad.id, headline: proposal.headline },
     });
   } catch (auditError) {
-    return { error: auditError instanceof Error ? auditError.message : String(auditError) };
+    return refusal('record who is applying', auditError, 'The recommendation was not applied. Please try again.');
   }
   const recordFailure = (message: string) => logOptimisationAuditEventBestEffort(supabase, {
     ...audit,
@@ -1900,7 +1946,7 @@ export async function applyOptimisationRecommendation(
 
   if (claimError) {
     await recordFailure(claimError.message);
-    return { error: claimError.message };
+    return refusal('claim a recommendation', claimError, 'The recommendation was not applied. Please try again.');
   }
   if (!claimedAction) {
     return { error: 'This recommendation is already being applied.' };
@@ -1932,7 +1978,7 @@ export async function applyOptimisationRecommendation(
 
     if (updateError) {
       await recordFailure(updateError.message);
-      return releaseClaim(updateError.message);
+      return releaseClaim('The recommendation was not applied. Please try again.');
     }
 
     await markRecommendationApplied(supabase, action.id, { replacementAdId: null });
@@ -1958,14 +2004,15 @@ export async function applyOptimisationRecommendation(
 
   if (adAccountError) {
     await recordFailure(adAccountError.message);
-    return releaseClaim(adAccountError.message);
+    return releaseClaim('The recommendation was not applied. Please try again.');
   }
 
   let recommendationAccessToken: string | null = null;
   try {
     ({ accessToken: recommendationAccessToken } = await getMetaAdAccountTokens(supabase, accountId));
   } catch (tokenError) {
-    const message = tokenError instanceof Error ? tokenError.message : 'Could not load the Meta Ads token.';
+    logger.error('could not load the Meta Ads token', toLoggableError(tokenError));
+    const message = 'Your Meta Ads sign-in could not be loaded. Reconnect it in Connections.';
     await recordFailure(message);
     return releaseClaim(message);
   }
@@ -1983,7 +2030,7 @@ export async function applyOptimisationRecommendation(
 
   if (fbError) {
     await recordFailure(fbError.message);
-    return releaseClaim(fbError.message);
+    return releaseClaim('The recommendation was not applied. Please try again.');
   }
   const pageId = fbConnection?.metadata?.pageId;
   if (!pageId) {
@@ -2164,7 +2211,8 @@ export async function applyOptimisationRecommendation(
       await releaseClaim(message);
       throw signInRedirect;
     }
-    return fail(error instanceof Error ? error.message : String(error));
+    logger.error('could not create the replacement ad', toLoggableError(error));
+    return fail(metaRefusal(error, 'The replacement ad could not be created. Check Ads Manager before trying again.'));
   }
 }
 
@@ -2203,7 +2251,7 @@ export async function activateOptimisationReplacementAd(
     .eq('account_id', accountId)
     .maybeSingle<ActivateReplacementActionRow>();
 
-  if (actionError) return { error: actionError.message };
+  if (actionError) return refusal('switch on a replacement ad', actionError, 'The ad was not switched on. Please try again.');
   if (!action || action.action_type !== 'copy_rewrite' || action.status !== 'applied' || !action.replacement_ad_id) {
     return { error: 'There is no paused replacement ad to switch on for this recommendation.' };
   }
@@ -2224,8 +2272,8 @@ export async function activateOptimisationReplacementAd(
       .maybeSingle<ActivateReplacementAdRow>(),
   ]);
 
-  if (campaignError) return { error: campaignError.message };
-  if (replacementError) return { error: replacementError.message };
+  if (campaignError) return refusal('switch on a replacement ad', campaignError, 'The ad was not switched on. Please try again.');
+  if (replacementError) return refusal('switch on a replacement ad', replacementError, 'The ad was not switched on. Please try again.');
   if (!campaign || !replacement) return { error: 'Could not load the campaign or the replacement ad.' };
   if (campaign.controlled_test === true) return { error: CONTROLLED_TEST_REWRITE_ERROR };
   if (!replacement.meta_ad_id) return { error: 'The replacement ad was never created on Meta.' };
@@ -2238,14 +2286,14 @@ export async function activateOptimisationReplacementAd(
     .eq('id', replacement.adset_id)
     .maybeSingle<{ id: string; campaign_id: string }>();
 
-  if (adSetError) return { error: adSetError.message };
+  if (adSetError) return refusal('switch on a replacement ad', adSetError, 'The ad was not switched on. Please try again.');
   if (!adSet || adSet.campaign_id !== campaign.id) return { error: 'The replacement ad does not belong to this campaign.' };
 
   let replacementAccessToken: string | null;
   try {
     ({ accessToken: replacementAccessToken } = await getMetaAdAccountTokens(supabase, accountId));
   } catch (tokenError) {
-    return { error: tokenError instanceof Error ? tokenError.message : 'Could not load the Meta Ads token.' };
+    return refusal('load the Meta Ads token', tokenError, 'Your Meta Ads sign-in could not be loaded. Reconnect it in Connections.');
   }
   if (!replacementAccessToken) return { error: 'Meta Ads account is not connected.' };
   const adAccount = { access_token: replacementAccessToken };
@@ -2255,7 +2303,7 @@ export async function activateOptimisationReplacementAd(
   try {
     await logOptimisationAuditEvent(supabase, { ...audit, operationType: 'optimisation_replacement_activate_attempt', details });
   } catch (auditError) {
-    return { error: auditError instanceof Error ? auditError.message : String(auditError) };
+    return refusal('record who is switching on', auditError, 'The ad was not switched on. Please try again.');
   }
 
   try {
@@ -2267,7 +2315,8 @@ export async function activateOptimisationReplacementAd(
       operationType: 'optimisation_replacement_activate_failed',
       details: { ...details, error: message },
     });
-    return { error: message };
+    logger.error('could not switch on a replacement ad', toLoggableError(metaError));
+    return { error: metaRefusal(metaError, 'Meta did not switch the ad on. Check Ads Manager before trying again.') };
   }
 
   const { error: updateError } = await supabase
@@ -2277,7 +2326,8 @@ export async function activateOptimisationReplacementAd(
 
   if (updateError) {
     // Meta is already delivering it; say so rather than implying nothing happened.
-    const message = `The ad is now live on Meta, but the app could not record that: ${updateError.message}`;
+    logger.error('replacement ad live but not recorded', toLoggableError(updateError));
+    const message = 'The ad is now live on Meta, but the app could not record that. Check Ads Manager.';
     await logOptimisationAuditEventBestEffort(supabase, {
       ...audit,
       operationType: 'optimisation_replacement_activate_failed',
@@ -2312,7 +2362,7 @@ export async function setCampaignControlledTest(
     .select('id')
     .maybeSingle<{ id: string }>();
 
-  if (error) return { error: error.message };
+  if (error) return refusal('change the controlled test', error, 'The controlled test was not changed. Please try again.');
   if (!data) return { error: 'Campaign not found.' };
 
   revalidatePath('/campaigns');
@@ -2720,24 +2770,28 @@ function dbRowToPerformance(row: {
   metrics_conversion_rate?: number | string | null;
 }): CampaignPerformanceMetrics {
   const conversions = Number(row.metrics_conversions ?? 0);
+  const spend = Number(row.metrics_spend ?? 0);
+  const impressions = Number(row.metrics_impressions ?? 0);
+  const clicks = Number(row.metrics_clicks ?? 0);
   return {
-    spend: Number(row.metrics_spend ?? 0),
-    impressions: Number(row.metrics_impressions ?? 0),
+    spend,
+    impressions,
     reach: Number(row.metrics_reach ?? 0),
-    clicks: Number(row.metrics_clicks ?? 0),
+    clicks,
     reactions: Number(row.metrics_reactions ?? 0),
     comments: Number(row.metrics_comments ?? 0),
     shares: Number(row.metrics_shares ?? 0),
-    ctr: Number(row.metrics_ctr ?? 0),
-    cpc: Number(row.metrics_cpc ?? 0),
+    // Worked out here from the stored counts, so every row uses the same definition.
+    ctr: linkCtr(clicks, impressions),
+    cpc: linkCpc(spend, clicks),
     conversions,
     metaConversions: conversions,
     firstPartyBookings: 0,
     firstPartyBookingValue: 0,
     blendedBookings: conversions,
     blendedBookingValue: 0,
-    costPerConversion: Number(row.metrics_cost_per_conversion ?? 0),
-    conversionRate: Number(row.metrics_conversion_rate ?? 0),
+    costPerConversion: costPerBooking(spend, conversions),
+    conversionRate: bookingRate(conversions, clicks),
   };
 }
 
@@ -2797,14 +2851,7 @@ function isOptimisationActionForFinishedCampaign(row: OptimisationActionDbRow): 
   if (status === 'ARCHIVED' || status === 'COMPLETED' || metaStatus === 'ARCHIVED' || metaStatus === 'DELETED') return true;
   if (!campaign.end_date || status === 'DRAFT') return false;
 
-  return campaign.end_date < dateOnly(new Date());
-}
-
-function dateOnly(value: Date): string {
-  const year = value.getFullYear();
-  const month = String(value.getMonth() + 1).padStart(2, '0');
-  const day = String(value.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return campaign.end_date < londonDay();
 }
 
 function isMissingOptimisationRecommendationSchemaError(error: unknown): boolean {

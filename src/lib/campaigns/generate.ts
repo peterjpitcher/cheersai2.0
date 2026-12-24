@@ -1,3 +1,4 @@
+import { OwnerError } from '@/lib/errors/owner-message';
 import OpenAI from 'openai';
 
 import { trackAiCall } from '@/lib/ai/usage';
@@ -640,7 +641,7 @@ The ads array must contain EXACTLY 3 entries per ad set. Each must have a differ
     const corrected = await attemptCopyCorrection(client, payload, hardIssues, validationOptions, input.usageAccountId);
     if (corrected) return corrected;
     const uniqueMessages = [...new Set(hardIssues.map((issue) => issue.message))];
-    throw new Error(`AI returned weak booking copy: ${uniqueMessages.join(' ')}`);
+    throw new OwnerError(`AI returned weak booking copy: ${uniqueMessages.join(' ')}`);
   }
 
   return payload;
@@ -685,7 +686,7 @@ async function validateAndCorrectFoodCopy(
   }
 
   if (unresolvedMessages.size > 0) {
-    throw new Error(`AI returned weak booking copy: ${[...unresolvedMessages].join(' ')}`);
+    throw new OwnerError(`AI returned weak booking copy: ${[...unresolvedMessages].join(' ')}`);
   }
 
   return { ...payload, ad_sets: correctedAdSets };
