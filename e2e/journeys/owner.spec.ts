@@ -142,6 +142,6 @@ test('an owner can delete the post', async () => {
   await expect(postRow()).toHaveCount(0);
 
   await page.goto('/planner/trash');
-  await expect(page.getByText(run).first()).toBeVisible();
+  await expect(page.getByRole('main').getByText(run).first()).toBeVisible();
   await expectNoSidewaysScroll();
 });
