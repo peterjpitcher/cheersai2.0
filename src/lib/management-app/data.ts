@@ -8,6 +8,13 @@ import {
   DEFAULT_MANAGEMENT_APP_BASE_URL,
   MANAGEMENT_BASE_URL_NOT_ALLOWED_MESSAGE,
 } from "./base-url";
+import {
+  hasStoredKey,
+  ManagementKeyDecryptError,
+  readStoredConnection,
+  STORED_KEY_COLUMNS,
+  writeStoredConnection,
+} from "./stored-key";
 
 export { DEFAULT_MANAGEMENT_APP_BASE_URL };
 
@@ -41,12 +48,15 @@ export interface ManagementConnectionConfig {
 interface ManagementConnectionRow {
   account_id: string;
   base_url: string;
-  api_key: string;
+  api_key: string | null;
+  api_key_encrypted: string | null;
   enabled: boolean;
   last_tested_at: string | null;
   last_test_status: "ok" | "error" | null;
   last_test_message: string | null;
 }
+
+const SUMMARY_COLUMNS = `account_id, base_url, ${STORED_KEY_COLUMNS}, enabled, last_tested_at, last_test_status, last_test_message`;
 
 interface SaveConnectionInput {
   baseUrl: string;
@@ -65,7 +75,7 @@ export async function getManagementConnectionSummary(): Promise<ManagementConnec
 
   const { data, error } = await supabase
     .from("management_app_connections")
-    .select("account_id, base_url, api_key, enabled, last_tested_at, last_test_status, last_test_message")
+    .select(SUMMARY_COLUMNS)
     .eq("account_id", accountId)
     .maybeSingle<ManagementConnectionRow>();
 
@@ -79,21 +89,11 @@ export async function getManagementConnectionSummary(): Promise<ManagementConnec
   return toSummary(data ?? null);
 }
 
-interface ManagementConnectionConfigRow {
-  base_url: string;
-  api_key: string;
-  enabled: boolean;
-}
-
 export async function getManagementConnectionConfig(): Promise<ManagementConnectionConfig> {
   const { accountId } = await requireFeatureContext("managementImport");
   const supabase = createServiceSupabaseClient();
 
-  const { data, error } = await supabase
-    .from("management_app_connections")
-    .select("base_url, api_key, enabled")
-    .eq("account_id", accountId)
-    .maybeSingle<ManagementConnectionConfigRow>();
+  const { data, error } = await readStoredConnection(supabase, accountId);
 
   if (error) {
     if (isSchemaMissingError(error)) {
@@ -102,8 +102,7 @@ export async function getManagementConnectionConfig(): Promise<ManagementConnect
     throw error;
   }
 
-  const apiKey = data?.api_key?.trim();
-  if (!data || !apiKey) {
+  if (!data?.apiKey) {
     throw new Error("Management app connection is not configured.");
   }
 
@@ -112,8 +111,8 @@ export async function getManagementConnectionConfig(): Promise<ManagementConnect
   }
 
   return {
-    baseUrl: data.base_url,
-    apiKey,
+    baseUrl: data.baseUrl,
+    apiKey: data.apiKey,
     enabled: data.enabled,
   } satisfies ManagementConnectionConfig;
 }
@@ -126,7 +125,7 @@ export async function saveManagementConnection(input: SaveConnectionInput): Prom
 
   const { data: existing, error: existingError } = await supabase
     .from("management_app_connections")
-    .select("account_id, base_url, api_key, enabled, last_tested_at, last_test_status, last_test_message")
+    .select(SUMMARY_COLUMNS)
     .eq("account_id", accountId)
     .maybeSingle<ManagementConnectionRow>();
 
@@ -144,33 +143,29 @@ export async function saveManagementConnection(input: SaveConnectionInput): Prom
 
   // A stored key belongs to the address it was entered for.
   const typedKey = input.apiKey?.trim();
-  if (!typedKey && existing?.api_key && originOf(existing.base_url) !== target.origin) {
+  if (!typedKey && hasStoredKey(existing) && originOf(existing?.base_url ?? "") !== target.origin) {
     throw new ManagementConnectionInputError("The Base URL has changed, so type the API key again.");
   }
-  const nextApiKey = typedKey || existing?.api_key || "";
+  // The stored key is only read when it is being kept, so a new one can always replace it.
+  const nextApiKey = typedKey || (hasStoredKey(existing) ? await storedApiKey(supabase, accountId) : "");
   if (!nextApiKey) {
     throw new ManagementConnectionInputError("Provide an API key before saving the management app connection.");
   }
 
-  const payload = {
-    account_id: accountId,
-    base_url: target.baseUrl,
-    api_key: nextApiKey,
+  const { data: saved, error: saveError } = await writeStoredConnection(supabase, {
+    accountId,
+    baseUrl: target.baseUrl,
+    apiKey: nextApiKey,
     enabled: input.enabled,
-    updated_at: new Date().toISOString(),
-  };
-
-  const { data: saved, error: saveError } = await supabase
-    .from("management_app_connections")
-    .upsert(payload, { onConflict: "account_id" })
-    .select("account_id, base_url, api_key, enabled, last_tested_at, last_test_status, last_test_message")
+  })
+    .select(SUMMARY_COLUMNS)
     .single<ManagementConnectionRow>();
 
   if (saveError) {
     if (isSchemaMissingError(saveError)) {
       throw new Error(MANAGEMENT_CONNECTION_SCHEMA_MISSING_MESSAGE);
     }
-    throw saveError;
+    throw writeFailure(saveError);
   }
 
   return toSummary(saved);
@@ -196,14 +191,14 @@ export async function updateManagementConnectionTestResult(
     .from("management_app_connections")
     .update(payload)
     .eq("account_id", accountId)
-    .select("account_id, base_url, api_key, enabled, last_tested_at, last_test_status, last_test_message")
+    .select(SUMMARY_COLUMNS)
     .maybeSingle<ManagementConnectionRow>();
 
   if (error) {
     if (isSchemaMissingError(error)) {
       throw new Error(MANAGEMENT_CONNECTION_SCHEMA_MISSING_MESSAGE);
     }
-    throw error;
+    throw writeFailure(error);
   }
 
   if (!data) {
@@ -215,7 +210,7 @@ export async function updateManagementConnectionTestResult(
 
 function toSummary(row: ManagementConnectionRow | null): ManagementConnectionSummary {
   const baseUrl = row?.base_url ?? DEFAULT_MANAGEMENT_APP_BASE_URL;
-  const hasApiKey = Boolean(row?.api_key?.trim());
+  const hasApiKey = hasStoredKey(row);
 
   return {
     baseUrl,
@@ -226,6 +221,23 @@ function toSummary(row: ManagementConnectionRow | null): ManagementConnectionSum
     lastTestStatus: row?.last_test_status ?? undefined,
     lastTestMessage: row?.last_test_message ?? undefined,
   } satisfies ManagementConnectionSummary;
+}
+
+/** A failed write's own details can quote the whole row, key included, so only its code is kept. */
+function writeFailure(error: { code?: string }): Error {
+  return new Error(`The management app connection could not be saved (${error.code ?? "no code"}).`);
+}
+
+/** The key being kept through a save. The encrypted copy is written by the save itself. */
+async function storedApiKey(supabase: ReturnType<typeof createServiceSupabaseClient>, accountId: string): Promise<string> {
+  try {
+    const { data, error } = await readStoredConnection(supabase, accountId, { backfill: false });
+    if (error) throw error;
+    return data?.apiKey ?? "";
+  } catch (error) {
+    if (error instanceof ManagementKeyDecryptError) throw new ManagementConnectionInputError(error.message);
+    throw error;
+  }
 }
 
 function originOf(value: string): string | null {

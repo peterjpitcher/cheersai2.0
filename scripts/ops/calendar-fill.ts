@@ -84,16 +84,13 @@ async function main(): Promise<void> {
   // Imported after dotenv so the app's env module reads .env.local.
   const { createServiceSupabaseClient } = await import('@/lib/supabase/service');
   const { getManagementEventDetail, listManagementEvents } = await import('@/lib/management-app/client');
+  const { readStoredConnection } = await import('@/lib/management-app/stored-key');
   const db = createServiceSupabaseClient();
 
   const managementConfig = async (accountId: string) => {
-    const { data, error } = await db
-      .from('management_app_connections')
-      .select('base_url, api_key, enabled')
-      .eq('account_id', accountId)
-      .maybeSingle<{ base_url: string; api_key: string | null; enabled: boolean }>();
+    const { data, error } = await readStoredConnection(db, accountId, { backfill: false });
     if (error) throw new Error(`Could not read the management app connection: ${error.message}`);
-    return data?.enabled && data.api_key?.trim() ? { baseUrl: data.base_url, apiKey: data.api_key.trim() } : null;
+    return data?.enabled && data.apiKey ? { baseUrl: data.baseUrl, apiKey: data.apiKey } : null;
   };
 
   if (args.mode !== 'plan') {

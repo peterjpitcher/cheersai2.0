@@ -86,4 +86,12 @@ describe('loadManagementConfig', () => {
     world.db.tables.management_app_connections[0].enabled = false;
     expect(await loadManagementConfig(world.deps.db, ACCOUNT)).toBeNull();
   });
+
+  it('throws for a stored key that cannot be decrypted, rather than reading as not connected', async () => {
+    world.db.tables.accounts.find((row) => row.id === ACCOUNT)!.management_import_enabled = true;
+    world.db.seed('management_app_connections', [
+      { account_id: ACCOUNT, base_url: 'https://m.example', api_key: '', api_key_encrypted: 'not-a-payload' },
+    ]);
+    await expect(loadManagementConfig(world.deps.db, ACCOUNT)).rejects.toThrow('could not be decrypted');
+  });
 });

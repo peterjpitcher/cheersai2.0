@@ -16,6 +16,7 @@ import { DateTime } from 'luxon';
 
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { createManagementSocialPostLinks, type ManagementApiConfig } from '@/lib/management-app/client';
+import { readStoredConnection } from '@/lib/management-app/stored-key';
 
 /** utm_content for one post: when it goes out, in London time ("post_20261026_1100"). */
 export function postLinkKey(scheduledAt: string | null | undefined, now: Date = new Date()): string {
@@ -81,13 +82,9 @@ export async function resolveFacebookPostLinks(
 
 /** The brand's events-system connection, or null when it has none or it is switched off. */
 export async function loadManagementConfig(db: SupabaseClient, accountId: string): Promise<ManagementApiConfig | null> {
-  const { data, error } = await db
-    .from('management_app_connections')
-    .select('base_url, api_key, enabled')
-    .eq('account_id', accountId)
-    .maybeSingle<{ base_url: string | null; api_key: string | null; enabled: boolean | null }>();
+  const { data, error } = await readStoredConnection(db, accountId);
   if (error) throw new Error(`the events-system connection could not be read: ${error.message}`);
-  const baseUrl = data?.base_url?.trim();
-  const apiKey = data?.api_key?.trim();
+  const baseUrl = data?.baseUrl?.trim();
+  const apiKey = data?.apiKey;
   return data?.enabled && baseUrl && apiKey ? { baseUrl, apiKey } : null;
 }

@@ -94,14 +94,11 @@ async function main(): Promise<void> {
 
   const accountId = args.accountId as string;
   const { getManagementEventDetail, listManagementEvents } = await import('@/lib/management-app/client');
-  const { data: connection, error: connectionError } = await db
-    .from('management_app_connections')
-    .select('base_url, api_key, enabled')
-    .eq('account_id', accountId)
-    .maybeSingle<{ base_url: string; api_key: string | null; enabled: boolean }>();
+  const { readStoredConnection } = await import('@/lib/management-app/stored-key');
+  const { data: connection, error: connectionError } = await readStoredConnection(db, accountId, { backfill: false });
   if (connectionError) throw new Error(`Could not read the management app connection: ${connectionError.message}`);
-  const config = connection?.enabled && connection.api_key?.trim()
-    ? { baseUrl: connection.base_url, apiKey: connection.api_key.trim() }
+  const config = connection?.enabled && connection.apiKey
+    ? { baseUrl: connection.baseUrl, apiKey: connection.apiKey }
     : null;
 
   const plan = await lib.planEventPostRewrites(

@@ -20,6 +20,7 @@ import {
   type ManagementEventDetail,
   type ManagementEventListItem,
 } from "@/lib/management-app/client";
+import { ManagementKeyDecryptError, readStoredConnection } from "@/lib/management-app/stored-key";
 
 import type {
   LinkInBioFont,
@@ -120,12 +121,6 @@ type PublicMediaPreviewByShape = Partial<Record<PublicPreviewShape, PublicMediaP
 
 interface AccountRow {
   timezone: string | null;
-}
-
-interface ManagementConnectionRow {
-  base_url: string | null;
-  api_key: string | null;
-  enabled: boolean | null;
 }
 
 interface CampaignEntry {
@@ -597,11 +592,14 @@ async function fetchWebsiteEvents(
     return [];
   }
 
-  const { data: connection, error } = await supabase
-    .from("management_app_connections")
-    .select("base_url, api_key, enabled")
-    .eq("account_id", accountId)
-    .maybeSingle<ManagementConnectionRow>();
+  let stored: Awaited<ReturnType<typeof readStoredConnection>>;
+  try {
+    stored = await readStoredConnection(supabase, accountId);
+  } catch (error) {
+    if (!(error instanceof ManagementKeyDecryptError)) throw error;
+    return null; // Unavailable, not "no events". The reader has logged it.
+  }
+  const { data: connection, error } = stored;
 
   if (error) {
     if (!isSchemaMissingError(error)) {
@@ -610,8 +608,8 @@ async function fetchWebsiteEvents(
     return null;
   }
 
-  const baseUrl = connection?.base_url?.trim();
-  const apiKey = connection?.api_key?.trim();
+  const baseUrl = connection?.baseUrl?.trim();
+  const apiKey = connection?.apiKey;
   if (!connection?.enabled || !baseUrl || !apiKey) {
     return [];
   }

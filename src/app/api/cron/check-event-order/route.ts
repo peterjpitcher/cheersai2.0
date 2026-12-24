@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { checkAccountEventOrder } from "@/lib/content/event-order-check";
 import { createLogger } from "@/lib/logging";
+import { readStoredConnection } from "@/lib/management-app/stored-key";
 import { verifyCronAuth } from "@/lib/security/cron-auth";
 import { tryCreateServiceSupabaseClient } from "@/lib/supabase/service";
 
@@ -20,8 +21,6 @@ type RunTotals = {
 
 type ConnectionRow = {
   account_id: string;
-  base_url: string | null;
-  api_key: string | null;
 };
 
 /**
@@ -37,7 +36,7 @@ async function checkEventOrder(): Promise<{ status: number; body: Record<string,
 
   const { data: connections, error } = await db
     .from("management_app_connections")
-    .select("account_id, base_url, api_key")
+    .select("account_id")
     .eq("enabled", true)
     .returns<ConnectionRow[]>();
   if (error) {
@@ -54,14 +53,16 @@ async function checkEventOrder(): Promise<{ status: number; body: Record<string,
     failures: 0,
   };
   for (const connection of connections ?? []) {
-    const baseUrl = connection.base_url?.trim();
-    const apiKey = connection.api_key?.trim();
-    if (!baseUrl || !apiKey) {
-      totals.failures += 1;
-      logger.error("events-system connection is incomplete", undefined, { accountId: connection.account_id });
-      continue;
-    }
     try {
+      const { data: stored, error: storedError } = await readStoredConnection(db, connection.account_id);
+      if (storedError) throw new Error(`events-system connection could not be read: ${storedError.message}`);
+      const baseUrl = stored?.baseUrl?.trim();
+      const apiKey = stored?.apiKey;
+      if (!baseUrl || !apiKey) {
+        totals.failures += 1;
+        logger.error("events-system connection is incomplete", undefined, { accountId: connection.account_id });
+        continue;
+      }
       const summary = await checkAccountEventOrder({ db, accountId: connection.account_id, config: { baseUrl, apiKey } });
       totals.brands += 1;
       totals.campaigns += summary.campaigns;

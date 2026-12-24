@@ -13,6 +13,7 @@ import {
   findBannedPhrase,
   findRewriteCopyProblems,
 } from '@/lib/campaigns/rewrite-copy';
+import { readStoredConnection } from '@/lib/management-app/stored-key';
 
 type SupabaseClientLike = ReturnType<typeof createServiceSupabaseClient>;
 
@@ -106,12 +107,6 @@ interface OptimisationAdAccountRow {
   conversion_event_name?: string | null;
   conversion_optimisation_enabled?: boolean | null;
   conversions_api_access_token?: string | null;
-}
-
-interface ManagementConnectionRow {
-  base_url: string | null;
-  api_key: string | null;
-  enabled: boolean | null;
 }
 
 const managementBookingConversionSchema = z.object({
@@ -1082,13 +1077,9 @@ async function loadManagementBookingConversionEvents(
 
   if (eventIds.length === 0) return [];
 
-  const { data: connection, error } = await supabase
-    .from('management_app_connections')
-    .select('base_url, api_key, enabled')
-    .eq('account_id', accountId)
-    .maybeSingle<ManagementConnectionRow>();
+  const { data: connection, error } = await readStoredConnection(supabase, accountId);
 
-  if (error || !connection?.enabled || !connection.api_key?.trim() || !connection.base_url?.trim()) {
+  if (error || !connection?.enabled || !connection.apiKey || !connection.baseUrl?.trim()) {
     if (error) throw new Error('Management connection could not be loaded. Optimisation stopped before making recommendations.');
     if (connection?.enabled) throw new Error('Management connection is incomplete. Optimisation stopped before making recommendations.');
     return [];
@@ -1097,7 +1088,7 @@ async function loadManagementBookingConversionEvents(
   const conversions: BookingConversionEventForOptimisation[] = [];
   for (let start = 0; start < eventIds.length; start += 100) {
     conversions.push(...await fetchManagementBookingConversionBatch(
-      { baseUrl: connection.base_url, apiKey: connection.api_key },
+      { baseUrl: connection.baseUrl, apiKey: connection.apiKey },
       eventIds.slice(start, start + 100),
       oldestRelevantDate(campaigns),
     ));
