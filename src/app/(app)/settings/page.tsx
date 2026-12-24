@@ -214,6 +214,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
       ) : null}
 
       <div
+        id="link-in-bio"
         className="rounded-xl p-6 md:p-8"
         style={{
           backgroundColor: "var(--c-card)",

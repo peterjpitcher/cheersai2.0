@@ -10,7 +10,9 @@ import {
   LegalTable,
 } from "@/features/legal/legal-page";
 import { COMPANY, LEGAL_DOCUMENTS } from "@/lib/legal/company";
+import { BRAND_NAME } from "@/content/seo";
 import { withHomeShareImage } from "@/lib/marketing/metadata";
+import { absoluteUrl } from "@/lib/marketing/site";
 import { indexable } from "@/lib/signup/front-door";
 import { SUB_PROCESSOR_ROWS } from "@/lib/legal/sub-processors";
 
@@ -20,7 +22,10 @@ const DESCRIPTION =
 const METADATA: Metadata = {
   title: "Privacy Notice | Cheers",
   description: DESCRIPTION,
+  alternates: { canonical: absoluteUrl("/privacy") },
   openGraph: {
+    url: absoluteUrl("/privacy"),
+    siteName: BRAND_NAME,
     title: "Privacy Notice | Cheers",
     description: DESCRIPTION,
     type: "article",
@@ -236,6 +241,12 @@ export default function PrivacyPolicyPage() {
             <strong>Pinterest.</strong> When a brand connects its Pinterest account, we send the posts that brand has
             approved (text, images and links) to Pinterest, and store an encrypted access token to do so. Pinterest
             handles them under its own terms and privacy policy.
+          </li>
+          <li>
+            <strong>Google.</strong>{" "}When a brand connects its Google Business Profile, we send Google posts made from
+            that brand&apos;s approved Facebook posts (text, an image, a button link and, for an event, its title and
+            dates), and store encrypted access tokens to do so. Google handles them under its own terms and privacy
+            policy.
           </li>
           <li>
             <strong>Public authorities</strong>, such as HMRC, where the law requires it, and professional advisers,

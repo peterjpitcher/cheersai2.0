@@ -9,8 +9,11 @@ import {
   LegalSection,
   LegalTable,
 } from "@/features/legal/legal-page";
+import { PLANS, type Plan, type PlanLimits } from "@/lib/billing/plans";
 import { COMPANY, LEGAL_DOCUMENTS } from "@/lib/legal/company";
+import { BRAND_NAME } from "@/content/seo";
 import { withHomeShareImage } from "@/lib/marketing/metadata";
+import { absoluteUrl } from "@/lib/marketing/site";
 import { indexable } from "@/lib/signup/front-door";
 
 const DESCRIPTION =
@@ -19,7 +22,10 @@ const DESCRIPTION =
 const METADATA: Metadata = {
   title: "Terms of Service | Cheers",
   description: DESCRIPTION,
+  alternates: { canonical: absoluteUrl("/terms") },
   openGraph: {
+    url: absoluteUrl("/terms"),
+    siteName: BRAND_NAME,
     title: "Terms of Service | Cheers",
     description: DESCRIPTION,
     type: "article",
@@ -37,16 +43,22 @@ export function generateMetadata(): Metadata {
 
 const { dpa, privacy } = LEGAL_DOCUMENTS;
 
+/** Prices and limits come from the plans the app enforces; Group's are agreed in writing. */
+const { starter, professional, group } = PLANS;
+const TABLE_PLANS = [starter, professional, group];
+const pounds = (pence: number | null): string => (pence === null ? "By agreement" : `£${(pence / 100).toFixed(2)}`);
+const limit = (read: (limits: PlanLimits) => string) => (plan: Plan): string => (plan.limits ? read(plan.limits) : "Agreed");
+
 const PLAN_ROWS = [
-  ["Price a month", "£29.99", "£59.99", "By agreement"],
-  ["Price a year", "£323.89", "£647.89", "By agreement"],
+  ["Price a month", ...TABLE_PLANS.map((plan) => pounds(plan.monthlyPricePence))],
+  ["Price a year", ...TABLE_PLANS.map((plan) => pounds(plan.annualPricePence))],
   ["Venues", "1", "1", "Several"],
-  ["Published posts a month", "120", "400", "Agreed"],
-  ["AI generations a month", "150", "500", "Agreed"],
-  ["Media storage", "2 GB", "10 GB", "Agreed"],
-  ["Team seats", "2", "5", "Agreed"],
+  ["Published posts a month", ...TABLE_PLANS.map(limit((l) => String(l.postsPerMonth)))],
+  ["AI generations a month", ...TABLE_PLANS.map(limit((l) => String(l.aiGenerationsPerMonth)))],
+  ["Media storage", ...TABLE_PLANS.map(limit((l) => `${l.storageBytes / 1024 ** 3} GB`))],
+  ["Team seats", ...TABLE_PLANS.map(limit((l) => String(l.seats)))],
   ["Support", "Email and WhatsApp", "Priority email and WhatsApp", "Named contact"],
-] as const;
+];
 
 export default function TermsPage() {
   return (
@@ -95,7 +107,7 @@ export default function TermsPage() {
       </LegalSection>
 
       <LegalSection id="plans-and-prices" title="4. Plans and prices">
-        <LegalTable caption="Cheers plans" head={["", "Starter", "Professional", "Group"]} rows={PLAN_ROWS} />
+        <LegalTable caption="Cheers plans" head={["", ...TABLE_PLANS.map((plan) => plan.name)]} rows={PLAN_ROWS} />
         <LegalList>
           <li>Prices exclude VAT. We charge VAT at the UK rate.</li>
           <li>Group plans have a price and limits that we agree with you in writing.</li>

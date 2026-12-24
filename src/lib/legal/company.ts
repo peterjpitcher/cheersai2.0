@@ -38,8 +38,8 @@ export const CONTACT = {
  * such as .2); the Checkout acceptance text quotes
  * the version, so Stripe's record of acceptance names the text accepted.
  */
-export const LEGAL_VERSION = "2026-12-19.1";
-export const LEGAL_UPDATED = "19 December 2026";
+export const LEGAL_VERSION = "2026-12-24";
+export const LEGAL_UPDATED = "24 December 2026";
 
 export type LegalDocumentId = "terms" | "privacy" | "dpa";
 

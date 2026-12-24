@@ -17,9 +17,22 @@ vi.mock('@/lib/supabase/service', () => ({
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('next/navigation', () => ({ unstable_rethrow: vi.fn() }));
 
-const { saveProfile, saveTile, publishPage, unpublishPage } = await import('@/app/actions/link-in-bio');
-const { updateLinkInBioProfileSettings, upsertLinkInBioTileSettings } = await import('@/app/(app)/settings/actions');
+const { createLinkInBioTile, updateLinkInBioTile, upsertLinkInBioProfile } = await import('@/lib/link-in-bio/profile');
+const { setLinkInBioPublished, updateLinkInBioProfileSettings, upsertLinkInBioTileSettings } = await import('@/app/(app)/settings/actions');
 const { getPublicLinkInBioPageData } = await import('@/lib/link-in-bio/public');
+const { runAction } = await import('@/lib/actions/result');
+
+type ProfileInput = Parameters<typeof upsertLinkInBioProfile>[0];
+type TileInput = Parameters<typeof createLinkInBioTile>[0];
+
+/** The saving rules live below the screens, so they are tested there, with the result an action gives. */
+const save = (write: () => Promise<unknown>) =>
+  runAction('test save', 'Could not save.', async () => {
+    await write();
+    return { success: true };
+  });
+const saveProfile = (input: ProfileInput) => save(() => upsertLinkInBioProfile(input));
+const saveTile = (input: TileInput) => save(() => (input.id ? updateLinkInBioTile(input.id, input) : createLinkInBioTile(input)));
 
 const OWN_LOGO = `${BRAND_A}/${ASSET_A}/a.jpg`;
 const OTHER_LOGO = `${BRAND_B}/${ASSET_B}/b.jpg`;
@@ -73,16 +86,16 @@ describe('saving a page', () => {
   });
 
   it("refuses another brand's hero or tile image and writes nothing", async () => {
-    await expect(saveProfile({ slug: 'brand-a', heroMediaId: ASSET_B })).resolves.toEqual({ error: NOT_YOURS });
-    await expect(saveTile({ ...tile, mediaAssetId: ASSET_B })).resolves.toEqual({ error: NOT_YOURS });
-    await expect(saveTile({ ...tile, id: TILE_A, mediaAssetId: ASSET_B })).resolves.toEqual({ error: NOT_YOURS });
+    await expect(saveProfile({ slug: 'brand-a', heroMediaId: ASSET_B })).resolves.toEqual({ success: false, error: NOT_YOURS });
+    await expect(saveTile({ ...tile, mediaAssetId: ASSET_B })).resolves.toEqual({ success: false, error: NOT_YOURS });
+    await expect(saveTile({ ...tile, id: TILE_A, mediaAssetId: ASSET_B })).resolves.toEqual({ success: false, error: NOT_YOURS });
     expect(db.writes).toEqual([]);
   });
 
   it.each([OTHER_LOGO, `${BRAND_A}/../${OTHER_LOGO}`, `derived/${ASSET_B}/square.jpg`, 'http://example.com/logo.png'])(
     'refuses the logo %s',
     async (logoUrl) => {
-      await expect(saveProfile({ slug: 'brand-a', logoUrl })).resolves.toEqual({ error: BAD_LOGO });
+      await expect(saveProfile({ slug: 'brand-a', logoUrl })).resolves.toEqual({ success: false, error: BAD_LOGO });
       expect(db.writes).toEqual([]);
     },
   );
@@ -96,16 +109,56 @@ describe('saving a page', () => {
 
   it('refuses values the schemas do not allow, naming the field', async () => {
     await expect(saveProfile({ slug: 'brand-a', bookingUrl: 'not a link' })).resolves.toEqual({
+      success: false,
       error: 'Check the booking link and try again.',
     });
-    await expect(saveTile({ ...tile, ctaUrl: 'not a link' })).resolves.toEqual({ error: 'Check the tile link and try again.' });
+    await expect(saveTile({ ...tile, ctaUrl: 'not a link' })).resolves.toEqual({ success: false, error: 'Check the tile link and try again.' });
     expect(db.writes).toEqual([]);
   });
 
-  it('still publishes and unpublishes with only the address, including a long one', async () => {
-    const slug = 'a'.repeat(64);
-    await expect(publishPage(slug)).resolves.toEqual({ success: true });
-    await expect(unpublishPage('brand-a')).resolves.toEqual({ success: true });
+  it('publishes and unpublishes the saved address, including a long one', async () => {
+    db = createLinkInBioDb({ link_in_bio_profiles: [profileRow({ slug: 'a'.repeat(64), is_published: false })] });
+    await expect(setLinkInBioPublished(true)).resolves.toEqual({ success: true });
+    await expect(setLinkInBioPublished(false)).resolves.toEqual({ success: true });
+    expect(db.writes.map(({ row }) => [row.slug, row.is_published])).toEqual([
+      ['a'.repeat(64), true],
+      ['a'.repeat(64), false],
+    ]);
+  });
+
+  it('does not publish when no page is saved or the page cannot be read', async () => {
+    db = createLinkInBioDb();
+    await expect(setLinkInBioPublished(true)).resolves.toEqual({ success: false, error: 'Save your page details first.' });
+    db = createLinkInBioDb({ link_in_bio_profiles: [profileRow()] });
+    db.fail('link_in_bio_profiles');
+    await expect(setLinkInBioPublished(true)).resolves.toEqual({ success: false, error: 'Could not publish your page. Please try again.' });
+    expect(db.writes).toEqual([]);
+  });
+
+  it('says when the address is already another page', async () => {
+    const from = db.client.from;
+    db.client.from = (table: string) => {
+      const builder = from(table);
+      if (table === 'link_in_bio_profiles') {
+        builder.upsert = () => {
+          builder.single = async () => ({ data: null, error: { code: '23505', message: 'duplicate key' } });
+          return builder;
+        };
+      }
+      return builder;
+    };
+    await expect(updateLinkInBioProfileSettings({ slug: 'taken', theme: {} })).resolves.toEqual({
+      success: false,
+      error: 'That page address is already taken. Choose a different one.',
+    });
+  });
+
+  it('saves the layout and lettering, and leaves them alone when not sent', async () => {
+    await updateLinkInBioProfileSettings({ slug: 'brand-a', theme: {}, template: 'minimal', fontFamily: 'playfair' });
+    await updateLinkInBioProfileSettings({ slug: 'brand-a', theme: {} });
+    expect(db.writes[0]?.row).toMatchObject({ template: 'minimal', font_family: 'playfair' });
+    expect(db.writes[1]?.row).not.toHaveProperty('template');
+    expect(db.writes[1]?.row).not.toHaveProperty('font_family');
   });
 
   it('applies the same rules on the Settings path', async () => {

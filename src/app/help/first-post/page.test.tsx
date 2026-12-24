@@ -74,7 +74,6 @@ describe('first-post help article', () => {
       'View failed posts',
       'Get set up',
       'Posted',
-      'Published',
     ]) {
       expect(html).toContain(label);
     }

@@ -106,12 +106,31 @@ export async function updateLinkInBioProfileSettings(formData: unknown): Promise
       facebookUrl: parsed.facebookUrl ?? null,
       instagramUrl: parsed.instagramUrl ?? null,
       websiteUrl: parsed.websiteUrl ?? null,
+      // Left out when not sent, so a saved choice is never put back to the default.
+      ...(parsed.template ? { template: parsed.template } : {}),
+      ...(parsed.fontFamily ? { fontFamily: parsed.fontFamily } : {}),
     });
 
     revalidatePath("/settings");
     revalidatePath(`/l/${parsed.slug}`);
     return { success: true };
   });
+}
+
+/** Puts the saved page online or takes it down. The address is the saved one, never one sent by the browser. */
+export async function setLinkInBioPublished(published: boolean): Promise<ActionResult> {
+  return runAction(
+    "publish link in bio page",
+    published ? "Could not publish your page. Please try again." : "Could not unpublish your page. Please try again.",
+    async () => {
+      const { profile } = await getLinkInBioProfileWithTiles();
+      if (!profile) return { success: false, error: "Save your page details first." };
+      await upsertLinkInBioProfile({ slug: profile.slug, isPublished: published === true });
+      revalidatePath("/settings");
+      revalidatePath(`/l/${profile.slug}`);
+      return { success: true };
+    },
+  );
 }
 
 export async function upsertLinkInBioTileSettings(formData: unknown): Promise<ActionResult> {

@@ -79,8 +79,8 @@ export default async function FirstPostHelpPage(): Promise<React.JSX.Element> {
               page. One of the two is enough. Only an owner of the venue can connect them.
             </li>
             <li>
-              Have a photo ready if you are posting to Instagram. Instagram needs a photo with every post, and videos
-              cannot go to Instagram yet.
+              Have a photo ready if you are posting to Instagram. Instagram needs a photo with every post, and Cheers
+              does not post videos at present.
             </li>
           </ul>
         </section>
@@ -141,9 +141,8 @@ export default async function FirstPostHelpPage(): Promise<React.JSX.Element> {
           </h2>
           <p>
             Cheers takes you back to the planner. The post&rsquo;s badge shows <Label>Scheduled</Label> or{' '}
-            <Label>Publishing</Label>, then <Label>Posted</Label>{' '}once Facebook or Instagram confirms it went out (the
-            planner&rsquo;s filter lists these posts under <Label>Published</Label>). The &ldquo;Publish your first
-            post&rdquo; step in <Label>Get set up</Label> then ticks off.
+            <Label>Publishing</Label>, then <Label>Posted</Label>{' '}once Facebook or Instagram confirms it went out. The
+            &ldquo;Publish your first post&rdquo; step in <Label>Get set up</Label> then ticks off.
           </p>
         </section>
 

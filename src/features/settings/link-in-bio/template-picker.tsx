@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Template picker for link-in-bio editor (D-08).
+ * Template picker for the link in bio page.
  * Shows 4 template options in a 2x2 grid with CSS-only previews.
  */
 

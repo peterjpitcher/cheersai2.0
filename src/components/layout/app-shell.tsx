@@ -36,7 +36,7 @@ export function AppShell({
       />
 
       {/* Main content -- bottom padding on mobile for BottomNav clearance */}
-      <main className="w-full px-4 pt-6 pb-[44px] sm:px-6 sm:pb-0 lg:px-8 xl:px-12 2xl:px-16">
+      <main className="w-full [&_[id]]:scroll-mt-[68px] px-4 pt-6 pb-[44px] sm:px-6 sm:pb-0 lg:px-8 xl:px-12 2xl:px-16">
         {children}
       </main>
 

@@ -224,6 +224,10 @@ export async function upsertLinkInBioProfile(input: UpdateLinkInBioProfileInput)
     .single<LinkInBioProfileRow>();
 
   if (error) {
+    // The only other unique value a page has is its address (account_id is the conflict target).
+    if (error.code === "23505") {
+      throw new LinkInBioInputError("That page address is already taken. Choose a different one.");
+    }
     throw error;
   }
 

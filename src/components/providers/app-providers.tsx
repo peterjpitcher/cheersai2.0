@@ -26,7 +26,7 @@ export function AppProviders({ children, user = null }: AppProvidersProps) {
         <ToastProvider>
           {children}
         </ToastProvider>
-        {/* Shows the `toast` calls from sonner: useAction and the link page editor. */}
+        {/* Shows the `toast` calls from sonner: useAction. */}
         <Toaster position="top-center" richColors />
         {showDevtools ? <ReactQueryDevtools initialIsOpen={false} /> : null}
       </QueryClientProvider>

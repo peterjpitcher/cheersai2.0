@@ -14,7 +14,7 @@ vi.mock('@/lib/supabase/service', () => ({
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag, unstable_cache: (load: () => unknown) => load }));
 vi.mock('next/navigation', () => ({ unstable_rethrow: vi.fn() }));
 
-const editor = await import('@/app/actions/link-in-bio');
+const profile = await import('@/lib/link-in-bio/profile');
 const settings = await import('@/app/(app)/settings/actions');
 
 const tile = { title: 'Book', ctaLabel: 'Book', ctaUrl: 'https://example.com' };
@@ -36,13 +36,13 @@ beforeEach(() => {
 
 describe('saved parts of the public page are expired by every save', () => {
   it.each([
-    ['editor: save profile', () => editor.saveProfile({ slug: 'brand-a', heroMediaId: ASSET_A })],
-    ['editor: publish', () => editor.publishPage('brand-a')],
-    ['editor: unpublish', () => editor.unpublishPage('brand-a')],
-    ['editor: add tile', () => editor.saveTile(tile)],
-    ['editor: change tile', () => editor.saveTile({ ...tile, id: TILE_A })],
-    ['editor: delete tile', () => editor.deleteTile(TILE_A)],
-    ['editor: reorder', () => editor.reorderTiles([TILE_A])],
+    ['save profile', () => profile.upsertLinkInBioProfile({ slug: 'brand-a', heroMediaId: ASSET_A })],
+    ['add tile', () => profile.createLinkInBioTile(tile)],
+    ['change tile', () => profile.updateLinkInBioTile(TILE_A, tile)],
+    ['delete tile', () => profile.deleteLinkInBioTile(TILE_A)],
+    ['reorder', () => profile.reorderLinkInBioTiles({ tileIdsInOrder: [TILE_A] })],
+    ['settings: publish', () => settings.setLinkInBioPublished(true)],
+    ['settings: unpublish', () => settings.setLinkInBioPublished(false)],
     ['settings: save profile', () => settings.updateLinkInBioProfileSettings({ slug: 'brand-a', theme: {} })],
     ['settings: add tile', () => settings.upsertLinkInBioTileSettings(tile)],
     ['settings: change tile', () => settings.upsertLinkInBioTileSettings({ ...tile, id: TILE_A })],
@@ -54,7 +54,7 @@ describe('saved parts of the public page are expired by every save', () => {
   });
 
   it('saves a number in the international form', async () => {
-    await editor.saveProfile({ slug: 'brand-a', phoneNumber: '01753 682707', whatsappNumber: '07700 900123' });
+    await profile.upsertLinkInBioProfile({ slug: 'brand-a', phoneNumber: '01753 682707', whatsappNumber: '07700 900123' });
     expect(db.writes[0]?.row).toMatchObject({ phone_number: '+441753682707', whatsapp_number: '+447700900123' });
   });
 
@@ -65,8 +65,7 @@ describe('saved parts of the public page are expired by every save', () => {
 
   it.each(['7700 900123', '12345', '+44 0 1753'])('refuses the number %s with a message for the owner', async (number) => {
     for (const field of ['phoneNumber', 'whatsappNumber'] as const) {
-      const result = await editor.saveProfile({ slug: 'brand-a', [field]: number });
-      expect(result.error).toMatch(/start a UK number with 0/i);
+      await expect(profile.upsertLinkInBioProfile({ slug: 'brand-a', [field]: number })).rejects.toThrow(/start a UK number with 0/i);
     }
     expect(db.writes).toEqual([]);
   });

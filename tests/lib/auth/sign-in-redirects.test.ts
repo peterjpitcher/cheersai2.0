@@ -50,14 +50,11 @@ const actions: ActionCase[] = [
   ['media: updateMediaTags', async () => (await import('@/app/actions/media')).updateMediaTags('media-1', ['Food'])],
   ['media: attachMediaToContent', async () => (await import('@/app/actions/media')).attachMediaToContent('content-1', ['media-1'])],
   ['analytics: getAnalyticsData', async () => (await import('@/app/actions/analytics')).getAnalyticsData(RANGE)],
-  ['link-in-bio: getProfileWithTiles', async () => (await import('@/app/actions/link-in-bio')).getProfileWithTiles()],
-  ['link-in-bio: saveProfile', async () => (await import('@/app/actions/link-in-bio')).saveProfile({ slug: 'the-anchor' } as never)],
-  ['link-in-bio: publishPage', async () => (await import('@/app/actions/link-in-bio')).publishPage('the-anchor')],
-  ['link-in-bio: unpublishPage', async () => (await import('@/app/actions/link-in-bio')).unpublishPage('the-anchor')],
-  ['link-in-bio: checkSlugAvailability', async () => (await import('@/app/actions/link-in-bio')).checkSlugAvailability('the-anchor')],
-  ['link-in-bio: saveTile', async () => (await import('@/app/actions/link-in-bio')).saveTile({ title: 'Menu' } as never)],
-  ['link-in-bio: deleteTile', async () => (await import('@/app/actions/link-in-bio')).deleteTile('tile-1')],
-  ['link-in-bio: reorderTiles', async () => (await import('@/app/actions/link-in-bio')).reorderTiles(['tile-1'])],
+  ['settings: updateLinkInBioProfileSettings', async () => (await import('@/app/(app)/settings/actions')).updateLinkInBioProfileSettings({ slug: 'the-anchor', theme: {} })],
+  ['settings: setLinkInBioPublished', async () => (await import('@/app/(app)/settings/actions')).setLinkInBioPublished(true)],
+  ['settings: upsertLinkInBioTileSettings', async () => (await import('@/app/(app)/settings/actions')).upsertLinkInBioTileSettings({ title: 'Menu', ctaLabel: 'Go', ctaUrl: 'https://example.com' })],
+  ['settings: removeLinkInBioTile', async () => (await import('@/app/(app)/settings/actions')).removeLinkInBioTile('tile-1')],
+  ['settings: reorderLinkInBioTilesSettings', async () => (await import('@/app/(app)/settings/actions')).reorderLinkInBioTilesSettings({ tileIds: [] })],
   ['ai-generate: generateContent', async () => (await import('@/app/actions/ai-generate')).generateContent('content-1', {} as never)],
   ['ai-generate: regenerateWithModifier', async () => (await import('@/app/actions/ai-generate')).regenerateWithModifier('content-1', {} as never, 'Shorter')],
   ['tournament: updateTournamentStatus', async () => (await import('@/app/actions/tournament')).updateTournamentStatus('t-1', 'active' as never)],
@@ -116,9 +113,9 @@ describe('server actions keep their usual answer for a real error', () => {
     expect(await getAnalyticsData(RANGE)).toEqual({ error: 'Failed to load analytics data' });
   });
 
-  it('link-in-bio: checkSlugAvailability reports the slug as unavailable', async () => {
-    const { checkSlugAvailability } = await import('@/app/actions/link-in-bio');
-    expect(await checkSlugAvailability('the-anchor')).toEqual({ available: false });
+  it('link in bio: publishing returns plain words, not the error message', async () => {
+    const { setLinkInBioPublished } = await import('@/app/(app)/settings/actions');
+    expect(await setLinkInBioPublished(true)).toEqual({ success: false, error: 'Could not publish your page. Please try again.' });
   });
 
   it('tournament: deleteTournament returns plain words, not the error message', async () => {
