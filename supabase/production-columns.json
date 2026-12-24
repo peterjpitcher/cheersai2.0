@@ -497,6 +497,7 @@
     "meta_campaigns": [
       "account_id",
       "ai_rationale",
+      "archived_at",
       "audience_interest_keywords",
       "audience_mode",
       "audience_strategy",
@@ -529,6 +530,7 @@
       "objective",
       "problem_brief",
       "publish_error",
+      "publish_started_at",
       "quality_issues",
       "quality_score",
       "quality_status",
