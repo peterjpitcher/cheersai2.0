@@ -64,6 +64,8 @@ const mockMeta = {
   destinationUrl: 'https://vip-club.uk/ma123',
 };
 
+const TERMS = { budgetType: 'DAILY', budgetAmount: 20, startDate: '2027-01-01', endDate: '2027-01-10' };
+
 describe('saveAndPublishCampaign', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -74,10 +76,10 @@ describe('saveAndPublishCampaign', () => {
     vi.mocked(createServiceSupabaseClient).mockReturnValue(supabase as never);
     vi.mocked(publishCampaign).mockResolvedValue({ success: true });
 
-    const result = await saveAndPublishCampaign(mockPayload, mockMeta);
+    const result = await saveAndPublishCampaign(mockPayload, mockMeta, TERMS);
 
     expect(result).toEqual({ campaignId: 'campaign-abc' });
-    expect(publishCampaign).toHaveBeenCalledWith('campaign-abc');
+    expect(publishCampaign).toHaveBeenCalledWith('campaign-abc', TERMS);
   });
 
   it('returns { campaignId } when publish fails — publishCampaign is called and handles the error write', async () => {
@@ -85,19 +87,19 @@ describe('saveAndPublishCampaign', () => {
     vi.mocked(createServiceSupabaseClient).mockReturnValue(supabase as never);
     vi.mocked(publishCampaign).mockResolvedValue({ error: 'Meta rejected the ad creative.' });
 
-    const result = await saveAndPublishCampaign(mockPayload, mockMeta);
+    const result = await saveAndPublishCampaign(mockPayload, mockMeta, TERMS);
 
     // Campaign was saved — should still redirect.
-    expect(result).toEqual({ campaignId: 'campaign-abc' });
+    expect(result).toEqual({ campaignId: 'campaign-abc', publishError: 'Meta rejected the ad creative.' });
     // publishCampaign was called and owns the publish_error write internally.
-    expect(publishCampaign).toHaveBeenCalledWith('campaign-abc');
+    expect(publishCampaign).toHaveBeenCalledWith('campaign-abc', TERMS);
   });
 
   it('returns { error } immediately when save fails — publishCampaign is never called', async () => {
     const supabase = makeInsertMock(null, { message: 'DB constraint violation' });
     vi.mocked(createServiceSupabaseClient).mockReturnValue(supabase as never);
 
-    const result = await saveAndPublishCampaign(mockPayload, mockMeta);
+    const result = await saveAndPublishCampaign(mockPayload, mockMeta, TERMS);
 
     expect(result).toEqual({ error: 'DB constraint violation' });
     expect(publishCampaign).not.toHaveBeenCalled();

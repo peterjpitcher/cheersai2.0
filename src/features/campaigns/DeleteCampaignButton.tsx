@@ -16,16 +16,20 @@ export function DeleteCampaignButton({ campaignId, campaignName }: DeleteCampaig
   const toast = useToast();
 
   async function handleDelete() {
-    if (!confirm(`Delete "${campaignName}"? This cannot be undone.`)) return;
+    if (!confirm(`Delete "${campaignName}"? Any ads it has on Meta are paused first, then it is removed from this list.`)) return;
 
     setIsPending(true);
-    const result = await deleteCampaign(campaignId);
-    setIsPending(false);
-
-    if ('error' in result) {
-      toast.error(result.error);
-    } else {
-      toast.success('Campaign deleted');
+    try {
+      const result = await deleteCampaign(campaignId);
+      if ('error' in result) {
+        toast.error(result.error);
+      } else {
+        toast.success('Campaign deleted');
+      }
+    } catch {
+      toast.error('The campaign was not deleted. Try again.');
+    } finally {
+      setIsPending(false);
     }
   }
 
@@ -35,7 +39,7 @@ export function DeleteCampaignButton({ campaignId, campaignName }: DeleteCampaig
       onClick={handleDelete}
       disabled={isPending}
       aria-label={`Delete campaign ${campaignName}`}
-      className="transition-colors disabled:opacity-50"
+      className="inline-flex h-11 w-11 items-center justify-center transition-colors disabled:opacity-50"
       style={{ color: 'var(--c-ink-4)' }}
       onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--c-claret)'; }}
       onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--c-ink-4)'; }}

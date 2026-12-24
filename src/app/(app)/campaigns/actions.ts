@@ -5,6 +5,9 @@ import { unstable_rethrow } from 'next/navigation';
 import { z } from 'zod';
 
 import { requireFeatureContext } from '@/lib/auth/features';
+import { refusePaidAction } from '@/lib/campaigns/guards';
+import { removeCampaign } from '@/lib/campaigns/remove-campaign';
+import type { SpendTerms } from '@/lib/campaigns/spend';
 import { publishCampaign } from '@/app/(app)/campaigns/[id]/actions';
 import { featureFlags } from '@/env';
 import { MEDIA_BUCKET } from '@/lib/constants';
@@ -199,7 +202,7 @@ interface ConversionRuleResult {
 const OPTIMISATION_ACTION_SELECT =
   'id, run_id, campaign_id, adset_id, ad_id, action_type, reason, status, severity, error, metrics_snapshot, recommendation_payload, replacement_ad_id, applied_at, created_at, meta_campaigns(*), ad_sets(name), ads:ads!meta_optimisation_actions_ad_id_fkey(name), replacement:ads!meta_optimisation_actions_replacement_ad_id_fkey(status)';
 const LEGACY_OPTIMISATION_ACTION_SELECT =
-  'id, run_id, campaign_id, adset_id, ad_id, action_type, reason, status, error, metrics_snapshot, applied_at, created_at, meta_campaigns(name,status,meta_status,end_date), ad_sets(name), ads:ads!meta_optimisation_actions_ad_id_fkey(name)';
+  'id, run_id, campaign_id, adset_id, ad_id, action_type, reason, status, error, metrics_snapshot, applied_at, created_at, meta_campaigns(name,status,meta_status,end_date,archived_at), ad_sets(name), ads:ads!meta_optimisation_actions_ad_id_fkey(name)';
 
 function validateGeoRadiusMiles(value: number): GeoRadiusMiles {
   if ((VALID_GEO_RADII as readonly number[]).includes(value)) {
@@ -629,7 +632,10 @@ function mapPaidLinkError(error: unknown): Error {
 export async function generateCampaignAction(
   input: GenerateCampaignInput,
 ): Promise<GenerateCampaignSuccess | { error: string }> {
-  const { accountId } = await requireFeatureContext('paidAds');
+  const ctx = await requireFeatureContext('paidAds');
+  const held = await refusePaidAction(ctx, { capability: 'create' });
+  if (held) return { error: held };
+  const { accountId } = ctx;
   const supabase = createServiceSupabaseClient();
 
   // 1. Verify Meta Ads account is connected and setup_complete
@@ -828,7 +834,10 @@ export async function saveCampaignDraft(
   payload: AiCampaignPayload,
   meta: SaveCampaignMeta,
 ): Promise<{ campaignId: string } | { error: string }> {
-  const { accountId } = await requireFeatureContext('paidAds');
+  const ctx = await requireFeatureContext('paidAds');
+  const held = await refusePaidAction(ctx, { capability: 'create' });
+  if (held) return { error: held };
+  const { accountId } = ctx;
   const supabase = createServiceSupabaseClient();
 
   try {
@@ -1003,17 +1012,18 @@ export async function saveCampaignDraft(
 /**
  * Saves a campaign draft then immediately publishes it to Meta Ads Manager.
  *
- * - Save failure: returns { error } — nothing written to DB.
- * - Save success + publish failure: returns { campaignId } — campaign saved as DRAFT.
- *   publishCampaign writes publish_error to DB internally.
- * - Save success + publish success: returns { campaignId } — campaign is ACTIVE.
+ * - Save failure: returns { error }, nothing written to the database.
+ * - Save success, publish failure: returns { campaignId, publishError }. The draft is kept
+ *   and publishCampaign has saved the reason on it.
+ * - Both succeed: returns { campaignId }.
  *
- * Always redirect to /campaigns/[campaignId] unless { error } is returned.
+ * Always go to /campaigns/[campaignId] unless { error } is returned.
  */
 export async function saveAndPublishCampaign(
   payload: AiCampaignPayload,
   meta: SaveCampaignMeta,
-): Promise<{ campaignId: string } | { error: string }> {
+  confirmed: SpendTerms,
+): Promise<{ campaignId: string; publishError?: string } | { error: string }> {
   // saveCampaignDraft re-verifies auth via requireAuthContext internally.
   const saveResult = await saveCampaignDraft(payload, meta);
 
@@ -1022,12 +1032,9 @@ export async function saveAndPublishCampaign(
   }
 
   const { campaignId } = saveResult;
+  const published = await publishCampaign(campaignId, confirmed);
 
-  // Publish inline. publishCampaign owns publish_error writes on both failure
-  // and success, so no additional DB write is needed here.
-  await publishCampaign(campaignId);
-
-  return { campaignId };
+  return published.error ? { campaignId, publishError: published.error } : { campaignId };
 }
 
 // ---------------------------------------------------------------------------
@@ -1172,7 +1179,10 @@ export async function createFoodBookingCampaign(
     return { error: 'Food booking campaigns are not enabled.' };
   }
 
-  const { accountId } = await requireFeatureContext('paidAds');
+  const ctx = await requireFeatureContext('paidAds');
+  const held = await refusePaidAction(ctx, { capability: 'create' });
+  if (held) return { error: held };
+  const { accountId } = ctx;
   const supabase = createServiceSupabaseClient();
 
   try {
@@ -1452,8 +1462,15 @@ export async function createFoodBookingCampaign(
  */
 export async function getCampaigns(): Promise<Campaign[]> {
   const { accountId } = await requireFeatureContext('paidAds');
-  const supabase = createServiceSupabaseClient();
+  const campaigns = await loadAllCampaigns(createServiceSupabaseClient(), accountId);
+  return campaigns.filter((campaign) => !campaign.archivedAt);
+}
 
+/** Removed campaigns included: only booking attribution and past spend may use this. */
+async function loadAllCampaigns(
+  supabase: ReturnType<typeof createServiceSupabaseClient>,
+  accountId: string,
+): Promise<Campaign[]> {
   const { data, error } = await supabase
     .from('meta_campaigns')
     .select('*')
@@ -1461,9 +1478,7 @@ export async function getCampaigns(): Promise<Campaign[]> {
     .order('created_at', { ascending: false });
 
   if (error) throw error;
-  if (!data) return [];
-
-  return data.map(dbRowToCampaign);
+  return (data ?? []).map(dbRowToCampaign);
 }
 
 // ---------------------------------------------------------------------------
@@ -1482,6 +1497,7 @@ export async function getCampaignWithTree(campaignId: string): Promise<Campaign 
     .select('*, ad_sets ( *, ads (*) )')
     .eq('id', campaignId)
     .eq('account_id', accountId)
+    .is('archived_at', null)
     .single<CampaignDbRowWithTree>();
 
   if (error) throw error;
@@ -1498,7 +1514,8 @@ export async function getCampaignWithTree(campaignId: string): Promise<Campaign 
   // Dedup context is ALL of the account's campaigns (not just this one) so a booking event shared
   // by several campaigns is credited to a single campaign consistently on the list and the detail
   // page (see buildBlendedBookingSignals — R9).
-  const accountCampaigns = await getCampaigns();
+  // Removed campaigns stay in, so their bookings are not credited to another campaign.
+  const accountCampaigns = await loadAllCampaigns(supabase, accountId);
   const firstPartyBookingStats = await loadDashboardFirstPartyBookingStats(supabase, accountId, accountCampaigns);
   const stats = firstPartyBookingStats.get(campaign.id);
   if (!stats) return campaign;
@@ -1661,8 +1678,9 @@ export async function syncCampaignDashboardPerformance(): Promise<{ success: tru
     .from('meta_campaigns')
     .select('id')
     .eq('account_id', accountId)
+    .is('archived_at', null)
     .not('meta_campaign_id', 'is', null)
-    .in('status', ['ACTIVE', 'PAUSED']);
+    .in('status', ['ACTIVE', 'PAUSED', 'NEEDS_ATTENTION']);
 
   if (error) {
     return { error: error.message, synced: 0, failed: 0 };
@@ -1673,8 +1691,9 @@ export async function syncCampaignDashboardPerformance(): Promise<{ success: tru
 
   for (const campaign of campaigns ?? []) {
     try {
-      await syncMetaCampaignPerformance(campaign.id, { accountId, supabase });
-      synced++;
+      const result = await syncMetaCampaignPerformance(campaign.id, { accountId, supabase });
+      if (result?.failed) failed++;
+      else synced++;
     } catch (syncError) {
       failed++;
       console.error('[syncCampaignDashboardPerformance] Failed to sync campaign:', campaign.id, syncError);
@@ -1781,7 +1800,10 @@ interface ApplyRecommendationAdAccountRow {
 export async function applyOptimisationRecommendation(
   actionId: string,
 ): Promise<{ success: true; replacementAdId?: string } | { error: string }> {
-  const { accountId, user } = await requireFeatureContext('paidAds');
+  const ctx = await requireFeatureContext('paidAds');
+  const held = await refusePaidAction(ctx, { capability: 'create' });
+  if (held) return { error: held };
+  const { accountId, user } = ctx;
   const supabase = createServiceSupabaseClient();
 
   const { data: action, error: actionError } = await supabase
@@ -1821,6 +1843,7 @@ export async function applyOptimisationRecommendation(
         .select('*')
         .eq('id', action.campaign_id)
         .eq('account_id', accountId)
+        .is('archived_at', null)
         .maybeSingle<ApplyRecommendationCampaignRow>(),
     ]);
 
@@ -2167,7 +2190,10 @@ interface ActivateReplacementAdRow {
 export async function activateOptimisationReplacementAd(
   actionId: string,
 ): Promise<{ success: true } | { error: string }> {
-  const { accountId, user } = await requireFeatureContext('paidAds');
+  const ctx = await requireFeatureContext('paidAds');
+  const refused = await refusePaidAction(ctx, { owner: true, capability: 'publish' });
+  if (refused) return { error: refused };
+  const { accountId, user } = ctx;
   const supabase = createServiceSupabaseClient();
 
   const { data: action, error: actionError } = await supabase
@@ -2189,6 +2215,7 @@ export async function activateOptimisationReplacementAd(
       .select('*')
       .eq('id', action.campaign_id)
       .eq('account_id', accountId)
+      .is('archived_at', null)
       .maybeSingle<{ id: string; controlled_test?: boolean | null }>(),
     supabase
       .from('ads')
@@ -2281,6 +2308,7 @@ export async function setCampaignControlledTest(
     .update({ controlled_test: enabled })
     .eq('id', campaignId)
     .eq('account_id', accountId)
+    .is('archived_at', null)
     .select('id')
     .maybeSingle<{ id: string }>();
 
@@ -2379,25 +2407,20 @@ async function skipRecommendation(
 // ---------------------------------------------------------------------------
 
 /**
- * Deletes a campaign (and its cascaded ad_sets/ads) by ID.
- * Only permits deletion of campaigns belonging to the authenticated account.
+ * Removes a campaign. One that reached Meta is stopped there first and then hidden; see
+ * removeCampaign. Owners only. Never held back by billing: it stops spend.
  */
 export async function deleteCampaign(
   campaignId: string,
 ): Promise<{ success: true } | { error: string }> {
-  const { accountId } = await requireFeatureContext('paidAds');
-  const supabase = createServiceSupabaseClient();
+  const ctx = await requireFeatureContext('paidAds');
+  const refused = await refusePaidAction(ctx, { owner: true });
+  if (refused) return { error: refused };
 
-  const { error } = await supabase
-    .from('meta_campaigns')
-    .delete()
-    .eq('id', campaignId)
-    .eq('account_id', accountId);
-
-  if (error) return { error: error.message };
-
+  const result = await removeCampaign(createServiceSupabaseClient(), ctx.accountId, campaignId);
   revalidatePath('/campaigns');
-  return { success: true };
+  revalidatePath(`/campaigns/${campaignId}`);
+  return result;
 }
 
 /**
@@ -2469,6 +2492,7 @@ interface CampaignDbRow {
   metrics_conversion_rate: number | string | null;
   last_synced_at: string | null;
   created_at: string;
+  archived_at?: string | null;
 }
 
 interface AdDbRow {
@@ -2555,6 +2579,7 @@ interface OptimisationActionCampaignRef {
   end_date?: string | null;
   source_snapshot?: Record<string, unknown> | null;
   controlled_test?: boolean | null;
+  archived_at?: string | null;
 }
 
 interface OptimisationActionDbRow {
@@ -2653,6 +2678,7 @@ function dbRowToCampaign(row: CampaignDbRow): Campaign {
     status: row.status as CampaignStatus,
     metaStatus: row.meta_status,
     publishError: row.publish_error ?? null,
+    archivedAt: row.archived_at ? new Date(row.archived_at) : null,
     specialAdCategory: row.special_ad_category as SpecialAdCategory,
     campaignKind: (row.campaign_kind ?? 'event') as PaidCampaignKind,
     sourceType: row.source_type,
@@ -2764,10 +2790,11 @@ function plannedRewriteCopyProblems(row: OptimisationActionDbRow): string[] {
 function isOptimisationActionForFinishedCampaign(row: OptimisationActionDbRow): boolean {
   const campaign = firstNested(row.meta_campaigns);
   if (!campaign) return false;
+  if (campaign.archived_at) return true;
 
   const status = campaign.status?.trim().toUpperCase() ?? null;
   const metaStatus = campaign.meta_status?.trim().toUpperCase() ?? null;
-  if (status === 'ARCHIVED' || metaStatus === 'ARCHIVED' || metaStatus === 'DELETED') return true;
+  if (status === 'ARCHIVED' || status === 'COMPLETED' || metaStatus === 'ARCHIVED' || metaStatus === 'DELETED') return true;
   if (!campaign.end_date || status === 'DRAFT') return false;
 
   return campaign.end_date < dateOnly(new Date());

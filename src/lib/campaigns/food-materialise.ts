@@ -164,6 +164,7 @@ interface MaterialiseCampaignRow {
   status: string;
   destination_url: string | null;
   source_snapshot: Record<string, unknown> | null;
+  archived_at?: string | null;
 }
 
 interface MaterialiseAdRow {
@@ -285,7 +286,7 @@ export async function materialiseFoodWindowsForCampaign(
   const { data: campaign, error: campaignError } = await supabase
     .from('meta_campaigns')
     .select(
-      'id, account_id, meta_campaign_id, name, budget_amount, campaign_kind, status, destination_url, source_snapshot',
+      'id, account_id, meta_campaign_id, name, budget_amount, campaign_kind, status, destination_url, source_snapshot, archived_at',
     )
     .eq('id', options.campaignId)
     .maybeSingle<MaterialiseCampaignRow>();
@@ -295,7 +296,7 @@ export async function materialiseFoodWindowsForCampaign(
 
   // Only act on active, published food_booking campaigns. Anything else is a safe no-op.
   if (campaign.campaign_kind !== 'food_booking') return empty;
-  if (campaign.status !== 'ACTIVE' || !campaign.meta_campaign_id) return empty;
+  if (campaign.status !== 'ACTIVE' || !campaign.meta_campaign_id || campaign.archived_at) return empty;
 
   const brief = parseBrief(campaign.source_snapshot);
   if (!brief) return empty;

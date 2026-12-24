@@ -1,4 +1,5 @@
 import { getMetaGraphApiBase } from '@/lib/meta/graph';
+import { metaFetch, META_TIMEOUT_MS } from '@/lib/meta/graph-client';
 
 // ─── Error class ─────────────────────────────────────────────────────────────
 
@@ -198,6 +199,8 @@ export interface CampaignInsights {
   costPerConversion: number;
   conversionRate: number;
   status: string;
+  /** What Meta says the object is actually doing, as opposed to how it is set. */
+  effectiveStatus?: string;
 }
 
 export interface MetaInsightsOptions {
@@ -272,13 +275,13 @@ async function metaPost<T>(
     formBody.set(key, typeof value === 'object' ? JSON.stringify(value) : String(value));
   }
 
-  const res = await fetch(url, {
+  const { res, json: responseBody } = await metaFetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: formBody.toString(),
   });
 
-  const json = await res.json() as MetaErrorPayload;
+  const json = responseBody as MetaErrorPayload;
 
   if (!res.ok || json?.error) {
     const { message, code, subcode, userTitle, userMessage } = extractMetaError(json);
@@ -297,8 +300,8 @@ async function metaGet<T>(
   const searchParams = new URLSearchParams({ access_token: accessToken, ...params });
   const url = `${base}${path}?${searchParams.toString()}`;
 
-  const res = await fetch(url, { method: 'GET' });
-  const json = await res.json() as MetaErrorPayload;
+  const { res, json: body } = await metaFetch(url, { method: 'GET' });
+  const json = body as MetaErrorPayload;
 
   if (!res.ok || json?.error) {
     const { message, code, subcode, userTitle, userMessage } = extractMetaError(json);
@@ -341,7 +344,7 @@ export async function createMetaCampaign(
   if (useCampaignBudgetOptimization) {
     body.is_adset_budget_sharing_enabled = true;
     if (lifetimeBudget !== undefined) {
-      // Meta requires a campaign end_time whenever a lifetime budget is set; fail fast
+      // Meta requires a campaign stop_time whenever a lifetime budget is set; fail fast
       // (mirroring createMetaAdSet) rather than sending a request Meta will reject.
       if (!endTime) {
         throw new MetaApiError(
@@ -350,7 +353,8 @@ export async function createMetaCampaign(
         );
       }
       body.lifetime_budget = Math.round(lifetimeBudget * 100);
-      body.end_time = endTime;
+      // A campaign's end is stop_time; end_time belongs to ad sets.
+      body.stop_time = endTime;
     } else if (dailyBudget !== undefined) {
       body.daily_budget = Math.round(dailyBudget * 100);
     }
@@ -600,7 +604,11 @@ export async function uploadMetaImage(
   imageUrl: string,
 ): Promise<{ hash: string }> {
   // Fetch the image and convert to base64
-  const imageRes = await fetch(imageUrl);
+  const imageRes = await fetch(imageUrl, { signal: AbortSignal.timeout(META_TIMEOUT_MS) });
+  // An error page must never be uploaded as the ad's picture.
+  if (!imageRes.ok) {
+    throw new MetaApiError(`Could not load the ad image (${imageRes.status}).`, 0);
+  }
   const arrayBuffer = await imageRes.arrayBuffer();
   const base64 = Buffer.from(arrayBuffer).toString('base64');
 
@@ -1079,6 +1087,53 @@ export async function setMetaObjectStatus(
   );
 }
 
+/** How one object is set and what it is doing, read with one GET. */
+export async function readMetaObjectStatus(
+  objectId: string,
+  accessToken: string,
+): Promise<{ status: string | null; effectiveStatus: string | null }> {
+  const response = await metaGet<Record<string, unknown>>(`/${objectId}`, accessToken, {
+    fields: 'status,effective_status',
+  });
+  return {
+    status: asTrimmedString(response.status),
+    effectiveStatus: asTrimmedString(response.effective_status),
+  };
+}
+
+/** Change the budget (major units, pounds) or end time of a campaign or ad set. */
+export async function updateMetaBudget(
+  objectId: string,
+  accessToken: string,
+  change: { dailyBudget?: number; lifetimeBudget?: number; endTime?: string },
+): Promise<void> {
+  const body: Record<string, unknown> = {};
+  if (change.dailyBudget !== undefined) body.daily_budget = Math.round(change.dailyBudget * 100);
+  if (change.lifetimeBudget !== undefined) body.lifetime_budget = Math.round(change.lifetimeBudget * 100);
+  if (change.endTime !== undefined) body.end_time = change.endTime;
+  await metaPost<Record<string, unknown>>(`/${objectId}`, accessToken, body);
+}
+
+/**
+ * The budget (in pence) and end time Meta holds. A campaign calls its end `stop_time` and an
+ * ad set `end_time`, and Meta rejects a request for a field the object does not have.
+ */
+export async function readMetaBudget(
+  objectId: string,
+  accessToken: string,
+  type: 'campaign' | 'adset',
+): Promise<{ dailyBudgetMinor: number | null; lifetimeBudgetMinor: number | null; endTime: string | null }> {
+  const endField = type === 'campaign' ? 'stop_time' : 'end_time';
+  const response = await metaGet<Record<string, unknown>>(`/${objectId}`, accessToken, {
+    fields: `daily_budget,lifetime_budget,${endField}`,
+  });
+  return {
+    dailyBudgetMinor: normaliseMetaNumber(response.daily_budget),
+    lifetimeBudgetMinor: normaliseMetaNumber(response.lifetime_budget),
+    endTime: asTrimmedString(response[endField]),
+  };
+}
+
 export async function fetchMetaObjectInsights(
   objectId: string,
   accessToken: string,
@@ -1158,6 +1213,7 @@ export async function fetchMetaObjectInsights(
     costPerConversion,
     conversionRate,
     status: campaignResult.status ?? campaignResult.effective_status ?? campaignResult.configured_status ?? 'UNKNOWN',
+    effectiveStatus: campaignResult.effective_status,
   };
 }
 

@@ -20,17 +20,29 @@ function selectBuilder(data: unknown, error: { message: string } | null = null) 
   const builder = {
     select: vi.fn(() => builder),
     eq: vi.fn(() => builder),
+    is: vi.fn(() => builder),
     maybeSingle: vi.fn(async () => ({ data, error })),
     single: vi.fn(async () => ({ data, error })),
   };
   return builder;
 }
 
+/** A write whose filters are chained and which resolves when awaited. */
+function writeChain(filters: Array<[string, unknown]> = [], error: { message: string } | null = null) {
+  const chain = {
+    eq: vi.fn((column: string, value: unknown) => (filters.push([column, value]), chain)),
+    is: vi.fn(() => chain),
+    or: vi.fn(() => chain),
+    then: (resolve: (value: unknown) => unknown) => Promise.resolve({ error }).then(resolve),
+  };
+  return chain;
+}
+
 function updateBuilder(table: string, updates: Array<{ table: string; payload: Record<string, unknown> }>) {
   return {
     update: vi.fn((payload: Record<string, unknown>) => {
       updates.push({ table, payload });
-      return { eq: vi.fn(async () => ({ error: null })) };
+      return writeChain();
     }),
   };
 }
@@ -97,7 +109,7 @@ describe('syncMetaCampaignPerformance', () => {
       supabase: supabase as never,
     });
 
-    expect(result).toEqual({ campaignSynced: true, adSetsSynced: 1, adsSynced: 1 });
+    expect(result).toEqual({ campaignSynced: true, adSetsSynced: 1, adsSynced: 1, failed: 0, });
     expect(fetchMetaObjectInsights).toHaveBeenNthCalledWith(1, 'meta-campaign-1', 'token', {
       since: '2026-04-01',
       until: '2026-04-10',
@@ -238,7 +250,7 @@ describe('syncMetaCampaignPerformance', () => {
         supabase: supabase as never,
       });
 
-      expect(result).toEqual({ campaignSynced: true, adSetsSynced: 1, adsSynced: 2 });
+      expect(result).toEqual({ campaignSynced: true, adSetsSynced: 1, adsSynced: 2, failed: 0, });
       // Both ads still had their snapshot metrics updated…
       expect(updates.filter((update) => update.table === 'ads')).toHaveLength(2);
       // …and both history appends were attempted (the second succeeded).
@@ -284,13 +296,7 @@ function statusUpdateBuilder(
     update: vi.fn((payload: Record<string, unknown>) => {
       const filters: Array<[string, unknown]> = [];
       calls.push({ payload, filters });
-      const chain = {
-        eq: vi.fn((column: string, value: unknown) => {
-          filters.push([column, value]);
-          return filters.length === 3 ? Promise.resolve({ error }) : chain;
-        }),
-      };
-      return chain;
+      return writeChain(filters, error);
     }),
   };
 }
@@ -313,7 +319,7 @@ describe('a campaign paused or switched back on in Ads Manager', () => {
           meta_campaign_id: 'meta-campaign-1',
           status: appStatus,
           start_date: '2026-09-11',
-          end_date: '2026-10-16',
+          end_date: '2999-10-16',
           ad_sets: [],
         }),
         updateBuilder('meta_campaigns', updates),

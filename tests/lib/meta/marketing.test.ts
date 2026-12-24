@@ -103,8 +103,9 @@ describe('createMetaCampaign', () => {
     expect(body.get('is_adset_budget_sharing_enabled')).toBe('true');
     expect(body.get('lifetime_budget')).toBe('20000');
     expect(body.get('daily_budget')).toBeNull();
-    // Meta requires a campaign end_time alongside a lifetime budget.
-    expect(body.get('end_time')).toBe('2026-06-15T23:00:00.000Z');
+    // Meta requires a campaign stop_time alongside a lifetime budget; end_time is an ad set field.
+    expect(body.get('stop_time')).toBe('2026-06-15T23:00:00.000Z');
+    expect(body.get('end_time')).toBeNull();
   });
 
   it('throws when a CBO lifetime budget is requested without a campaign end_time', async () => {
@@ -732,7 +733,7 @@ describe('readMetaAdForLaunch', () => {
 
     expect(vi.mocked(global.fetch)).toHaveBeenCalledTimes(1);
     const [url, init] = vi.mocked(global.fetch).mock.calls[0];
-    expect(init).toEqual({ method: 'GET' });
+    expect(init).toEqual(expect.objectContaining({ method: 'GET' }));
     const parsed = new URL(String(url));
     expect(parsed.pathname).toBe('/v24.0/ad_1');
     const fields = parsed.searchParams.get('fields') ?? '';
@@ -1143,6 +1144,7 @@ describe('fetchMetaObjectInsights', () => {
       } as Response);
 
     await expect(fetchMetaObjectInsights('object_123', 'token')).resolves.toEqual({
+      effectiveStatus: 'PAUSED',
       spend: 12,
       impressions: 500,
       reach: 400,

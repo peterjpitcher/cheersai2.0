@@ -39,6 +39,7 @@ vi.mock('@/lib/supabase/service', () => ({
         const query = {
           select: () => query,
           eq: () => query,
+          is: () => query,
           not: () => query,
           in: async () => ({ data: [], error: null }),
         };

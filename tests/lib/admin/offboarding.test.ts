@@ -97,6 +97,7 @@ function query(table: string) {
     },
     eq: (c: string, v: unknown) => (preds.push((r) => r[c] === v), q),
     neq: (c: string, v: unknown) => (preds.push((r) => r[c] !== v), q),
+    is: (c: string, v: unknown) => (preds.push((r) => (r[c] ?? null) === v), q),
     in: (c: string, vs: unknown[]) => (preds.push((r) => vs.includes(r[c])), q),
     // Each or() is its own predicate, so two or() calls are ANDed as PostgREST does.
     or: (filter: string) => (preds.push(orPredicate(filter)), q),

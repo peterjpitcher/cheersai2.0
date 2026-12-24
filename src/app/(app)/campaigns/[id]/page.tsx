@@ -11,6 +11,13 @@ import {
 } from '@/lib/campaigns/performance-matrix';
 import type { AdSet, Campaign, CampaignObjective, CampaignPerformanceMetrics, CampaignStatus, OptimisationActionSummary } from '@/types/campaigns';
 import { CampaignActions } from '@/features/campaigns/CampaignActions';
+import { BudgetEditor } from '@/features/campaigns/BudgetEditor';
+import { DraftImagePicker } from '@/features/campaigns/DraftImagePicker';
+import { isOwner } from '@/lib/auth/roles';
+import { requireAuthContext } from '@/lib/auth/server';
+import { describeSpend } from '@/lib/campaigns/spend';
+import { campaignHasFinished, isOnAtMeta } from '@/lib/campaigns/dashboard';
+import { listMediaAssets } from '@/lib/library/data';
 import {
   activateOptimisationReplacementAd,
   applyOptimisationRecommendation,
@@ -36,11 +43,23 @@ const STATUS_STYLES: Record<CampaignStatus, { bg: string; fg: string }> = {
   ACTIVE: { bg: 'var(--c-status-posted-bg)', fg: 'var(--c-status-posted-fg)' },
   PAUSED: { bg: 'var(--c-status-scheduled-bg)', fg: 'var(--c-status-scheduled-fg)' },
   ARCHIVED: { bg: 'var(--c-paper-2)', fg: 'var(--c-ink-3)' },
+  NEEDS_ATTENTION: { bg: 'var(--c-claret-soft)', fg: 'var(--c-claret)' },
+  COMPLETED: { bg: 'var(--c-paper-2)', fg: 'var(--c-ink-3)' },
+};
+
+const STATUS_LABELS: Record<CampaignStatus, string> = {
+  DRAFT: 'Draft',
+  ACTIVE: 'Active',
+  PAUSED: 'Paused',
+  ARCHIVED: 'Archived',
+  NEEDS_ATTENTION: 'Needs attention',
+  COMPLETED: 'Finished',
 };
 
 export default async function CampaignDetailPage({ params }: CampaignDetailPageProps) {
   const { id } = await params;
-  const [campaign, optimisationActions] = await Promise.all([
+  const [ctx, campaign, optimisationActions] = await Promise.all([
+    requireAuthContext(),
     getCampaignWithTree(id),
     getCampaignOptimisationActions(id),
   ]);
@@ -63,18 +82,47 @@ export default async function CampaignDetailPage({ params }: CampaignDetailPageP
       if (ads.length === 0) return false;
       return ads.every((ad) => !ad.mediaAssetId);
     });
+  const owner = isOwner(ctx);
+  const finished = campaignHasFinished(campaign);
+  const metaOn = isOnAtMeta(campaign.metaStatus);
+  const statusLabel = finished && (campaign.status === 'ACTIVE' || campaign.status === 'PAUSED')
+    ? (metaOn ? 'Finished, Meta still reports it on' : 'Finished')
+    : STATUS_LABELS[campaign.status];
+  const isDraft = campaign.status === 'DRAFT';
+  const missingImages = isDraft && adSets.some(
+    (adSet) => !adSet.adsetMediaAssetId && (adSet.ads ?? []).some((ad) => !ad.mediaAssetId),
+  );
+  const images = missingImages
+    ? (await listMediaAssets({ excludeTags: ['Tournament'] })).filter((asset) => asset.mediaType === 'image')
+    : [];
+  const terms = {
+    budgetType: campaign.budgetType,
+    budgetAmount: campaign.budgetAmount,
+    startDate: campaign.startDate,
+    endDate: campaign.endDate,
+  };
+  // A finished campaign can only be extended, which only an evergreen one allows.
+  const canEditBudget = owner && !(finished && campaign.campaignKind !== 'evergreen') && (
+    (isDraft && !campaign.metaCampaignId) ||
+    (Boolean(campaign.metaCampaignId) && (campaign.status === 'ACTIVE' || campaign.status === 'PAUSED')) ||
+    (campaign.status === 'COMPLETED' && campaign.campaignKind === 'evergreen')
+  );
 
   return (
     <div className="flex flex-col gap-6 font-sans">
       <PageHeader
         title={campaign.name}
-        description={`${objectiveLabel} · ${campaign.status.charAt(0) + campaign.status.slice(1).toLowerCase()}`}
+        description={`${objectiveLabel} · ${statusLabel}`}
         action={
           <CampaignActions
             campaignId={campaign.id}
             status={campaign.status}
-            publishError={campaign.publishError ?? null}
             hasMetaCampaign={Boolean(campaign.metaCampaignId)}
+            isOwner={owner}
+            terms={terms}
+            campaignKind={campaign.campaignKind}
+            finished={finished}
+            metaOn={metaOn}
           />
         }
       />
@@ -85,16 +133,10 @@ export default async function CampaignDetailPage({ params }: CampaignDetailPageP
           className="inline-block rounded-full px-3 py-1 text-xs font-semibold"
           style={{ backgroundColor: statusStyle.bg, color: statusStyle.fg }}
         >
-          {campaign.status.charAt(0) + campaign.status.slice(1).toLowerCase()}
+          {statusLabel}
         </span>
         <span className="text-sm" style={{ color: 'var(--c-ink-3)' }}>
-          {campaign.budgetType === 'DAILY'
-            ? `£${campaign.budgetAmount}/day`
-            : `£${campaign.budgetAmount} total`}
-        </span>
-        <span className="text-sm" style={{ color: 'var(--c-ink-3)' }}>
-          {campaign.startDate}
-          {campaign.endDate ? ` – ${campaign.endDate}` : ' onwards'}
+          {describeSpend(terms, campaign.campaignKind)}
         </span>
         <span className="text-sm capitalize" style={{ color: 'var(--c-ink-3)' }}>
           {campaign.campaignKind}
@@ -107,9 +149,18 @@ export default async function CampaignDetailPage({ params }: CampaignDetailPageP
         </span>
       </div>
 
+      {canEditBudget && (
+        <BudgetEditor
+          campaignId={campaign.id}
+          terms={terms}
+          campaignKind={campaign.campaignKind}
+          canChangeEndDate={campaign.campaignKind === 'evergreen'}
+        />
+      )}
+
       <PerformanceMatrix campaign={campaign} adSets={adSets} />
       {campaign.metaCampaignId && campaign.controlledTest !== undefined && <ControlledTestPanel campaign={campaign} />}
-      <OptimisationHistory actions={optimisationActions} />
+      <OptimisationHistory actions={optimisationActions} isOwner={owner} />
 
       {campaign.destinationUrl && (
         <p className="break-all text-xs" style={{ color: 'var(--c-ink-3)' }}>
@@ -123,9 +174,10 @@ export default async function CampaignDetailPage({ params }: CampaignDetailPageP
         </p>
       )}
 
-      {/* Publish error panel — shown when save succeeded but Meta publish failed */}
-      {campaign.status === 'DRAFT' && campaign.publishError && (
+      {/* Why the campaign did not publish, or what needs checking */}
+      {campaign.publishError && (
         <div
+          role="alert"
           className="px-4 py-3"
           style={{
             borderRadius: 'var(--r-xl)',
@@ -134,16 +186,13 @@ export default async function CampaignDetailPage({ params }: CampaignDetailPageP
           }}
         >
           <p className="eyebrow mb-1" style={{ color: 'var(--c-claret)' }}>
-            Publishing failed
+            {isDraft ? 'Publishing failed' : 'Needs attention'}
           </p>
-          <p className="text-sm" style={{ color: 'var(--c-claret)' }}>{campaign.publishError}</p>
-          <p className="mt-1 text-xs" style={{ color: 'var(--c-claret)' }}>
-            Your campaign has been saved. Use the &ldquo;Retry Publish&rdquo; button to try again.
-          </p>
+          <p className="break-words text-sm" style={{ color: 'var(--c-claret)' }}>{campaign.publishError}</p>
         </div>
       )}
 
-      {hasNoCreatives && (
+      {missingImages && (
         <div
           className="px-4 py-3"
           style={{
@@ -156,8 +205,9 @@ export default async function CampaignDetailPage({ params }: CampaignDetailPageP
             No images assigned
           </p>
           <p className="text-sm" style={{ color: 'var(--c-ink)' }}>
-            All ads in this campaign are missing images. Publishing is blocked until images are assigned.
+            {hasNoCreatives ? 'All ads in this campaign are missing images.' : 'Some ads are missing images.'} Publishing is blocked until every ad has one.
           </p>
+          <DraftImagePicker campaignId={campaign.id} images={images.map((image) => ({ id: image.id, fileName: image.fileName }))} />
         </div>
       )}
 
@@ -249,7 +299,7 @@ export default async function CampaignDetailPage({ params }: CampaignDetailPageP
   );
 }
 
-function OptimisationHistory({ actions }: { actions: OptimisationActionSummary[] }) {
+function OptimisationHistory({ actions, isOwner }: { actions: OptimisationActionSummary[]; isOwner: boolean }) {
   if (actions.length === 0) return null;
 
   return (
@@ -282,7 +332,7 @@ function OptimisationHistory({ actions }: { actions: OptimisationActionSummary[]
               </span>
             </div>
             <p className="mt-1 text-sm" style={{ color: 'var(--c-ink-3)' }}>{action.reason}</p>
-            <DetailRecommendationPreview action={action} />
+            <DetailRecommendationPreview action={action} isOwner={isOwner} />
             {action.error && <p className="mt-1 text-sm" style={{ color: 'var(--c-claret)' }}>{action.error}</p>}
           </div>
         ))}
@@ -355,7 +405,7 @@ function ControlledTestPanel({ campaign }: { campaign: Campaign }) {
   );
 }
 
-function DetailRecommendationPreview({ action }: { action: OptimisationActionSummary }) {
+function DetailRecommendationPreview({ action, isOwner }: { action: OptimisationActionSummary; isOwner: boolean }) {
   const proposed = readProposedCopy(action.recommendationPayload);
   if (action.actionType !== 'copy_rewrite' || !proposed) return null;
   const current = readCurrentCopy(action.recommendationPayload);
@@ -413,7 +463,7 @@ function DetailRecommendationPreview({ action }: { action: OptimisationActionSum
           Replacement ad created paused. It stays off while this campaign is a controlled test.
         </p>
       )}
-      {action.replacementAdId && action.replacementAdStatus === 'PAUSED' && !action.campaignControlledTest && (
+      {action.replacementAdId && action.replacementAdStatus === 'PAUSED' && !action.campaignControlledTest && isOwner && (
         <form action={activateOptimisationReplacementAdFormAction} className="mt-2">
           <p className="mb-2 text-xs" style={{ color: 'var(--c-ink-3)' }}>
             Replacement ad created paused. Check it, then switch it on.

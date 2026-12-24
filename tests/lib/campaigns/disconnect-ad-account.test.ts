@@ -102,6 +102,10 @@ function query(table: string) {
       preds.push((r) => r[c] === v);
       return q;
     },
+    is: (c: string, v: unknown) => {
+      preds.push((r) => (r[c] ?? null) === v);
+      return q;
+    },
     in: (c: string, vs: unknown[]) => {
       preds.push((r) => vs.includes(r[c]));
       return q;

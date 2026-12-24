@@ -236,6 +236,7 @@ export async function runMetaCampaignOptimisation({
         ].join(', '),
       )
       .eq('account_id', accountId)
+      .is('archived_at', null)
       .eq('status', 'ACTIVE')
       .not('meta_campaign_id', 'is', null);
 
@@ -1364,8 +1365,11 @@ function hasMateriallyStrongerSibling(ad: OptimisationAdRow, siblings: Optimisat
   });
 }
 
+/** Meta's effective status also says things like "with issues"; only these mean not running. */
+const NOT_RUNNING = new Set(['PAUSED', 'CAMPAIGN_PAUSED', 'ADSET_PAUSED', 'ARCHIVED', 'DELETED', 'DISAPPROVED']);
+
 function isActiveObject(row: { status: string; meta_status: string | null }): boolean {
-  return row.status === 'ACTIVE' && (row.meta_status === null || row.meta_status === 'ACTIVE');
+  return row.status === 'ACTIVE' && !NOT_RUNNING.has(row.meta_status ?? '');
 }
 
 function hasCampaignFinished(
@@ -1373,7 +1377,7 @@ function hasCampaignFinished(
 ): boolean {
   const status = campaign.status.trim().toUpperCase();
   const metaStatus = campaign.meta_status?.trim().toUpperCase() ?? null;
-  if (status === 'ARCHIVED' || metaStatus === 'ARCHIVED' || metaStatus === 'DELETED') return true;
+  if (status === 'ARCHIVED' || status === 'COMPLETED' || metaStatus === 'ARCHIVED' || metaStatus === 'DELETED') return true;
   if (!campaign.end_date || status === 'DRAFT') return false;
   return campaign.end_date < dateOnly(new Date());
 }

@@ -387,7 +387,7 @@ export interface ChallengerAdRow {
 }
 
 const CAMPAIGN_COLUMNS =
-  'id, account_id, name, status, meta_campaign_id, campaign_kind, controlled_test, destination_url, source_snapshot, end_date';
+  'id, account_id, name, status, meta_campaign_id, campaign_kind, controlled_test, destination_url, source_snapshot, end_date, archived_at';
 const AD_SET_COLUMNS = 'id, campaign_id, name, meta_adset_id, adset_media_asset_id';
 const AD_COLUMNS =
   'id, adset_id, name, headline, primary_text, description, cta, angle, media_asset_id, creative_format, creative_variant_key, utm_content_key, meta_ad_id, meta_creative_id, status, meta_status';
@@ -653,7 +653,7 @@ export function detectChallengerStage(
   snapshot: Record<string, unknown> | null | undefined,
 ): ChallengerStage {
   if (!row) return 'S0';
-  if (row.meta_ad_id) return row.status === 'ACTIVE' && row.meta_status === 'ACTIVE' ? 'S6' : 'S4';
+  if (row.meta_ad_id) return row.status === 'ACTIVE' ? 'S6' : 'S4';
   if (row.meta_creative_id) return 'S3';
   if (findSnapshotVariants(snapshot, row.utm_content_key).length > 0) return 'S2';
   return 'S1';
@@ -1017,7 +1017,8 @@ async function loadCampaignRecords(
     .eq('account_id', WEEKDAY_ACCOUNT_ID)
     .maybeSingle<CampaignRow>();
   if (campaignError) throw new Error(`the campaign could not be loaded (${campaignError.message})`);
-  if (!campaign) return { campaign: null, adSets: [], ads: [] };
+  // A removed campaign is treated as gone, so nothing is ever added to it.
+  if (!campaign || (campaign as { archived_at?: string | null }).archived_at) return { campaign: null, adSets: [], ads: [] };
 
   // ad_sets and ads have no account_id column. They are scoped through the campaign row above,
   // which was loaded with the account filter, and then through that campaign's ad set ids.

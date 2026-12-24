@@ -51,6 +51,8 @@ import { DeleteCampaignButton } from './DeleteCampaignButton';
 
 interface CampaignDashboardProps {
   dashboard: CampaignDashboardModel;
+  /** Deleting a campaign and switching on a replacement ad are for owners. */
+  isOwner?: boolean;
 }
 
 type ActionTone = DashboardAttentionSeverity | 'success';
@@ -112,7 +114,7 @@ const SEVERITY_RANK: Record<DashboardAttentionSeverity, number> = {
   info: 2,
 };
 
-export function CampaignDashboard({ dashboard }: CampaignDashboardProps) {
+export function CampaignDashboard({ dashboard, isOwner = false }: CampaignDashboardProps) {
   if (dashboard.campaigns.length === 0) {
     return (
       <div
@@ -136,7 +138,7 @@ export function CampaignDashboard({ dashboard }: CampaignDashboardProps) {
   return (
     <div className="space-y-5">
       <SummaryMetrics dashboard={dashboard} />
-      <CampaignScoreboard dashboard={dashboard} />
+      <CampaignScoreboard dashboard={dashboard} isOwner={isOwner} />
       <CommandCentre dashboard={dashboard} />
 
       <section className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]">
@@ -148,7 +150,7 @@ export function CampaignDashboard({ dashboard }: CampaignDashboardProps) {
         ? 'grid gap-5 xl:grid-cols-3'
         : 'grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(360px,480px)]'}
       >
-        <RecommendationsPanel actions={dashboard.optimisationActions} />
+        <RecommendationsPanel actions={dashboard.optimisationActions} isOwner={isOwner} />
         <EventBookingInsightsPanel dashboard={dashboard} />
         {featureFlags.foodBooking ? <FoodBookingInsightsPanel dashboard={dashboard} /> : null}
       </section>
@@ -588,7 +590,7 @@ function MiniStat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function CampaignScoreboard({ dashboard }: { dashboard: CampaignDashboardModel }) {
+function CampaignScoreboard({ dashboard, isOwner }: { dashboard: CampaignDashboardModel; isOwner: boolean }) {
   const [showFinished, setShowFinished] = useState(false);
   const sortedCampaigns = [...dashboard.campaigns].sort(compareCampaignScoreboard);
   const openCampaigns = sortedCampaigns.filter((campaign) => !campaign.deliveryStatus.finished);
@@ -707,7 +709,7 @@ function CampaignScoreboard({ dashboard }: { dashboard: CampaignDashboardModel }
                         <Link href={`/campaigns/${campaign.id}`} className="text-xs font-semibold hover:underline" style={{ color: 'var(--c-orange-hi)' }}>
                           Open
                         </Link>
-                        <DeleteCampaignButton campaignId={campaign.id} campaignName={campaign.name} />
+                        {isOwner && <DeleteCampaignButton campaignId={campaign.id} campaignName={campaign.name} />}
                       </div>
                     </td>
                   </tr>
@@ -721,7 +723,7 @@ function CampaignScoreboard({ dashboard }: { dashboard: CampaignDashboardModel }
   );
 }
 
-function RecommendationsPanel({ actions }: { actions: OptimisationActionSummary[] }) {
+function RecommendationsPanel({ actions, isOwner }: { actions: OptimisationActionSummary[]; isOwner: boolean }) {
   const planned = actions.filter((action) => action.status === 'planned');
   const recent = planned.length ? planned : actions.slice(0, 4);
   const approvable = planned.filter(awaitsApproval);
@@ -757,7 +759,7 @@ function RecommendationsPanel({ actions }: { actions: OptimisationActionSummary[
       ) : (
         <div className="divide-y divide-[var(--c-line)]">
           {recent.map((action) => (
-            <RecommendationItem key={action.id} action={action} />
+            <RecommendationItem key={action.id} action={action} isOwner={isOwner} />
           ))}
         </div>
       )}
@@ -765,7 +767,7 @@ function RecommendationsPanel({ actions }: { actions: OptimisationActionSummary[
   );
 }
 
-function RecommendationItem({ action }: { action: OptimisationActionSummary }) {
+function RecommendationItem({ action, isOwner }: { action: OptimisationActionSummary; isOwner: boolean }) {
   return (
     <div className="px-4 py-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -799,7 +801,7 @@ function RecommendationItem({ action }: { action: OptimisationActionSummary }) {
       <p className="mt-1 text-sm" style={{ color: 'var(--c-ink-3)' }}>
         {action.reason}
       </p>
-      <RecommendationPreview action={action} />
+      <RecommendationPreview action={action} isOwner={isOwner} />
       {action.error && (
         <p className="mt-2 text-sm" style={{ color: 'var(--c-claret)' }}>
           {action.error}
@@ -1178,7 +1180,7 @@ function OptimisationHistory({ actions }: { actions: OptimisationActionSummary[]
   );
 }
 
-function RecommendationPreview({ action }: { action: OptimisationActionSummary }) {
+function RecommendationPreview({ action, isOwner }: { action: OptimisationActionSummary; isOwner: boolean }) {
   const proposed = readProposedCopy(action.recommendationPayload);
   if (action.actionType !== 'copy_rewrite' || !proposed) {
     return (
@@ -1243,7 +1245,7 @@ function RecommendationPreview({ action }: { action: OptimisationActionSummary }
                 ? 'Replacement ad created paused. It stays off while this campaign is a controlled test.'
                 : 'Replacement ad created paused. Check it, then switch it on.'}
             </p>
-            {!action.campaignControlledTest && (
+            {!action.campaignControlledTest && isOwner && (
               <DashboardActionButton
                 run={() => activateOptimisationReplacementAd(action.id)}
                 label="Switch on replacement ad"

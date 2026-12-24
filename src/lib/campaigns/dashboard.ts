@@ -1,3 +1,4 @@
+import { DateTime } from 'luxon';
 import {
   EMPTY_EVENT_BOOKING_INSIGHTS,
   type EventBookingInsights,
@@ -10,6 +11,7 @@ import {
   sortAdSetsByStartDate,
   sortAdsByPerformance,
 } from '@/lib/campaigns/performance-matrix';
+import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import type {
   Ad,
   AdSet,
@@ -136,20 +138,26 @@ export function buildCampaignDashboard(
     };
   });
 
+  const listed = dashboardCampaigns.filter((campaign) => !campaign.archivedAt);
   const bestAds = sortAdsByPerformance(
-    dashboardCampaigns.flatMap((campaign) => flattenCampaignAds(campaign)),
+    listed.flatMap((campaign) => flattenCampaignAds(campaign)),
   ).slice(0, 8);
-  const attentionItems = dashboardCampaigns.flatMap((campaign) => campaign.attentionItems);
+  const attentionItems = listed.flatMap((campaign) => campaign.attentionItems);
   const openCampaignIds = new Set(
-    dashboardCampaigns
+    listed
       .filter((campaign) => !campaign.deliveryStatus.finished)
       .map((campaign) => campaign.id),
   );
   const openOptimisationActions = optimisationActions.filter((action) => openCampaignIds.has(action.campaignId));
 
   return {
-    totals: buildDashboardTotals(dashboardCampaigns),
-    campaigns: dashboardCampaigns,
+    // Spend and bookings are history, so removed campaigns stay in the totals; they are left
+    // out of every list and count.
+    totals: {
+      ...buildDashboardTotals(dashboardCampaigns),
+      ...campaignCounts(listed),
+    },
+    campaigns: listed,
     attentionItems,
     bestAds,
     optimisationActions: openOptimisationActions,
@@ -187,19 +195,45 @@ export function applyFirstPartyBookingCount(
 }
 
 export function getCampaignDeliveryStatus(
-  campaign: Pick<Campaign, 'status' | 'metaStatus' | 'endDate'>,
+  campaign: Pick<Campaign, 'status' | 'metaStatus' | 'endDate'> & { campaignKind?: Campaign['campaignKind'] },
   now: Date = new Date(),
 ): CampaignDashboardDeliveryStatus {
   const metaStatus = normaliseMetaStatus(campaign.metaStatus);
   const metaLabel = metaStatus ? formatStatusLabel(metaStatus) : null;
   const localLabel = formatStatusLabel(campaign.status);
 
-  if (campaignHasFinished(campaign, now)) {
+  // Cheers cannot be sure what Meta is doing, so this outranks dates and the last sync.
+  if (campaign.status === 'NEEDS_ATTENTION') {
+    return {
+      kind: 'attention',
+      source: 'local',
+      label: 'Needs attention',
+      detail: 'Check on Meta or pause it: it may still be spending',
+      active: false,
+      finished: false,
+      priority: 1,
+    };
+  }
+
+  if (campaign.status === 'COMPLETED') {
     return {
       kind: 'finished',
       source: 'schedule',
       label: 'Finished',
-      detail: metaLabel ? `Ended ${campaign.endDate} | Meta: ${metaLabel}` : `Ended ${campaign.endDate}`,
+      detail: `Ended ${campaign.endDate}`,
+      active: false,
+      finished: true,
+      priority: 4,
+    };
+  }
+
+  if (campaignHasFinished(campaign, now)) {
+    const meta = metaLabel && isOnAtMeta(campaign.metaStatus) ? `Meta still reports it as ${metaLabel}` : `Meta: ${metaLabel}`;
+    return {
+      kind: 'finished',
+      source: 'schedule',
+      label: 'Finished',
+      detail: metaLabel ? `Ended ${campaign.endDate} | ${meta}` : `Ended ${campaign.endDate}`,
       active: false,
       finished: true,
       priority: 4,
@@ -312,6 +346,12 @@ function buildDashboardTotals(campaigns: CampaignDashboardCampaign[]): CampaignD
     ctr: totals.impressions > 0 ? (totals.clicks / totals.impressions) * 100 : 0,
     costPerConversion: totals.conversions > 0 ? totals.spend / totals.conversions : 0,
     conversionRate: totals.clicks > 0 ? (totals.conversions / totals.clicks) * 100 : 0,
+    ...campaignCounts(campaigns),
+  };
+}
+
+function campaignCounts(campaigns: CampaignDashboardCampaign[]) {
+  return {
     campaigns: campaigns.length,
     activeCampaigns: campaigns.filter((campaign) => campaign.deliveryStatus.kind === 'active').length,
     draftCampaigns: campaigns.filter((campaign) => campaign.deliveryStatus.kind === 'draft').length,
@@ -482,22 +522,21 @@ function normaliseMetaStatus(value: string | null): string | null {
   return normalised.length > 0 ? normalised : null;
 }
 
-function campaignHasFinished(
-  campaign: Pick<Campaign, 'status' | 'metaStatus' | 'endDate'>,
-  now: Date,
-): boolean {
-  if (!campaign.endDate) return false;
-  if (campaign.status === 'DRAFT') return false;
-
-  const today = dateOnly(now);
-  return campaign.endDate < today;
+/** Meta's effective statuses under which something may still be delivering. */
+export function isOnAtMeta(metaStatus: string | null | undefined): boolean {
+  return ['ACTIVE', 'IN_PROCESS', 'WITH_ISSUES'].includes(metaStatus?.trim().toUpperCase() ?? '');
 }
 
-function dateOnly(value: Date): string {
-  const year = value.getFullYear();
-  const month = String(value.getMonth() + 1).padStart(2, '0');
-  const day = String(value.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+export function campaignHasFinished(
+  campaign: Pick<Campaign, 'status' | 'endDate'> & { campaignKind?: Campaign['campaignKind'] },
+  now: Date = new Date(),
+): boolean {
+  // A food booking campaign gains new weeks past its first end date.
+  if (!campaign.endDate || campaign.campaignKind === 'food_booking') return false;
+  if (campaign.status === 'DRAFT') return false;
+
+  const today = DateTime.fromJSDate(now).setZone(DEFAULT_TIMEZONE).toISODate();
+  return Boolean(today) && campaign.endDate < (today as string);
 }
 
 function formatStatusLabel(value: string | CampaignStatus): string {

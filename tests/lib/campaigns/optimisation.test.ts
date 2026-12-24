@@ -884,7 +884,7 @@ describe('runMetaCampaignOptimisation action recording', () => {
   /** Chainable, awaitable Supabase query stub: filters return the chain, awaiting resolves `result`. */
   function thenableChain(result: MockResult) {
     const chain: Record<string, unknown> = {};
-    for (const method of ['select', 'eq', 'gte', 'in', 'not', 'order']) {
+    for (const method of ['select', 'eq', 'is', 'gte', 'in', 'not', 'order']) {
       chain[method] = vi.fn(() => chain);
     }
     chain.single = vi.fn(async () => result);
@@ -1110,6 +1110,16 @@ describe('runMetaCampaignOptimisation action recording', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('still works on an ad Meta reports as having issues, which may be running', async () => {
+    const campaigns = fatiguedCampaignFixture();
+    campaigns[0]!.meta_status = 'WITH_ISSUES';
+    const harness = optimisationRunHarness({ campaigns, historyRows: fatiguedHistoryDbRows('ad-1') });
+
+    await runMetaCampaignOptimisation({ accountId: 'account-1', supabase: harness.supabase });
+
+    expect(harness.actionInserts.length).toBeGreaterThan(0);
   });
 
   it('records a planned creative_fatigue action on the first run', async () => {

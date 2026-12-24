@@ -120,7 +120,7 @@ export function CampaignTree({ payload, onChange, mediaLibrary }: CampaignTreePr
               type="text"
               value={payload.campaign_name}
               onChange={(e) => onChange({ ...payload, campaign_name: e.target.value })}
-              className="w-full px-3 py-2 text-sm transition-all"
+              className="min-h-11 w-full px-3 py-2 text-base transition-all lg:text-sm"
               style={{
                 borderRadius: 'var(--r-md)',
                 border: '1px solid var(--c-line)',
@@ -167,7 +167,7 @@ export function CampaignTree({ payload, onChange, mediaLibrary }: CampaignTreePr
                 );
                 onChange({ ...payload, ad_sets: adSets });
               }}
-              className="w-full px-3 py-2 text-sm transition-all"
+              className="min-h-11 w-full px-3 py-2 text-base transition-all lg:text-sm"
               style={{
                 borderRadius: 'var(--r-md)',
                 border: '1px solid var(--c-line)',
@@ -258,7 +258,7 @@ export function CampaignTree({ payload, onChange, mediaLibrary }: CampaignTreePr
             <button
               type="button"
               onClick={() => setAdsetPickerOpen((v) => !v)}
-              className="inline-flex items-center justify-center px-4 py-2 text-sm font-medium transition-colors"
+              className="inline-flex min-h-11 items-center justify-center px-4 py-2 text-sm font-medium transition-colors"
               style={{
                 borderRadius: 'var(--r-md)',
                 border: '1px solid var(--c-line)',
@@ -359,7 +359,7 @@ export function CampaignTree({ payload, onChange, mediaLibrary }: CampaignTreePr
               maxLength={40}
               value={ad.headline}
               onChange={(e) => updateAd({ headline: e.target.value })}
-              className="w-full px-3 py-2 text-sm transition-all"
+              className="min-h-11 w-full px-3 py-2 text-base transition-all lg:text-sm"
               style={{
                 borderRadius: 'var(--r-md)',
                 border: '1px solid var(--c-line)',
@@ -390,7 +390,7 @@ export function CampaignTree({ payload, onChange, mediaLibrary }: CampaignTreePr
               value={ad.primary_text}
               onChange={(e) => updateAd({ primary_text: e.target.value })}
               rows={6}
-              className="w-full px-3 py-2 text-sm transition-all resize-none"
+              className="min-h-11 w-full px-3 py-2 text-base transition-all resize-none lg:text-sm"
               style={{
                 borderRadius: 'var(--r-md)',
                 border: '1px solid var(--c-line)',
@@ -415,7 +415,7 @@ export function CampaignTree({ payload, onChange, mediaLibrary }: CampaignTreePr
               maxLength={25}
               value={ad.description}
               onChange={(e) => updateAd({ description: e.target.value })}
-              className="w-full px-3 py-2 text-sm transition-all"
+              className="min-h-11 w-full px-3 py-2 text-base transition-all lg:text-sm"
               style={{
                 borderRadius: 'var(--r-md)',
                 border: '1px solid var(--c-line)',
@@ -434,7 +434,7 @@ export function CampaignTree({ payload, onChange, mediaLibrary }: CampaignTreePr
                 const key = `${(selected as { adsetIndex: number }).adsetIndex}-${(selected as { adIndex: number }).adIndex}`;
                 setBriefOpen((prev) => ({ ...prev, [key]: !prev[key] }));
               }}
-              className="flex items-center gap-1 text-xs font-semibold transition-colors"
+              className="flex min-h-11 items-center gap-1 text-xs font-semibold transition-colors lg:min-h-0"
               style={{ color: 'var(--c-ink-3)' }}
             >
               <ChevronRight
@@ -491,7 +491,7 @@ export function CampaignTree({ payload, onChange, mediaLibrary }: CampaignTreePr
             <button
               type="button"
               onClick={() => setPickerOpen((v) => !v)}
-              className="inline-flex items-center justify-center px-4 py-2 text-sm font-medium transition-colors"
+              className="inline-flex min-h-11 items-center justify-center px-4 py-2 text-sm font-medium transition-colors"
               style={{
                 borderRadius: 'var(--r-md)',
                 border: '1px solid var(--c-line)',
@@ -610,7 +610,7 @@ export function CampaignTree({ payload, onChange, mediaLibrary }: CampaignTreePr
 
   return (
     <div
-      className="flex h-full min-h-0 gap-0 overflow-hidden"
+      className="flex min-h-0 flex-col gap-0 lg:h-full lg:flex-row lg:overflow-hidden"
       style={{
         borderRadius: 'var(--r-xl)',
         border: '1px solid var(--c-line)',
@@ -618,15 +618,15 @@ export function CampaignTree({ payload, onChange, mediaLibrary }: CampaignTreePr
     >
       {/* Left tree (200px) */}
       <div
-        className="w-[200px] flex-shrink-0 overflow-y-auto"
-        style={{ borderRight: '1px solid var(--c-line)', backgroundColor: 'var(--c-paper)' }}
+        className="max-h-64 w-full flex-shrink-0 overflow-y-auto border-b lg:max-h-none lg:w-[200px] lg:border-b-0 lg:border-r"
+        style={{ borderColor: 'var(--c-line)', backgroundColor: 'var(--c-paper)' }}
       >
         <div className="p-2 space-y-0.5">
           {/* Campaign node */}
           <button
             type="button"
             onClick={() => setSelected({ type: 'campaign' })}
-            className="w-full px-2 py-1.5 text-left text-xs font-semibold transition-colors"
+            className="min-h-11 w-full px-2 py-1.5 text-left text-xs font-semibold transition-colors lg:min-h-0"
             style={{
               borderRadius: 'var(--r-md)',
               backgroundColor: selected.type === 'campaign' ? 'var(--c-orange)' : 'transparent',
@@ -645,7 +645,7 @@ export function CampaignTree({ payload, onChange, mediaLibrary }: CampaignTreePr
                   setSelected({ type: 'adset', adsetIndex: ai });
                   toggleAdset(ai);
                 }}
-                className="w-full px-2 py-1.5 text-left text-xs flex items-center gap-1 transition-colors"
+                className="min-h-11 w-full px-2 py-1.5 text-left text-xs flex items-center gap-1 transition-colors lg:min-h-0"
                 style={{
                   borderRadius: 'var(--r-md)',
                   backgroundColor: selected.type === 'adset' && selected.adsetIndex === ai ? 'var(--c-orange)' : 'transparent',
@@ -674,7 +674,7 @@ export function CampaignTree({ payload, onChange, mediaLibrary }: CampaignTreePr
                     key={di}
                     type="button"
                     onClick={() => setSelected({ type: 'ad', adsetIndex: ai, adIndex: di })}
-                    className="w-full pl-6 pr-2 py-1.5 text-left text-xs transition-colors"
+                    className="min-h-11 w-full pl-6 pr-2 py-1.5 text-left text-xs transition-colors lg:min-h-0"
                     style={{
                       borderRadius: 'var(--r-md)',
                       backgroundColor: selected.type === 'ad' && selected.adsetIndex === ai && selected.adIndex === di ? 'var(--c-orange)' : 'transparent',
@@ -700,12 +700,12 @@ export function CampaignTree({ payload, onChange, mediaLibrary }: CampaignTreePr
       </div>
 
       {/* Centre editor */}
-      <div className="flex-1 min-w-0 overflow-y-auto p-4">{renderCentrePanel()}</div>
+      <div className="min-w-0 p-4 lg:flex-1 lg:overflow-y-auto">{renderCentrePanel()}</div>
 
       {/* Right preview */}
       <div
-        className="w-[280px] flex-shrink-0 overflow-y-auto"
-        style={{ borderLeft: '1px solid var(--c-line)', backgroundColor: 'var(--c-paper)' }}
+        className="w-full flex-shrink-0 border-t lg:w-[280px] lg:overflow-y-auto lg:border-l lg:border-t-0"
+        style={{ borderColor: 'var(--c-line)', backgroundColor: 'var(--c-paper)' }}
       >
         {renderPreviewPanel()}
       </div>

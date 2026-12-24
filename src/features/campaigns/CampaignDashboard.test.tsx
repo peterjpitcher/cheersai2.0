@@ -361,7 +361,7 @@ describe('CampaignDashboard', () => {
       { now: new Date('2026-05-23T12:00:00Z') },
     );
 
-    render(<CampaignDashboard dashboard={dashboard} />);
+    render(<CampaignDashboard dashboard={dashboard} isOwner />);
 
     expect(screen.getByText('Replacement ad created paused. Check it, then switch it on.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Switch on replacement ad' })).toBeTruthy();
