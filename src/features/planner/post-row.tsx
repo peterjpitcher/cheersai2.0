@@ -29,10 +29,9 @@ export interface PostRowProps {
 
 /** One post as a list row: the agenda, and the calendar on a phone. */
 export function PostRow({ item, showImage = true, onOpen }: PostRowProps): React.JSX.Element {
-  const recurring = 'sourceId' in item;
-  const id = recurring ? item.sourceId : item.id;
-  const title = recurring ? (item.title ?? 'Untitled') : getDisplayTitle(item);
-  const caption = recurring ? null : (item.preview ?? null);
+  const id = item.id;
+  const title = getDisplayTitle(item);
+  const caption = item.preview ?? null;
   const channels: ChannelKey[] = isGoogleTile(item) ? ['google'] : getPostPlatforms(item);
   const time = item.scheduledAt
     ? DateTime.fromJSDate(new Date(item.scheduledAt), { zone: DEFAULT_TIMEZONE }).toFormat('HH:mm')

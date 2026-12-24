@@ -11,6 +11,7 @@ import {
   retryGoogleVersion,
   skipGoogleVersion,
 } from "@/app/(app)/planner/google-version-actions";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/providers/toast-provider";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -125,6 +126,7 @@ function GoogleVersionBody({ version, timezone, controls, onChanged, compact }: 
   const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
+  const { confirm, confirmDialog } = useConfirm();
   const [draft, setDraft] = useState(version.summary);
   const [saved, setSaved] = useState(version.summary);
 
@@ -183,8 +185,12 @@ function GoogleVersionBody({ version, timezone, controls, onChanged, compact }: 
     });
   };
 
-  const handleSkip = () => {
-    const confirmed = window.confirm("Skip the Google version of this post? It will not be sent to Google, and this cannot be undone.");
+  const handleSkip = async () => {
+    const confirmed = await confirm({
+      title: "Skip the Google version of this post?",
+      description: "It will not be sent to Google, and this cannot be undone. The Facebook post is not affected.",
+      confirmLabel: "Skip it",
+    });
     if (!confirmed) return;
     run("Could not skip it", () => skipGoogleVersion({ contentId: version.contentItemId }), () => {
       toast.success("Google version skipped", { description: "The Facebook post is not affected." });
@@ -331,6 +337,7 @@ function GoogleVersionBody({ version, timezone, controls, onChanged, compact }: 
           )}
         </div>
       )}
+      {confirmDialog}
     </div>
   );
 }

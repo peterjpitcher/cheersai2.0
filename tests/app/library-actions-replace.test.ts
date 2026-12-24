@@ -51,6 +51,8 @@ function createSupabaseMock(plan: Record<string, QueryResult[]>) {
       "is",
       "not",
       "contains",
+      "order",
+      "range",
       "limit",
       "returns",
     ]) {
@@ -120,19 +122,25 @@ const assetSelectResult: QueryResult = {
  * every config surface, and zero remaining references at the gate (so the old
  * asset is hidden). Tests clone and tweak individual table queues.
  */
+const draftPost = { status: "draft", deleted_at: null };
+const usingPost = (contentId: string) => ({ content_item_id: contentId, content_items: draftPost });
+
 function happyPathPlan(): Record<string, QueryResult[]> {
   return {
+    content_items: [{ data: [{ id: "item-1" }], error: null }, { data: [{ id: "item-2" }], error: null }],
     media_assets: [
       assetSelectResult, // initial select
       { error: null }, // hide update
     ],
     media_library: [{ error: null }], // sync upsert
     content_variants: [
-      { data: [{ id: "variant-1", media_ids: [oldAssetId, otherAssetId, oldAssetId] }], error: null }, // select
+      { data: [usingPost("item-1")], error: null }, // posts using the picture
+      { data: [{ id: "variant-1", content_item_id: "item-1", media_ids: [oldAssetId, otherAssetId, oldAssetId] }], error: null }, // select
       { error: null }, // update
       { data: [], error: null }, // gate: remaining references
     ],
     content_media_attachments: [
+      { data: [], error: null }, // posts using the picture
       { data: [{ id: "attachment-1", content_item_id: "item-1" }], error: null }, // select old
       { data: [], error: null }, // select content items already holding new (none)
       { data: [{ id: "attachment-1" }], error: null }, // update re-point
@@ -251,6 +259,7 @@ describe("replaceMediaAssetEverywhere", () => {
     const plan = happyPathPlan();
     // item-1 already has the new asset attached; item-2 only has the old one.
     plan.content_media_attachments = [
+      { data: [usingPost("item-1"), usingPost("item-2")], error: null }, // posts using the picture
       {
         data: [
           { id: "attachment-old-item-1", content_item_id: "item-1" },
@@ -299,9 +308,10 @@ describe("replaceMediaAssetEverywhere", () => {
     const plan = happyPathPlan();
     // A variant still references the old asset at the verification gate.
     plan.content_variants = [
-      { data: [{ id: "variant-1", media_ids: [oldAssetId, otherAssetId] }], error: null }, // select
+      { data: [usingPost("item-1")], error: null }, // posts using the picture
+      { data: [{ id: "variant-1", content_item_id: "item-1", media_ids: [oldAssetId, otherAssetId] }], error: null }, // select
       { error: null }, // update
-      { data: [{ id: "variant-stale" }], error: null }, // gate: one still references old
+      { data: [usingPost("item-3")], error: null }, // gate: one still references old
     ];
     const { supabase, calls } = createSupabaseMock(plan);
     createServiceSupabaseClientMock.mockReturnValue(supabase);
@@ -321,10 +331,12 @@ describe("replaceMediaAssetEverywhere", () => {
       media_assets: [assetSelectResult],
       media_library: [{ error: null }],
       content_variants: [
+        { data: [], error: null }, // posts using the picture
         { data: [], error: null }, // no variants to update
         { data: [], error: null }, // gate: no remaining refs
       ],
       content_media_attachments: [
+        { data: [], error: null }, // posts using the picture
         { data: [], error: null }, // no attachments to update
         { data: [], error: null }, // gate: no remaining refs
       ],

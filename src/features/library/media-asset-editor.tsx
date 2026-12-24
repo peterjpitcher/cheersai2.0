@@ -13,6 +13,9 @@ import {
 import { Loader2, Pencil, Tag, Trash2 } from "lucide-react";
 
 import { deleteMediaAsset, updateMediaAsset } from "@/app/(app)/library/actions";
+import { useToast } from "@/components/providers/toast-provider";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { ASSET_IN_USE_MESSAGES, HIDDEN_NOT_DELETED_MESSAGE } from "@/lib/library/asset-use";
 import type { MediaAssetSummary } from "@/lib/library/data";
 
 interface MediaAssetEditorProps {
@@ -33,6 +36,8 @@ export function MediaAssetEditor({
   footerSlot,
 }: MediaAssetEditorProps) {
   const router = useRouter();
+  const { confirm, confirmDialog } = useConfirm();
+  const toast = useToast();
   const [name, setName] = useState(asset.fileName);
   const [tagsInput, setTagsInput] = useState(asset.tags.join(", "));
   const [message, setMessage] = useState<string | null>(null);
@@ -135,12 +140,15 @@ export function MediaAssetEditor({
     }
   };
 
-  const handleDelete = () => {
-    if (typeof window !== "undefined") {
-      const confirmed = window.confirm("Delete this media? It will be removed from your library.");
-      if (!confirmed) {
-        return;
-      }
+  const handleDelete = async () => {
+    const confirmed = await confirm({
+      title: "Delete this media?",
+      description:
+        "It will be removed from your library for good. If it is still needed it will be kept, and you will be told why.",
+      confirmLabel: "Delete",
+    });
+    if (!confirmed) {
+      return;
     }
 
     setError(null);
@@ -151,11 +159,7 @@ export function MediaAssetEditor({
       try {
         const result = await deleteMediaAsset({ assetId: asset.id });
         if (result.status === "in_use") {
-          const reason =
-            result.reason === "campaign"
-              ? "This media is used as a campaign hero image. Remove it from the campaign first."
-              : "This media is attached to drafted or scheduled posts. Detach it before deleting.";
-          setError(reason);
+          setError(`Not deleted: ${ASSET_IN_USE_MESSAGES[result.reason]}.`);
           return;
         }
         if (result.status === "check_failed") {
@@ -163,6 +167,8 @@ export function MediaAssetEditor({
           return;
         }
 
+        // A hidden picture leaves the library too; say why it was not deleted.
+        if (result.status === "hidden") toast.info("Hidden instead", { description: HIDDEN_NOT_DELETED_MESSAGE });
         onAssetDeleted?.(asset.id);
         if (!suppressRefresh) {
           router.refresh();
@@ -285,6 +291,7 @@ export function MediaAssetEditor({
           {pendingAction === "delete" && isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
         </button>
       </div>
+      {confirmDialog}
     </div>
   );
 

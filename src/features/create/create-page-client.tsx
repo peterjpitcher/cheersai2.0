@@ -41,12 +41,18 @@ export function CreatePageClient({ initialDraftId }: CreatePageClientProps): Rea
     router.push('/planner');
   }, [router]);
 
+  const handleDraftSaved = useCallback(() => {
+    setWizardOpen(false);
+    router.push('/planner/drafts?saved=1');
+  }, [router]);
+
   return (
     <CreateFlowContainer open={wizardOpen} onOpenChange={setWizardOpen} title="Create Content">
       <CreateWizard
         initialDraftId={initialDraftId}
         accountId={user?.accountId ?? ''}
         onClose={handleWizardClose}
+        onDraftSaved={handleDraftSaved}
       />
     </CreateFlowContainer>
   );

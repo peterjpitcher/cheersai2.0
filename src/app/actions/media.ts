@@ -4,7 +4,6 @@ import { revalidatePath } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 
 import { validateMediaFile } from '@/lib/media/upload';
-import { requireAuthContext } from '@/lib/auth/server';
 import { assertEditable } from '@/lib/content/assert-editable';
 import { MEDIA_BUCKET } from '@/lib/constants';
 import { normaliseTags } from '@/lib/library/tags';
@@ -114,79 +113,6 @@ export async function uploadMediaAction(
     revalidatePath('/create');
 
     return { data: mapMediaRow(data as Record<string, unknown>) };
-  } catch (err) {
-    unstable_rethrow(err);
-    return { error: err instanceof Error ? err.message : String(err) };
-  }
-}
-
-// ---------------------------------------------------------------------------
-// deleteMediaAction
-// ---------------------------------------------------------------------------
-
-/**
- * Delete a media asset from the library and storage.
- * Checks that the asset belongs to the current account before deleting.
- */
-export async function deleteMediaAction(
-  mediaId: string,
-): Promise<{ success?: boolean; error?: string }> {
-  try {
-    const { supabase, accountId } = await requireAuthContext();
-
-    // Fetch the asset to get its storage path
-    const { data: asset, error: fetchError } = await supabase
-      .from('media_assets')
-      .select('id, storage_path, derived_variants')
-      .eq('id', mediaId)
-      .eq('account_id', accountId)
-      .maybeSingle();
-
-    if (fetchError) {
-      return { error: fetchError.message };
-    }
-
-    if (!asset) {
-      return { error: 'Media not found or access denied' };
-    }
-
-    // Collect all storage paths (original + derivatives)
-    const pathsToDelete: string[] = [];
-    if (asset.storage_path) {
-      pathsToDelete.push(asset.storage_path);
-    }
-    const derived = (asset.derived_variants ?? {}) as Record<string, string>;
-    for (const variantPath of Object.values(derived)) {
-      if (variantPath && variantPath !== asset.storage_path) {
-        pathsToDelete.push(variantPath);
-      }
-    }
-
-    // Delete from storage
-    if (pathsToDelete.length) {
-      const { error: storageError } = await supabase.storage
-        .from(MEDIA_BUCKET)
-        .remove(pathsToDelete);
-      if (storageError) {
-        console.error('[media] failed to delete storage objects:', storageError);
-      }
-    }
-
-    // Delete from database
-    const { error: deleteError } = await supabase
-      .from('media_assets')
-      .delete()
-      .eq('id', mediaId)
-      .eq('account_id', accountId);
-
-    if (deleteError) {
-      return { error: deleteError.message };
-    }
-
-    revalidatePath('/library');
-    revalidatePath('/create');
-
-    return { success: true };
   } catch (err) {
     unstable_rethrow(err);
     return { error: err instanceof Error ? err.message : String(err) };

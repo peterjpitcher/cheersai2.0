@@ -8,21 +8,16 @@ import { MediaFrameImage, resolveMediaPlacement, type MediaPlacement } from '@/c
 import { PlatformDot } from '@/components/ui/platform-dot';
 import { Status, type DesignStatus } from '@/components/ui/status';
 import type { ContentItem } from '@/types/content';
-import type { MaterialisedSlot } from '@/lib/scheduling/materialise';
 import type { Conflict } from '@/lib/scheduling/conflicts';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { getDisplayTitle, getPostPlatforms } from '@/lib/content/display-helpers';
 import { isGoogleTile, type ChannelKey } from '@/lib/google-posts/tile';
 
-/** Unified display item that can be either a ContentItem or a MaterialisedSlot */
-export type CalendarDisplayItem = ContentItem | MaterialisedSlot;
-
-function isMaterialised(item: CalendarDisplayItem): item is MaterialisedSlot {
-  return 'sourceId' in item && item.contentType === 'weekly_recurring';
-}
+/** One tile on the calendar: a post, or a post's Google version. */
+export type CalendarDisplayItem = ContentItem;
 
 function getItemId(item: CalendarDisplayItem): string {
-  return isMaterialised(item) ? item.sourceId : item.id;
+  return item.id;
 }
 
 function getItemChannels(item: CalendarDisplayItem): ChannelKey[] {
@@ -32,16 +27,10 @@ function getItemChannels(item: CalendarDisplayItem): ChannelKey[] {
 }
 
 function getItemTitle(item: CalendarDisplayItem): string {
-  if (isMaterialised(item)) {
-    return item.title ?? 'Untitled';
-  }
   return getDisplayTitle(item);
 }
 
 function getItemTime(item: CalendarDisplayItem): DateTime | null {
-  if (isMaterialised(item)) {
-    return DateTime.fromJSDate(item.scheduledAt, { zone: DEFAULT_TIMEZONE });
-  }
   if (item.scheduledAt) {
     return DateTime.fromJSDate(item.scheduledAt, { zone: DEFAULT_TIMEZONE });
   }

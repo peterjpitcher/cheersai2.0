@@ -63,6 +63,8 @@ interface ListMediaAssetsOptions {
    * can raise this so older selections stay resolvable.
    */
   limit?: number;
+  /** Only the pictures that have been hidden, instead of only the shown ones. */
+  hiddenOnly?: boolean;
 }
 
 export async function listMediaAssets(
@@ -77,8 +79,8 @@ export async function listMediaAssets(
         "id, file_name, media_type, tags, uploaded_at, size_bytes, storage_path, processed_status, processed_at, derived_variants, aspect_class",
       )
       .eq("account_id", accountId)
-      .is("hidden_at", null)
       .not("storage_path", "like", "tournaments/%/base/%");
+    query = options.hiddenOnly ? query.not("hidden_at", "is", null) : query.is("hidden_at", null);
 
     const excludeTags = options.includeSystemAssets
       ? options.excludeTags ?? []

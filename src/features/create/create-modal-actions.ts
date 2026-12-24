@@ -7,12 +7,12 @@ import { getPlannerOverview } from "@/lib/planner/data";
 import { getOwnerSettings } from "@/lib/settings/data";
 import { DEFAULT_TIMEZONE } from "@/lib/constants";
 
-export async function getCreateModalData() {
+export async function getCreateModalData(includeAssetIds: string[] = []) {
     const [mediaAssets, ownerSettings] = await Promise.all([
         // Raise the cap above the default: the create wizard lets the user pick from
         // (and restore drafts referencing) a large library, so older assets must stay
         // resolvable rather than dropping off a 100-item window.
-        listMediaAssets({ excludeTags: ["Tournament"], limit: 250 }),
+        listMediaAssets({ excludeTags: ["Tournament"], limit: 250, includeAssetIds }),
         getOwnerSettings(),
     ]);
 

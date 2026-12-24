@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const answerUnconfirmedSend = vi.hoisted(() => vi.fn());
@@ -17,7 +17,6 @@ const press = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 beforeEach(() => {
   vi.clearAllMocks();
   answerUnconfirmedSend.mockResolvedValue({ success: true });
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
 });
 
 afterEach(() => {
@@ -34,18 +33,22 @@ describe('the "Did this post go out?" card', () => {
     render(<UnconfirmedSendCard contentId="content-1" platform="instagram" canSend />);
 
     press(name);
+    if (answer === 'send') {
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Send it now' }));
+    }
 
     await waitFor(() => expect(refresh).toHaveBeenCalled());
     expect(answerUnconfirmedSend).toHaveBeenCalledWith({ contentId: 'content-1', answer });
   });
 
-  it('sends nothing when the duplicate warning is turned down', () => {
-    vi.mocked(window.confirm).mockReturnValue(false);
+  it('sends nothing when the duplicate warning is turned down', async () => {
     render(<UnconfirmedSendCard contentId="content-1" platform="facebook" canSend />);
 
     press('No, send it');
 
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('post it twice'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('post it twice');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(answerUnconfirmedSend).not.toHaveBeenCalled();
   });
 

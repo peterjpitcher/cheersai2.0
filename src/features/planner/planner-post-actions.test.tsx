@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CancelPostButton, PublishNowButton } from "@/features/planner/planner-post-actions";
@@ -128,27 +128,30 @@ describe("<PublishNowButton />", () => {
   });
 });
 
-describe("<CancelPostButton />", () => {
-  it("does nothing when the owner backs out of the confirmation", () => {
-    vi.stubGlobal("confirm", vi.fn(() => false));
+/** Presses the button, then the named button in the question that follows. */
+async function cancelAndConfirm(): Promise<void> {
+  fireEvent.click(screen.getByRole("button", { name: "Cancel this post" }));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel this post" }));
+}
 
+describe("<CancelPostButton />", () => {
+  it("does nothing when the owner backs out of the confirmation", async () => {
     render(<CancelPostButton contentId={CONTENT_ID} />);
     fireEvent.click(screen.getByRole("button", { name: "Cancel this post" }));
 
-    expect(window.confirm).toHaveBeenCalledWith(
-      "Cancel this post? It will not be published. It moves to Trash, where you can restore it.",
-    );
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("It will not be published. It moves to Trash, where you can restore it.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(mocks.deletePlannerContent).not.toHaveBeenCalled();
     expect(mocks.push).not.toHaveBeenCalled();
   });
 
   it("moves the post to Trash, offers Undo and returns to the planner", async () => {
-    vi.stubGlobal("confirm", vi.fn(() => true));
     mocks.deletePlannerContent.mockResolvedValue({ ok: true, contentId: CONTENT_ID, deletedAt: "2026-09-27T08:00:20.000Z" });
     mocks.restorePlannerContent.mockResolvedValue({ ok: true });
 
     render(<CancelPostButton contentId={CONTENT_ID} />);
-    fireEvent.click(screen.getByRole("button", { name: "Cancel this post" }));
+    await cancelAndConfirm();
 
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/planner"));
     expect(mocks.deletePlannerContent).toHaveBeenCalledWith({ contentId: CONTENT_ID, onlyIfUnpublished: true });
@@ -165,11 +168,10 @@ describe("<CancelPostButton />", () => {
   });
 
   it("stays on the page when the server refuses because the post is already going out", async () => {
-    vi.stubGlobal("confirm", vi.fn(() => true));
     mocks.deletePlannerContent.mockResolvedValue({ error: "This post is being sent right now, so it can no longer be cancelled." });
 
     render(<CancelPostButton contentId={CONTENT_ID} />);
-    fireEvent.click(screen.getByRole("button", { name: "Cancel this post" }));
+    await cancelAndConfirm();
 
     await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith("Could not cancel post", {
       description: "This post is being sent right now, so it can no longer be cancelled.",
@@ -180,11 +182,10 @@ describe("<CancelPostButton />", () => {
   });
 
   it("stays on the page and shows a plain error when the post cannot be cancelled", async () => {
-    vi.stubGlobal("confirm", vi.fn(() => true));
     mocks.deletePlannerContent.mockRejectedValue(new Error("Content item not found"));
 
     render(<CancelPostButton contentId={CONTENT_ID} />);
-    fireEvent.click(screen.getByRole("button", { name: "Cancel this post" }));
+    await cancelAndConfirm();
 
     await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith("Could not cancel post", {
       description: "Please try again.",
@@ -194,12 +195,11 @@ describe("<CancelPostButton />", () => {
   });
 
   it("reports a failed Undo", async () => {
-    vi.stubGlobal("confirm", vi.fn(() => true));
     mocks.deletePlannerContent.mockResolvedValue({ ok: true });
     mocks.restorePlannerContent.mockRejectedValue(new Error("Your subscription does not allow this."));
 
     render(<CancelPostButton contentId={CONTENT_ID} />);
-    fireEvent.click(screen.getByRole("button", { name: "Cancel this post" }));
+    await cancelAndConfirm();
     await waitFor(() => expect(mocks.push).toHaveBeenCalled());
 
     await mocks.toast.success.mock.calls[0][1].action.onClick();
@@ -212,14 +212,14 @@ describe("<CancelPostButton />", () => {
 });
 
 describe("a send that may already be out", () => {
-  it("asks first, and sends nothing when turned down", () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  it("asks first, and sends nothing when turned down", async () => {
     render(<PublishNowButton contentId={CONTENT_ID} label="Send it again" confirmMessage="It may post twice." />);
 
-    screen.getByRole("button", { name: "Send it again" }).click();
+    fireEvent.click(screen.getByRole("button", { name: "Send it again" }));
 
-    expect(confirm).toHaveBeenCalledWith("It may post twice.");
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("It may post twice.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(mocks.publishPlannerContentNow).not.toHaveBeenCalled();
-    confirm.mockRestore();
   });
 });

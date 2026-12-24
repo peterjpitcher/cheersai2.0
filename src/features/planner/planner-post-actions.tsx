@@ -13,6 +13,7 @@ import {
   retryPlannerSend,
 } from "@/app/(app)/planner/actions";
 import { useToast } from "@/components/providers/toast-provider";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Button, type ButtonProps } from "@/components/ui/button";
 
 /**
@@ -46,9 +47,10 @@ export function PublishNowButton({
   const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
+  const { confirm, confirmDialog } = useConfirm();
 
-  const handleClick = () => {
-    if (confirmMessage && !window.confirm(confirmMessage)) return;
+  const handleClick = async () => {
+    if (confirmMessage && !(await confirm({ title: "Send it now?", description: confirmMessage, confirmLabel: "Send it now" }))) return;
     startTransition(async () => {
       try {
         const result = await publishPlannerContentNow({ contentId });
@@ -88,16 +90,20 @@ export function PublishNowButton({
   };
 
   return (
-    <Button
-      type="button"
-      variant={variant}
-      size="md"
-      icon={PUBLISH_ICONS[icon]}
-      onClick={handleClick}
-      disabled={isPending}
-    >
-      {isPending ? "Publishing…" : label}
-    </Button>
+    <>
+      <Button
+        type="button"
+        variant={variant}
+        size="md"
+        className="max-md:min-h-11"
+        icon={PUBLISH_ICONS[icon]}
+        onClick={handleClick}
+        disabled={isPending}
+      >
+        {isPending ? "Publishing…" : label}
+      </Button>
+      {confirmDialog}
+    </>
   );
 }
 
@@ -109,6 +115,7 @@ export function CancelPostButton({ contentId }: CancelPostButtonProps): React.JS
   const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
+  const { confirm, confirmDialog } = useConfirm();
 
   // Runs from the toast after this page has gone, so it must not rely on
   // component state.
@@ -124,10 +131,12 @@ export function CancelPostButton({ contentId }: CancelPostButtonProps): React.JS
     }
   };
 
-  const handleClick = () => {
-    const confirmed = window.confirm(
-      "Cancel this post? It will not be published. It moves to Trash, where you can restore it.",
-    );
+  const handleClick = async () => {
+    const confirmed = await confirm({
+      title: "Cancel this post?",
+      description: "It will not be published. It moves to Trash, where you can restore it.",
+      confirmLabel: "Cancel this post",
+    });
     if (!confirmed) return;
 
     startTransition(async () => {
@@ -139,7 +148,7 @@ export function CancelPostButton({ contentId }: CancelPostButtonProps): React.JS
           return;
         }
         toast.success("Post cancelled", {
-          description: "It will not be published. Undo within 10 seconds or restore it later from the Trash section.",
+          description: "It will not be published. Undo within 10 seconds, or restore it later from Trash in the planner.",
           durationMs: 10_000,
           action: { label: "Undo", onClick: handleUndo },
         });
@@ -154,9 +163,12 @@ export function CancelPostButton({ contentId }: CancelPostButtonProps): React.JS
   };
 
   return (
-    <Button type="button" variant="danger" size="md" icon={Trash2} onClick={handleClick} disabled={isPending}>
-      {isPending ? "Cancelling…" : "Cancel this post"}
-    </Button>
+    <>
+      <Button type="button" variant="danger" size="md" className="max-md:min-h-11" icon={Trash2} onClick={handleClick} disabled={isPending}>
+        {isPending ? "Cancelling…" : "Cancel this post"}
+      </Button>
+      {confirmDialog}
+    </>
   );
 }
 
@@ -177,9 +189,17 @@ export function RetrySendButton({
   const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
+  const { confirm, confirmDialog } = useConfirm();
 
-  const handleClick = () => {
-    if (unconfirmed && !window.confirm(`Check the ${where} first. If the post is already there, sending it again will post it twice. Send it again?`)) {
+  const handleClick = async () => {
+    if (
+      unconfirmed &&
+      !(await confirm({
+        title: "Send it again?",
+        description: `Check the ${where} first. If the post is already there, sending it again will post it twice.`,
+        confirmLabel: "Send it again",
+      }))
+    ) {
       return;
     }
     startTransition(async () => {
@@ -198,8 +218,11 @@ export function RetrySendButton({
   };
 
   return (
-    <Button type="button" variant="secondary" size="md" icon={RefreshCw} onClick={handleClick} disabled={isPending}>
-      {isPending ? "Queueing..." : "Retry"}
-    </Button>
+    <>
+      <Button type="button" variant="secondary" size="md" icon={RefreshCw} onClick={handleClick} disabled={isPending}>
+        {isPending ? "Queueing..." : "Retry"}
+      </Button>
+      {confirmDialog}
+    </>
   );
 }

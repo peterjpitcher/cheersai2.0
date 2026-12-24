@@ -34,6 +34,7 @@ const logger = createLogger('content');
 const CONTENT_MESSAGES = {
   draftSaveFailed: 'We could not save your draft. Please try again.',
   draftLoadFailed: 'We could not load your draft. Please try again.',
+  draftGone: 'This draft is no longer here. It may have been scheduled or deleted: check Drafts and Trash in the planner.',
   calendarLoadFailed: 'We could not load your scheduled posts. Please refresh the page to try again.',
   scheduleFailed: 'We could not schedule your posts, so nothing was scheduled. Please try again.',
   mediaCheckFailed: 'We could not check your selected images. Please try again.',
@@ -97,7 +98,8 @@ export async function createDraft(
       content_type: brief.contentType,
       status: 'draft',
       title: brief.title,
-      body_draft: brief, // store the full parsed brief as JSONB
+      // The shape the wizard resumes from, so a refresh before the first auto-save loses nothing.
+      body_draft: { step: 0, contentType: brief.contentType, brief },
     };
 
     // Type-specific fields
@@ -154,18 +156,26 @@ export async function saveDraft(
   try {
     const { supabase, accountId } = await requireEntitledContext('create');
 
-    const { error } = await supabase
+    // Only an unfinished wizard draft: never a post, and never one that is gone.
+    const { data, error } = await supabase
       .from('content_items')
       .update({
         body_draft: draftState,
         updated_at: new Date().toISOString(),
       })
       .eq('id', contentId)
-      .eq('account_id', accountId);
+      .eq('account_id', accountId)
+      .eq('status', 'draft')
+      .is('platform', null)
+      .is('deleted_at', null)
+      .select('id');
 
     if (error) {
       logger.error('saveDraft update failed', toLoggableError(error), { accountId, contentId });
       return { error: CONTENT_MESSAGES.draftSaveFailed };
+    }
+    if (!data?.length) {
+      return { error: CONTENT_MESSAGES.draftGone };
     }
 
     return { success: true };
@@ -181,8 +191,8 @@ export async function saveDraft(
 // ---------------------------------------------------------------------------
 
 /**
- * Retrieve a single content item by ID.
- * Explicitly scoped by account_id — service-role client bypasses RLS.
+ * An unfinished wizard draft, to resume. Explicitly scoped by account_id: the
+ * service-role client bypasses RLS.
  */
 export async function getDraft(
   contentId: string,
@@ -195,11 +205,17 @@ export async function getDraft(
       .select('*')
       .eq('id', contentId)
       .eq('account_id', accountId)
-      .single();
+      .eq('status', 'draft')
+      .is('platform', null)
+      .is('deleted_at', null)
+      .maybeSingle();
 
     if (error) {
       logger.error('getDraft lookup failed', toLoggableError(error), { accountId, contentId });
       return { error: CONTENT_MESSAGES.draftLoadFailed };
+    }
+    if (!data) {
+      return { error: CONTENT_MESSAGES.draftGone };
     }
 
     return { data: mapContentItem(data as Record<string, unknown>) };
@@ -207,76 +223,6 @@ export async function getDraft(
     unstable_rethrow(err);
     logger.error('getDraft failed', toLoggableError(err), { contentId });
     return { error: ownerMessage(err, CONTENT_MESSAGES.draftLoadFailed) };
-  }
-}
-
-// ---------------------------------------------------------------------------
-// listDrafts
-// ---------------------------------------------------------------------------
-
-/**
- * List all draft content items for the current account.
- * Ordered by most recently updated, limited to 50.
- */
-export async function listDrafts(): Promise<{
-  data?: ContentItem[];
-  error?: string;
-}> {
-  try {
-    const { supabase, accountId } = await requireAuthContext();
-
-    const { data, error } = await supabase
-      .from('content_items')
-      .select('*')
-      .eq('account_id', accountId)
-      .eq('status', 'draft')
-      .order('updated_at', { ascending: false })
-      .limit(50);
-
-    if (error) {
-      return { error: error.message };
-    }
-
-    const items = (data as Record<string, unknown>[]).map(mapContentItem);
-    return { data: items };
-  } catch (err) {
-    unstable_rethrow(err);
-    logger.error('getCalendarItemsAction failed', toLoggableError(err));
-    return { error: ownerMessage(err, CONTENT_MESSAGES.calendarLoadFailed) };
-  }
-}
-
-// ---------------------------------------------------------------------------
-// deleteDraft
-// ---------------------------------------------------------------------------
-
-/**
- * Delete a content item, but only if it has status 'draft'.
- * Account scoping is enforced via the accountId check.
- */
-export async function deleteDraft(
-  contentId: string,
-): Promise<{ success?: boolean; error?: string }> {
-  try {
-    const { supabase, accountId } = await requireAuthContext();
-
-    const { error } = await supabase
-      .from('content_items')
-      .delete()
-      .eq('id', contentId)
-      .eq('account_id', accountId)
-      .eq('status', 'draft');
-
-    if (error) {
-      return { error: error.message };
-    }
-
-    revalidatePath('/dashboard/create');
-
-    return { success: true };
-  } catch (err) {
-    unstable_rethrow(err);
-    return { error: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -680,6 +626,9 @@ export async function createScheduledBatch(
       .select('id')
       .eq('id', draftContentId)
       .eq('account_id', accountId)
+      .eq('status', 'draft')
+      .is('platform', null)
+      .is('deleted_at', null)
       .single();
 
     if (draftError || !draftRow) {
@@ -709,7 +658,8 @@ export async function createScheduledBatch(
       .delete()
       .eq('id', draftContentId)
       .eq('account_id', accountId)
-      .eq('status', 'draft');
+      .eq('status', 'draft')
+      .is('platform', null);
 
     // Audit the scheduling action (best-effort — never block scheduling on the
     // audit write).

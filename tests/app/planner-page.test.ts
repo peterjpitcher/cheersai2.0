@@ -117,9 +117,8 @@ describe('PlannerPage brand resolution', () => {
       expect.any(String),
       expect.any(String),
     );
-    expect(mocks.getContentByAccount).toHaveBeenCalledWith(ACCOUNT_ID, {
-      status: ['scheduled', 'approved', 'draft'],
-    });
+    // The calendar is the only read of posts: nothing is made up from drafts.
+    expect(mocks.getContentByAccount).not.toHaveBeenCalled();
     expect(mocks.getSetupProgress).toHaveBeenCalledWith(expect.anything(), ACCOUNT_ID);
     expect(mocks.getCurrentUser).not.toHaveBeenCalled();
   });

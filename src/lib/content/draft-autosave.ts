@@ -3,44 +3,62 @@
 /**
  * Auto-save hook for the create wizard (D-03).
  *
- * Deduplicates saves by comparing JSON serialization against the last saved
- * state. Skips if contentId is null (draft not yet persisted to DB).
- * Returns `isSaving` indicator for subtle UI feedback and `lastError` for
- * error display.
+ * Saves run one at a time, in the order asked, so an older state can never land
+ * on top of a newer one. A save that fails is reported and is not remembered as
+ * done, so the same state is sent again next time.
  */
 
-import { useCallback, useRef } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useCallback, useRef, useState } from 'react';
 
 import { saveDraft } from '@/app/actions/content';
 import type { DraftState } from '@/types/content';
 
+export interface DraftSaveResult {
+  error?: string;
+}
+
+const SAVE_FAILED = 'We could not save your draft. Please try again.';
+
 export function useAutoSaveDraft(contentId: string | null): {
-  save: (data: DraftState) => void;
+  /** `draftId` is for the first save, made before the new id has rendered. */
+  save: (data: DraftState, draftId?: string) => Promise<DraftSaveResult>;
   isSaving: boolean;
   lastError: string | null;
 } {
-  const lastSavedRef = useRef<string>('');
-
-  const mutation = useMutation({
-    mutationFn: (data: DraftState) => saveDraft(contentId!, data),
-    // Silent save -- no onSuccess toast needed
-  });
+  const chainRef = useRef<Promise<DraftSaveResult>>(Promise.resolve({}));
+  const queuedRef = useRef('');
+  const pendingRef = useRef(0);
+  const [isSaving, setIsSaving] = useState(false);
+  const [lastError, setLastError] = useState<string | null>(null);
 
   const save = useCallback(
-    (data: DraftState) => {
-      if (!contentId) return; // Not yet persisted
-      const serialized = JSON.stringify(data);
-      if (serialized === lastSavedRef.current) return; // No change
-      lastSavedRef.current = serialized;
-      mutation.mutate(data);
+    (data: DraftState, draftId?: string): Promise<DraftSaveResult> => {
+      const id = draftId ?? contentId;
+      if (!id) return Promise.resolve({}); // Not yet persisted
+      const serialized = `${id}:${JSON.stringify(data)}`;
+      if (serialized === queuedRef.current) return chainRef.current; // No change
+      queuedRef.current = serialized;
+      pendingRef.current += 1;
+      setIsSaving(true);
+
+      chainRef.current = chainRef.current.then(async () => {
+        let result: DraftSaveResult;
+        try {
+          result = await saveDraft(id, data);
+        } catch {
+          // A thrown server action reaches the browser as technical text: never show it.
+          result = { error: SAVE_FAILED };
+        }
+        if (result.error && queuedRef.current === serialized) queuedRef.current = '';
+        pendingRef.current -= 1;
+        setIsSaving(pendingRef.current > 0);
+        setLastError(result.error ?? null);
+        return result;
+      });
+      return chainRef.current;
     },
-    [contentId, mutation],
+    [contentId],
   );
 
-  return {
-    save,
-    isSaving: mutation.isPending,
-    lastError: mutation.error?.message ?? null,
-  };
+  return { save, isSaving, lastError };
 }

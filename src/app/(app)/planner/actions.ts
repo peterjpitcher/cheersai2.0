@@ -752,6 +752,8 @@ export async function deletePlannerContent(payload: unknown) {
   }
 
   revalidatePath("/planner");
+  revalidatePath("/planner/trash");
+  revalidatePath("/planner/drafts");
   revalidatePath("/library");
   if (tournamentId) {
     revalidatePath(`/tournaments/${tournamentId}`);
@@ -1226,6 +1228,8 @@ export async function restorePlannerContent(payload: unknown) {
   }
 
   revalidatePath("/planner");
+  revalidatePath("/planner/trash");
+  revalidatePath("/planner/drafts");
   revalidatePath("/library");
   if (tournamentId) {
     revalidatePath(`/tournaments/${tournamentId}`);
@@ -1325,6 +1329,8 @@ export async function permanentlyDeletePlannerContent(payload: unknown) {
   }
 
   revalidatePath("/planner");
+  revalidatePath("/planner/trash");
+  revalidatePath("/planner/drafts");
   revalidatePath("/library");
   if (tournamentId) {
     revalidatePath(`/tournaments/${tournamentId}`);
@@ -1423,6 +1429,8 @@ export async function permanentlyDeleteAllTrashedPlannerContent(payload?: unknow
   }
 
   revalidatePath("/planner");
+  revalidatePath("/planner/trash");
+  revalidatePath("/planner/drafts");
   revalidatePath("/library");
   for (const tournamentId of tournamentIds) {
     revalidatePath(`/tournaments/${tournamentId}`);

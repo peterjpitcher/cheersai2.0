@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { UseFormReturn, FieldValues } from 'react-hook-form';
 
-import { createScheduledBatch } from '@/app/actions/content';
+import { createDraft, createScheduledBatch, getDraft } from '@/app/actions/content';
 import { ToastProvider } from '@/components/providers/toast-provider';
 import { CreateWizard } from '@/features/create/create-wizard';
 import { contentBriefSubmissionSchema } from '@/features/create/schemas/content-schemas';
@@ -17,6 +17,7 @@ import type { ScheduleSlot } from '@/types/content';
 
 const REFUSAL = 'Connect LinkedIn before scheduling this post.';
 
+const draftSave = vi.hoisted(() => vi.fn(async (): Promise<{ error?: string }> => ({})));
 const platforms = vi.hoisted(() => ({ ticked: ['linkedin'] as string[] }));
 const scheduled = vi.hoisted(() => ({
   slot: { key: 'manual:1', date: '2027-12-31', time: '11:00', source: 'manual' as const },
@@ -42,7 +43,7 @@ vi.mock('@/features/create/create-modal-actions', () => ({
   getCreateModalData: vi.fn(async () => ({ mediaAssets: [] })),
 }));
 vi.mock('@/lib/content/draft-autosave', () => ({
-  useAutoSaveDraft: () => ({ save: vi.fn(), isSaving: false }),
+  useAutoSaveDraft: () => ({ save: draftSave, isSaving: false }),
 }));
 vi.mock('@/app/actions/ai-generate', () => ({
   generateContent: vi.fn(async () => ({
@@ -184,5 +185,79 @@ describe('<CreateWizard /> instant post, Schedule', () => {
     }
     next();
     expect(await screen.findByText(/Step 2 of 4/)).toBeInTheDocument();
+  });
+});
+
+describe('<CreateWizard /> keeping the work', () => {
+  const renderWizard = (initialDraftId?: string): void => {
+    render(
+      <ToastProvider>
+        <CreateWizard accountId="acc-1" onClose={vi.fn()} initialDraftId={initialDraftId} />
+      </ToastProvider>,
+    );
+  };
+
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('makes one draft for two quick presses of Next, and puts it in the address', async () => {
+    window.history.replaceState(null, '', '/create');
+    platforms.ticked = ['linkedin'];
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: 'Fill brief' }));
+
+    next();
+    next();
+    await screen.findByText(/Step 2 of 4/);
+
+    expect(createDraft).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe('?draft=draft-1');
+  });
+
+  it('resumes a saved draft at the step it reached', async () => {
+    vi.mocked(getDraft).mockResolvedValue({
+      data: {
+        bodyDraft: { step: 2, contentType: 'instant_post', brief: { contentType: 'instant_post', title: 'Saved', platforms: ['facebook'] } },
+        aiGenerationParams: null,
+      } as never,
+    });
+    renderWizard('draft-9');
+
+    expect(await screen.findByText(/Step 3 of 4/)).toBeInTheDocument();
+  });
+
+  it('shows why a draft would not load, and never a blank form that could save over it', async () => {
+    vi.mocked(getDraft).mockResolvedValue({ error: 'We could not load your draft. Please try again.' });
+    renderWizard('draft-9');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('We could not load your draft.');
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+    expect(createDraft).not.toHaveBeenCalled();
+  });
+});
+
+describe('<CreateWizard /> Save as Draft', () => {
+  it('stays put and says why when the save fails', async () => {
+    platforms.ticked = ['linkedin'];
+    const onDraftSaved = vi.fn();
+    render(
+      <ToastProvider>
+        <CreateWizard accountId="acc-1" onClose={vi.fn()} onDraftSaved={onDraftSaved} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Fill brief' }));
+    next();
+    await screen.findByText(/Step 2 of 4/);
+    next();
+    fireEvent.click(await screen.findByRole('button', { name: 'Pick a date' }));
+    next();
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate Content' }));
+    await screen.findByRole('button', { name: /Approve this post/ });
+
+    draftSave.mockResolvedValue({ error: 'We could not save your draft. Please try again.' });
+    fireEvent.click(screen.getByRole('button', { name: /save as draft/i }));
+
+    expect(await screen.findByText('Failed to save draft')).toBeInTheDocument();
+    expect(screen.queryByText('Draft saved')).toBeNull();
+    expect(onDraftSaved).not.toHaveBeenCalled();
   });
 });

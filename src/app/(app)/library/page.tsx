@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 
+import { HiddenMediaPanel } from '@/features/library/hidden-media-panel';
 import { MediaAssetGrid } from '@/features/library/media-asset-grid';
 import { Skeleton } from '@/components/ui/skeleton';
 
@@ -9,6 +10,7 @@ export default function LibraryPage() {
       <Suspense fallback={<LibraryPageSkeleton />}>
         <MediaAssetGrid />
       </Suspense>
+      <HiddenMediaPanel />
     </div>
   );
 }

@@ -51,7 +51,7 @@ describe("<PlannerShell />", () => {
       <AuthProvider value={{ businessName: "The Test Arms" } as unknown as AppUser}>
         <PlannerShell
           items={[]}
-          materialisedSlots={[]}
+         
           initialView="cal"
           initialShowImages
           dayLine="Sunday 24 May"
@@ -71,7 +71,7 @@ describe("<PlannerShell />", () => {
     render(
       <PlannerShell
         items={[]}
-        materialisedSlots={[]}
+       
         month="2026-05"
         initialView="cal"
         initialShowImages

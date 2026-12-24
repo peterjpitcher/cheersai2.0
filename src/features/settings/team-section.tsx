@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import { useToast } from "@/components/providers/toast-provider";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -41,6 +42,7 @@ export function TeamSection({ members, invitations, canManage }: TeamSectionProp
   const [isPending, startTransition] = useTransition();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<BrandRole>("member");
+  const { confirm, confirmDialog } = useConfirm();
 
   function run(action: () => Promise<{ success?: boolean; error?: string }>, done: string, onSuccess?: () => void) {
     startTransition(async () => {
@@ -53,6 +55,58 @@ export function TeamSection({ members, invitations, canManage }: TeamSectionProp
         toast.error("That didn't work", { description: result.error ?? "Please try again." });
       }
     });
+  }
+
+  async function changeRole(member: TeamMember) {
+    const next: BrandRole = member.role === "owner" ? "member" : "owner";
+    // Taking rights away is asked about; giving them is not.
+    if (next === "member") {
+      const confirmed = await confirm(
+        member.isYou
+          ? {
+              title: "Stop being an owner?",
+              description:
+                "You will lose owner rights for this brand: you will no longer be able to invite or remove people, change roles or use anything else only an owner can. Only another owner can give them back.",
+              confirmLabel: "Make me a member",
+            }
+          : {
+              title: `Make ${member.email ?? "this person"} a member?`,
+              description: "They will keep their access to this brand but lose owner rights.",
+              confirmLabel: "Make member",
+            },
+      );
+      if (!confirmed) return;
+    }
+    run(() => setTeamMemberRole(member.userId, next), `Now ${ROLE_LABELS[next].toLowerCase()}`);
+  }
+
+  async function remove(member: TeamMember) {
+    const confirmed = await confirm(
+      member.isYou
+        ? {
+            title: "Remove yourself from this brand?",
+            description:
+              "You will lose access to this brand straight away, including its posts and settings. Only an owner can invite you back.",
+            confirmLabel: "Remove me",
+          }
+        : {
+            title: `Remove ${member.email ?? "this person"}?`,
+            description: "They will lose access to this brand straight away. You can invite them again.",
+            confirmLabel: "Remove",
+          },
+    );
+    if (!confirmed) return;
+    run(() => removeTeamMember(member.userId), "Removed from the brand");
+  }
+
+  async function cancelInvitation(invitation: SentInvitation) {
+    const confirmed = await confirm({
+      title: `Cancel the invitation for ${invitation.email ?? "this person"}?`,
+      description: "The link in their email will stop working. You can invite them again.",
+      confirmLabel: "Cancel invitation",
+    });
+    if (!confirmed) return;
+    run(() => cancelTeamInvitation(invitation.id), "Invitation cancelled");
   }
 
   return (
@@ -75,11 +129,9 @@ export function TeamSection({ members, invitations, canManage }: TeamSectionProp
                   type="button"
                   variant="secondary"
                   size="sm"
+                  className="max-md:min-h-11"
                   disabled={isPending}
-                  onClick={() => {
-                    const next: BrandRole = member.role === "owner" ? "member" : "owner";
-                    run(() => setTeamMemberRole(member.userId, next), `Now ${ROLE_LABELS[next].toLowerCase()}`);
-                  }}
+                  onClick={() => void changeRole(member)}
                 >
                   {member.role === "owner" ? "Make member" : "Make owner"}
                 </Button>
@@ -87,11 +139,9 @@ export function TeamSection({ members, invitations, canManage }: TeamSectionProp
                   type="button"
                   variant="ghost"
                   size="sm"
+                  className="max-md:min-h-11"
                   disabled={isPending}
-                  onClick={() => {
-                    if (!window.confirm(`Remove ${member.email ?? "this person"} from this brand?`)) return;
-                    run(() => removeTeamMember(member.userId), "Removed from the brand");
-                  }}
+                  onClick={() => void remove(member)}
                 >
                   Remove
                 </Button>
@@ -131,11 +181,9 @@ export function TeamSection({ members, invitations, canManage }: TeamSectionProp
                     type="button"
                     variant="ghost"
                     size="sm"
+                    className="max-md:min-h-11"
                     disabled={isPending}
-                    onClick={() => {
-                      if (!window.confirm(`Cancel the invitation for ${invitation.email ?? "this person"}?`)) return;
-                      run(() => cancelTeamInvitation(invitation.id), "Invitation cancelled");
-                    }}
+                    onClick={() => void cancelInvitation(invitation)}
                   >
                     Cancel invitation
                   </Button>
@@ -187,6 +235,7 @@ export function TeamSection({ members, invitations, canManage }: TeamSectionProp
           Only an owner can invite or remove people.
         </p>
       )}
+      {confirmDialog}
     </div>
   );
 }

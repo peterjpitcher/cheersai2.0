@@ -69,6 +69,14 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
     builder.range = (from: number, to: number) => ((start = from), (max = to - from + 1), builder);
     builder.single = builder.maybeSingle;
     builder.limit = (count: number) => ((max = count), builder);
+    builder.range = (start: number, end: number) => ((max = end - start + 1), builder);
+    builder.not = (column: string, operator: string, value: unknown) =>
+      where((row) =>
+        operator === 'is'
+          ? (read(row, column) ?? null) !== value
+          : !String(value).replace(/[()]/g, '').split(',').includes(String(read(row, column))),
+      );
+    builder.throwOnError = () => builder;
     builder.update = (value: Row) => ((operation = 'update'), (payload = value), builder);
     builder.insert = (value: Row | Row[]) => ((operation = 'insert'), (payload = value), builder);
     builder.upsert = (value: Row) => ((operation = 'upsert'), (payload = value), builder);
@@ -84,6 +92,17 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
     builder.lte = (column: string, value: string) => where((row) => Date.parse(String(row[column])) <= Date.parse(value));
     builder.gt = (column: string, value: string) => where((row) => Date.parse(String(row[column])) > Date.parse(value));
     builder.gte = builder.gt;
+    // JSON containment: every key asked for matches, and a listed id is in the list.
+    builder.contains = (column: string, wanted: Row | unknown[]) =>
+      where((row) => {
+        if (Array.isArray(wanted)) return wanted.every((entry) => ((row[column] as unknown[] | undefined) ?? []).includes(entry));
+        const held = (row[column] ?? {}) as Row;
+        return Object.entries(wanted).every(([key, value]) =>
+          Array.isArray(value)
+            ? value.every((entry) => ((held[key] as unknown[] | undefined) ?? []).includes(entry))
+            : held[key] === value,
+        );
+      });
     return builder;
   }
 

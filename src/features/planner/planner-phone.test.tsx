@@ -56,7 +56,7 @@ const POSTS = [
 function renderCalendar(items: ContentItem[] = POSTS) {
   return render(
     <AuthProvider value={{ features: { linkedin: false, pinterest: false } } as unknown as AppUser}>
-      <PlannerCalendar items={items} materialisedSlots={[]} month="2026-05" showImages />
+      <PlannerCalendar items={items} month="2026-05" showImages />
     </AuthProvider>,
   );
 }
@@ -159,7 +159,7 @@ describe('planner filters', () => {
   });
 
   it('applies the status from the address to the agenda', () => {
-    render(<PlannerAgenda items={POSTS} materialisedSlots={[]} month="2026-05" statusFilter={['posted']} />);
+    render(<PlannerAgenda items={POSTS} month="2026-05" statusFilter={['posted']} />);
 
     expect(screen.getAllByTestId('post-row')).toHaveLength(1);
     expect(screen.getByTestId('post-row')).toHaveTextContent('Live music');

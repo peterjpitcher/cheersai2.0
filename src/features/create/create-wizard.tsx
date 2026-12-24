@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, Loader2 } from 'lucide-react';
@@ -10,7 +10,8 @@ import { DateTime } from 'luxon';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/providers/toast-provider';
 import { useAutoSaveDraft } from '@/lib/content/draft-autosave';
-import { createDraft, getDraft, saveDraft, createScheduledBatch } from '@/app/actions/content';
+import { restoreDraft } from '@/lib/content/draft-restore';
+import { createDraft, getDraft, createScheduledBatch } from '@/app/actions/content';
 import { attachMediaToContent } from '@/app/actions/media';
 import { getCreateModalData } from '@/features/create/create-modal-actions';
 import { getContentTypeDefaults } from '@/features/create/content-type-defaults';
@@ -71,7 +72,12 @@ interface CreateWizardProps {
   initialDraftId?: string;
   accountId: string;
   onClose: () => void;
+  /** After "Save as Draft"; without it the wizard just closes. */
+  onDraftSaved?: () => void;
 }
+
+/** Quiet time after a change before it is saved. */
+const AUTOSAVE_DELAY_MS = 800;
 
 // ---------------------------------------------------------------------------
 // Component
@@ -85,11 +91,24 @@ interface CreateWizardProps {
  * Media and schedule context collected before AI generation so copy can be
  * written with the actual publishing context in mind.
  */
-export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizardProps): React.JSX.Element {
+export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved }: CreateWizardProps): React.JSX.Element {
   const [currentStep, setCurrentStep] = useState(0);
   const [direction, setDirection] = useState(1);
   const [draftId, setDraftId] = useState<string | null>(initialDraftId ?? null);
   const [isCreatingDraft, setIsCreatingDraft] = useState(false);
+  // A second press of Next before the first draft exists must not make another.
+  const creatingDraftRef = useRef(false);
+  // Read once: putting the new draft's id in the address later hands it back as
+  // a prop, which must not reload the draft over what is being typed.
+  const resumeIdRef = useRef(initialDraftId);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed'>(initialDraftId ? 'loading' : 'ready');
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  /** Pictures the resumed draft uses, which may be older than the list loaded. */
+  const resumedMediaIdsRef = useRef<string[]>([]);
+  /** While the draft is being turned into posts, and after, nothing is auto-saved. */
+  const finishedRef = useRef(false);
+  const unsavedRef = useRef(false);
   const [selectedMediaIds, setSelectedMediaIds] = useState<string[]>([]);
   const [selectedSlots, setSelectedSlots] = useState<ScheduleSlot[]>([]);
   const [generatedSlotCopies, setGeneratedSlotCopies] = useState<SlotGeneratedCopy[]>([]);
@@ -106,7 +125,7 @@ export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizar
   const [bannerDefaults, setBannerDefaults] = useState<AccountBannerDefaults | null>(null);
   const toast = useToast();
 
-  const { save, isSaving } = useAutoSaveDraft(draftId);
+  const { save, isSaving, lastError: saveError } = useAutoSaveDraft(draftId);
 
   // ContentBrief is a discriminated union with default fields, so the Zod
   // input type differs from the output type. We type the form as ContentBriefInput
@@ -130,75 +149,93 @@ export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizar
     mode: 'onTouched',
   });
 
-  const watchedContentType = form.watch('contentType') as string;
-  const watchedPublishMode = (form.watch('publishMode') as 'now' | 'schedule') ?? 'now';
+  const watchedContentType = useWatch({ control: form.control, name: 'contentType' }) as string;
+  const watchedPublishMode = (useWatch({ control: form.control, name: 'publishMode' }) as 'now' | 'schedule') ?? 'now';
 
   // -----------------------------------------------------------------------
   // Resume existing draft
   // -----------------------------------------------------------------------
 
   useEffect(() => {
-    if (!initialDraftId) return;
+    const resumeId = resumeIdRef.current;
+    if (!resumeId) return;
+    let cancelled = false;
 
-    async function loadDraft(): Promise<void> {
-      const result = await getDraft(initialDraftId!);
-      if (result.data?.bodyDraft) {
-        const draft = result.data.bodyDraft as unknown as DraftState;
-        if (draft.step != null) setCurrentStep(draft.step);
-        if (draft.brief) {
+    async function loadDraft(id: string): Promise<void> {
+      let failure: string | null = 'We could not load your draft. Please try again.';
+      try {
+        const result = await getDraft(id);
+        if (cancelled) return;
+        const draft = result.data ? restoreDraft(result.data) : null;
+        if (draft) {
+          setCurrentStep(draft.step);
           form.reset(draft.brief as ContentBriefInput);
-        }
-        if (draft.selectedMediaIds) setSelectedMediaIds(draft.selectedMediaIds);
+          if (draft.selectedMediaIds) setSelectedMediaIds(draft.selectedMediaIds);
+          resumedMediaIdsRef.current = [
+            ...(draft.selectedMediaIds ?? []),
+            ...(draft.generatedSlotCopies ?? []).flatMap((slot) => slot.mediaIds ?? []),
+          ];
 
-        // Multi-slot restore (canonical path)
-        if (draft.selectedSlots) {
-          setSelectedSlots(draft.selectedSlots);
-        } else if (draft.scheduledAt) {
-          // Legacy single-slot: migrate to ScheduleSlot format
-          const dt = DateTime.fromISO(draft.scheduledAt, { zone: DEFAULT_TIMEZONE });
-          const migratedSlot: ScheduleSlot = {
-            key: `migrated:${draft.scheduledAt}`,
-            date: dt.toFormat('yyyy-MM-dd'),
-            time: dt.toFormat('HH:mm'),
-            source: 'migrated',
-          };
-          setSelectedSlots([migratedSlot]);
-        }
+          // Multi-slot restore (canonical path)
+          if (draft.selectedSlots) {
+            setSelectedSlots(draft.selectedSlots);
+          } else if (draft.scheduledAt) {
+            // Legacy single-slot: migrate to ScheduleSlot format
+            const dt = DateTime.fromISO(draft.scheduledAt, { zone: DEFAULT_TIMEZONE });
+            const migratedSlot: ScheduleSlot = {
+              key: `migrated:${draft.scheduledAt}`,
+              date: dt.toFormat('yyyy-MM-dd'),
+              time: dt.toFormat('HH:mm'),
+              source: 'migrated',
+            };
+            setSelectedSlots([migratedSlot]);
+          }
 
-        // Generated copy restore
-        if (draft.generatedSlotCopies) {
-          setGeneratedSlotCopies(draft.generatedSlotCopies);
-        } else if (draft.generatedCopy) {
-          // Legacy single-copy: wrap into a single SlotGeneratedCopy entry
-          const slotKey = draft.selectedSlots?.[0]?.key
-            ?? (draft.scheduledAt ? `migrated:${draft.scheduledAt}` : 'now');
-          setGeneratedSlotCopies([{
-            slotKey,
-            scheduledAt: draft.scheduledAt ?? null,
-            copy: draft.generatedCopy,
-            warnings: [],
-            status: 'ready',
-          }]);
-        }
+          // Generated copy restore
+          if (draft.generatedSlotCopies) {
+            setGeneratedSlotCopies(draft.generatedSlotCopies);
+          } else if (draft.generatedCopy) {
+            // Legacy single-copy: wrap into a single SlotGeneratedCopy entry
+            const slotKey = draft.selectedSlots?.[0]?.key
+              ?? (draft.scheduledAt ? `migrated:${draft.scheduledAt}` : 'now');
+            setGeneratedSlotCopies([{
+              slotKey,
+              scheduledAt: draft.scheduledAt ?? null,
+              copy: draft.generatedCopy,
+              warnings: [],
+              status: 'ready',
+            }]);
+          }
 
-        if (draft.lastGenerationContext) {
-          setLastGenerationContext(draft.lastGenerationContext);
+          if (draft.lastGenerationContext) {
+            setLastGenerationContext(draft.lastGenerationContext);
+          }
+          setLoadState('ready');
+          return;
         }
+        failure = result.error
+          ?? 'This draft was saved in a way that cannot be reopened. Delete it in Drafts and start again.';
+      } catch (error) {
+        console.error('[create-wizard] failed to load the draft', error);
       }
+      if (cancelled) return;
+      setLoadError(failure);
+      setLoadState('failed');
     }
 
-    void loadDraft();
-    // Only run on mount with the initial draft ID
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialDraftId]);
+    void loadDraft(resumeId);
+    return () => {
+      cancelled = true;
+    };
+  }, [form, loadAttempt]);
 
   // -----------------------------------------------------------------------
   // Load media library on mount
   // -----------------------------------------------------------------------
 
   useEffect(() => {
-    if (!accountId) return;
-    getCreateModalData()
+    if (!accountId || loadState !== 'ready') return;
+    getCreateModalData(resumedMediaIdsRef.current)
       .then((data) => {
         // Merge, never replace. This resolves after mount, and an event-artwork
         // import can finish first: replacing the list would drop the freshly
@@ -218,7 +255,7 @@ export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizar
           description: 'You can still upload, but existing media may not appear. Try refreshing.',
         });
       });
-  }, [accountId, toast]);
+  }, [accountId, toast, loadState]);
 
   // -----------------------------------------------------------------------
   // Auto-save helper
@@ -249,6 +286,48 @@ export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizar
       generatedCopy: legacyGeneratedCopy,
     };
   }, [currentStep, form, selectedMediaIds, selectedSlots, generatedSlotCopies, lastGenerationContext]);
+
+  // Saved shortly after any change, so closing or refreshing loses nothing.
+  const formValues = useWatch({ control: form.control });
+
+  const latestRef = useRef({ save, buildDraftState, draftId });
+  // Declared before the effects that read it, so they always see this render's values.
+  useEffect(() => {
+    latestRef.current = { save, buildDraftState, draftId };
+  });
+
+  useEffect(() => {
+    if (!draftId || loadState !== 'ready') return;
+    unsavedRef.current = true;
+    const timer = setTimeout(() => {
+      unsavedRef.current = false;
+      if (!finishedRef.current) void latestRef.current.save(latestRef.current.buildDraftState());
+    }, AUTOSAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [draftId, loadState, buildDraftState, formValues]);
+
+  // Leaving by the menu cancels the timer above, so what is waiting goes now.
+  useEffect(
+    () => () => {
+      const { save: saveNow, buildDraftState: build, draftId: id } = latestRef.current;
+      if (id && unsavedRef.current && !finishedRef.current) void saveNow(build());
+    },
+    [],
+  );
+
+  // Warn before the tab closes over work that is not saved yet.
+  const isDirty = form.formState.isDirty;
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent): void => {
+      if (finishedRef.current) return;
+      const unsaved = latestRef.current.draftId
+        ? unsavedRef.current || isSaving || Boolean(saveError)
+        : isDirty;
+      if (unsaved) event.preventDefault();
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [isDirty, isSaving, saveError]);
 
   // -----------------------------------------------------------------------
   // Navigation
@@ -416,23 +495,30 @@ export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizar
       }
 
       if (!draftId) {
+        if (creatingDraftRef.current) return;
+        creatingDraftRef.current = true;
         setIsCreatingDraft(true);
         const result = await createDraft(form.getValues());
         setIsCreatingDraft(false);
+        creatingDraftRef.current = false;
 
         if (result.error || !result.id) {
           toast.error(result.error ?? 'Failed to create draft');
           return;
         }
         setDraftId(result.id);
+        // In the address, so a refresh resumes this draft instead of starting again.
+        if (window.location.pathname === '/create') {
+          window.history.replaceState(null, '', `/create?draft=${result.id}`);
+        }
         // Save full draft state immediately with target step
-        save({
+        void save({
           step: 1,
           contentType: form.getValues('contentType') as ContentType,
           brief: form.getValues() as unknown as Record<string, unknown>,
           selectedMediaIds: selectedMediaIds.length > 0 ? selectedMediaIds : undefined,
           selectedSlots: selectedSlots.length > 0 ? selectedSlots : undefined,
-        });
+        }, result.id);
       } else {
         save(buildDraftState(1));
       }
@@ -449,7 +535,7 @@ export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizar
       // Step 2 → 3 (Schedule → Generate): validate slots and sync form values
       const isInstantNow =
         form.getValues('contentType') === 'instant_post' &&
-        (form.watch('publishMode') ?? 'now') === 'now';
+        (form.getValues('publishMode') ?? 'now') === 'now';
 
       if (!isInstantNow) {
         // Validate at least one slot selected for schedule mode
@@ -493,6 +579,32 @@ export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizar
   // -----------------------------------------------------------------------
   // Render
   // -----------------------------------------------------------------------
+
+  // The blank form is never shown over a draft that has not loaded: it would
+  // save over it.
+  if (loadState === 'loading') {
+    return (
+      <p role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--c-ink-3)' }}>
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+        Loading your draft...
+      </p>
+    );
+  }
+  if (loadState === 'failed') {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 12 }}>
+        <p role="alert" style={{ color: 'var(--c-claret)' }}>{loadError}</p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <Button type="button" variant="amber" className="max-md:min-h-11" onClick={() => { setLoadState('loading'); setLoadAttempt((n) => n + 1); }}>
+            Try again
+          </Button>
+          <Button type="button" variant="ghost" className="max-md:min-h-11" onClick={onClose}>
+            Back to planner
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
@@ -588,6 +700,14 @@ export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizar
           Saving...
         </div>
       )}
+      {saveError && !isSaving && (
+        <div role="alert" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--c-claret)' }}>
+          <span>Your latest changes are not saved. {saveError}</span>
+          <Button type="button" variant="secondary" size="sm" className="max-md:min-h-11" onClick={() => void save(buildDraftState())}>
+            Save again
+          </Button>
+        </div>
+      )}
 
       {/* Step content with animations */}
       <div style={{ minHeight: 320, position: 'relative' }}>
@@ -661,12 +781,13 @@ export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizar
                 onGeneratedWithContext={(ctx: GenerationBatchContext) => setLastGenerationContext(ctx)}
                 onSaveDraft={async () => {
                   if (!draftId) return;
-                  const result = await saveDraft(draftId, buildDraftState());
+                  const result = await save(buildDraftState());
                   if (result.error) {
                     toast.error('Failed to save draft', { description: result.error });
                   } else {
-                    toast.success('Draft saved');
-                    onClose();
+                    finishedRef.current = true;
+                    toast.success('Draft saved', { description: 'You will find it in Drafts, in the planner.' });
+                    (onDraftSaved ?? onClose)();
                   }
                 }}
                 onScheduleAll={async () => {
@@ -682,6 +803,7 @@ export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizar
                       bannerTextOverride: sc.bannerTextOverride,
                     }));
                   if (!readySlotCopies.length) return;
+                  finishedRef.current = true;
                   const result = await createScheduledBatch({
                     draftContentId: draftId,
                     contentType: form.getValues('contentType') as ContentType,
@@ -690,8 +812,12 @@ export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizar
                     slotCopies: readySlotCopies,
                     platforms: (form.getValues('platforms') as MetaPlatform[]),
                     mode: 'schedule',
+                  }).catch((error: unknown) => {
+                    finishedRef.current = false;
+                    throw error;
                   });
                   if (result.error) {
+                    finishedRef.current = false;
                     toast.error('Failed to schedule', { description: result.error });
                   } else {
                     toast.success(`${readySlotCopies.length} post${readySlotCopies.length === 1 ? '' : 's'} scheduled`);
@@ -711,6 +837,7 @@ export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizar
                       bannerTextOverride: sc.bannerTextOverride,
                     }));
                   if (!readySlotCopies.length) return;
+                  finishedRef.current = true;
                   const result = await createScheduledBatch({
                     draftContentId: draftId,
                     contentType: form.getValues('contentType') as ContentType,
@@ -719,8 +846,12 @@ export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizar
                     slotCopies: readySlotCopies,
                     platforms: (form.getValues('platforms') as MetaPlatform[]),
                     mode: 'queue_now',
+                  }).catch((error: unknown) => {
+                    finishedRef.current = false;
+                    throw error;
                   });
                   if (result.error) {
+                    finishedRef.current = false;
                     toast.error('Failed to queue', { description: result.error });
                   } else {
                     toast.success('Content queued for publishing');

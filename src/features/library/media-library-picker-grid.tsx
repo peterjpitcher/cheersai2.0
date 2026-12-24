@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { Check, EyeOff, Image as ImageIcon, Loader2, Video } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, useTransition, type Dispatch, type SetStateAction } from "react";
 
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { hideMediaAssets, hideMediaAssetsByTag } from "@/app/(app)/library/actions";
 import { MediaAssetEditor } from "@/features/library/media-asset-editor";
 import { groupMediaAssetsByTag, UNTITLED_MEDIA_TAG } from "@/features/library/media-groups";
@@ -60,6 +61,7 @@ export function MediaLibraryPickerGrid({
   const [banner, setBanner] = useState<BannerState | null>(null);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const { confirm, confirmDialog } = useConfirm();
 
   useEffect(() => {
     setLibrary(items);
@@ -132,7 +134,7 @@ export function MediaLibraryPickerGrid({
     }
   };
 
-  const hideAssets = ({
+  const hideAssets = async ({
     assetIds,
     label,
     confirmation,
@@ -142,7 +144,8 @@ export function MediaLibraryPickerGrid({
     confirmation: string;
   }) => {
     if (!assetIds.length) return;
-    if (typeof window !== "undefined" && !window.confirm(confirmation)) return;
+    const confirmed = await confirm({ title: "Hide this media?", description: confirmation, confirmLabel: "Hide" });
+    if (!confirmed) return;
 
     const actionKey = `hide:${label}`;
     setPendingAction(actionKey);
@@ -167,23 +170,23 @@ export function MediaLibraryPickerGrid({
     });
   };
 
-  const hideTag = (tag: string, visibleIds: string[]) => {
+  const hideTag = async (tag: string, visibleIds: string[]) => {
     if (!visibleIds.length) return;
     if (tag === UNTITLED_MEDIA_TAG) {
       hideAssets({
         assetIds: visibleIds,
         label: "Untagged assets",
-        confirmation: `Hide ${visibleIds.length} untagged asset${visibleIds.length === 1 ? "" : "s"}? They will remain attached to posts but disappear from your library.`,
+        confirmation: `Hide ${visibleIds.length} untagged asset${visibleIds.length === 1 ? "" : "s"}? Posts that use them keep them, and you can show them again in the Library.`,
       });
       return;
     }
 
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(`Hide every asset tagged #${tag}? This will hide ${visibleIds.length} shown here and any other assets with this tag.`)
-    ) {
-      return;
-    }
+    const confirmed = await confirm({
+      title: `Hide every asset tagged #${tag}?`,
+      description: `This hides ${visibleIds.length} shown here and any other assets with this tag. You can show them again in the Library.`,
+      confirmLabel: "Hide",
+    });
+    if (!confirmed) return;
 
     const actionKey = `hide-tag:${tag}`;
     setPendingAction(actionKey);
@@ -407,6 +410,7 @@ export function MediaLibraryPickerGrid({
           </section>
         );
       })}
+      {confirmDialog}
     </div>
   );
 }

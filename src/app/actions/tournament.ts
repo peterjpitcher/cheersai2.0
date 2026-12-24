@@ -283,15 +283,15 @@ export async function deleteFixture(
     const fixture = await getFixtureById(supabase, fixtureId, tournamentId);
     if (!fixture) return { success: false, error: 'Fixture not found' };
 
-    // A rugby round-up covers the whole day: its published posts stay as history,
-    // its unpublished ones go, and the day is rebuilt for the games that remain.
+    // Sent posts stay as history and unsent ones go. A rugby round-up covers the
+    // whole day, so that day is then rebuilt for the games that remain.
     // A plain save clears contentGenerated but leaves the day's round-up in
     // place, so whether posts cover this game is checked, not only the flag.
     const rugby = tournament.sport === 'rugby_union';
     const hasPosts = fixture.contentGenerated
       || (await findContentCoveringFixture(supabase, accountId, fixtureId)).length > 0;
     if (hasPosts) {
-      await deleteFixtureContentItems(supabase, fixtureId, accountId, rugby /* onlyUnpublished */);
+      await deleteFixtureContentItems(supabase, fixtureId, accountId, true /* onlyUnpublished: sent posts stay */);
     }
 
     const { error } = await supabase
@@ -888,7 +888,7 @@ export async function deleteTournament(
     const fixtures = await getFixturesByTournament(supabase, tournamentId);
     for (const fixture of fixtures) {
       if (fixture.contentGenerated) {
-        await deleteFixtureContentItems(supabase, fixture.id, accountId);
+        await deleteFixtureContentItems(supabase, fixture.id, accountId, true /* onlyUnpublished: sent posts stay */);
       }
     }
 

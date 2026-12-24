@@ -187,3 +187,14 @@ describe('content queries', () => {
     await expect(getContentByAccount('account-1')).rejects.toThrow('connection lost');
   });
 });
+
+describe('the calendar and unfinished drafts', () => {
+  it('leaves out drafts that have no platform', async () => {
+    const query = createQueryMock({ data: [], error: null });
+    vi.mocked(createServerSupabaseClient).mockResolvedValue(query.client as never);
+
+    await getContentForCalendar('account-1', '2026-06-01', '2026-06-30');
+
+    expect(query.calls).toContainEqual({ method: 'or', args: ['status.neq.draft,platform.not.is.null'] });
+  });
+});
