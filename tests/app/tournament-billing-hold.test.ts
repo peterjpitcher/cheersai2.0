@@ -6,7 +6,8 @@ vi.mock('@/lib/auth/features', () => ({
 }));
 vi.mock('@/lib/billing/entitlement-server', () => ({
   assertEntitled: vi.fn(async () => {
-    throw new Error('This brand is on hold.');
+    // The name is how the action knows this message is meant for the owner.
+    throw Object.assign(new Error('This brand is on hold.'), { name: 'EntitlementError' });
   }),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
