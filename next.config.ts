@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 import { legacyHostRedirects } from "@/lib/routing/legacy-host-redirects";
 import { securityHeaders } from "@/lib/security/headers";
+import { supabaseImagePatterns } from "@/lib/security/image-hosts";
 import { readSentryLabels } from "@/lib/sentry/settings";
 
 const nextConfig: NextConfig = {
@@ -15,12 +16,8 @@ const nextConfig: NextConfig = {
     '/**/*': ['./node_modules/harfbuzzjs/hb.wasm'],
   },
   images: {
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: '**.supabase.co',
-      },
-    ],
+    // Only this project's own public and signed storage objects.
+    remotePatterns: supabaseImagePatterns(process.env.NEXT_PUBLIC_SUPABASE_URL),
   },
   typescript: {
     tsconfigPath: "./tsconfig.build.json",

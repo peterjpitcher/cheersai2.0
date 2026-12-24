@@ -1108,6 +1108,7 @@ export async function publishCampaign(
               .from('media_assets')
               .select('storage_path')
               .eq('id', effectiveAssetId)
+              .eq('account_id', accountId)
               .single<{ storage_path: string }>();
 
             if (!assetRow?.storage_path) {

@@ -55,7 +55,7 @@ export async function getAdminOverview(): Promise<{ brands: AdminBrand[]; users:
   const db = createServiceSupabaseClient();
 
   const [accounts, snapshots, members, admins, subscriptions, heldJobs] = await Promise.all([
-    db.from('accounts').select('id, business_name, timezone, archived_at, booking_ingest_secret, paid_ads_enabled, tournaments_enabled, management_import_enabled, google_posts_enabled, linkedin_enabled, pinterest_enabled, billing_override, offboarded_at, purge_after').order('business_name', { ascending: true }),
+    db.from('accounts').select('id, business_name, timezone, archived_at, booking_ingest_secret, booking_ingest_secret_hash, paid_ads_enabled, tournaments_enabled, management_import_enabled, google_posts_enabled, linkedin_enabled, pinterest_enabled, billing_override, offboarded_at, purge_after').order('business_name', { ascending: true }),
     db.from('user_auth_snapshot').select('user_id, email').order('email', { ascending: true }),
     db.from('account_members').select('account_id, user_id'),
     db.from('app_admins').select('user_id'),
@@ -91,6 +91,7 @@ export async function getAdminOverview(): Promise<{ brands: AdminBrand[]; users:
       timezone: string;
       archived_at: string | null;
       booking_ingest_secret: string | null;
+      booking_ingest_secret_hash: string | null;
       paid_ads_enabled: boolean | null;
       tournaments_enabled: boolean | null;
       management_import_enabled: boolean | null;
@@ -108,7 +109,7 @@ export async function getAdminOverview(): Promise<{ brands: AdminBrand[]; users:
     name: a.business_name,
     timezone: a.timezone,
     archivedAt: a.archived_at,
-    bookingIngestConfigured: Boolean(a.booking_ingest_secret),
+    bookingIngestConfigured: Boolean(a.booking_ingest_secret_hash || a.booking_ingest_secret),
     features: {
       paidAds: a.paid_ads_enabled === true,
       tournaments: a.tournaments_enabled === true,

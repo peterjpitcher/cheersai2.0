@@ -12,6 +12,7 @@ import {
   linkInBioTileReorderSchema,
 } from "@/features/settings/schema";
 import { checkManagementConnection } from "@/lib/management-app/connection-check";
+import { OwnerRequiredError, requireOwnerContext } from "@/lib/auth/roles";
 import { requireAuthContext } from "@/lib/auth/server";
 import { DEFAULT_TIMEZONE } from "@/lib/constants";
 import { createServiceSupabaseClient } from "@/lib/supabase/service";
@@ -25,10 +26,12 @@ import {
 } from "@/lib/link-in-bio/profile";
 import { createLogger } from "@/lib/logging";
 import { toLoggableError } from "@/lib/logging/to-error";
+import { MANAGEMENT_BASE_URL_NOT_ALLOWED_MESSAGE } from "@/lib/management-app/base-url";
 import { ManagementApiError } from "@/lib/management-app/client";
 import {
   getManagementConnectionConfig,
   MANAGEMENT_CONNECTION_SCHEMA_MISSING_MESSAGE,
+  ManagementConnectionInputError,
   saveManagementConnection,
   updateManagementConnectionTestResult,
 } from "@/lib/management-app/data";
@@ -193,17 +196,35 @@ function parseOptionalCoordinate(value: string | null | undefined): number | nul
 
 export async function updateManagementConnectionSettings(formData: unknown) {
   const parsed = managementConnectionFormSchema.parse(formData);
-  const summary = await saveManagementConnection({
-    baseUrl: parsed.baseUrl,
-    apiKey: parsed.apiKey,
-    enabled: parsed.enabled,
-  });
+  try {
+    await requireOwnerContext();
+    const summary = await saveManagementConnection({
+      baseUrl: parsed.baseUrl,
+      apiKey: parsed.apiKey,
+      enabled: parsed.enabled,
+    });
 
-  revalidatePath("/settings");
-  return summary;
+    revalidatePath("/settings");
+    return { ok: true as const, summary };
+  } catch (error) {
+    unstable_rethrow(error);
+    if (error instanceof OwnerRequiredError || error instanceof ManagementConnectionInputError) {
+      return { ok: false as const, message: error.message };
+    }
+    throw error;
+  }
 }
 
 export async function testManagementConnectionSettings() {
+  // Outside the try: a refusal must not be recorded as a failed test.
+  try {
+    await requireOwnerContext();
+  } catch (error) {
+    unstable_rethrow(error);
+    if (error instanceof OwnerRequiredError) return { ok: false as const, message: error.message };
+    throw error;
+  }
+
   try {
     const config = await getManagementConnectionConfig();
     const message = await checkManagementConnection(config);
@@ -274,6 +295,7 @@ function describeManagementConnectionError(error: unknown): string {
 
 /** Thrown by getManagementConnectionConfig and checkManagementConnection for the person setting it up. */
 const MANAGEMENT_TEST_MESSAGES = new Set([
+  MANAGEMENT_BASE_URL_NOT_ALLOWED_MESSAGE,
   "Management app connection is not configured.",
   "Management app connection is disabled.",
   "Event artwork access failed. The API key needs read:events:artwork permission.",

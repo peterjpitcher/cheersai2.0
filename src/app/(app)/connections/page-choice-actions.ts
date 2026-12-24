@@ -5,6 +5,8 @@ import { z } from "zod";
 
 import { ownedBrandIds } from "@/lib/auth/roles";
 import { requireAuthContext } from "@/lib/auth/server";
+import { CONNECT_NOTICES } from "@/lib/connections/messages";
+import { toastCodeFor } from "@/lib/connections/toast-messages";
 import { FACEBOOK_SCOPE_LIST, type Provider } from "@/lib/connections/oauth";
 import { claimPageChoice, readPageChoice } from "@/lib/connections/page-choice";
 import { PAGE_CHOICE_FAILURE_MESSAGES } from "@/lib/connections/page-choice-view";
@@ -43,6 +45,8 @@ export interface PageChoiceActionResult {
   provider?: Provider;
   /** Shown with the success toast (what happened to Instagram). */
   notice?: string;
+  /** The fixed code for `notice`, the only form that travels in the address. */
+  noticeCode?: string;
 }
 
 const START_AGAIN = "Please start again.";
@@ -173,6 +177,7 @@ export async function choosePageForConnection(input: unknown): Promise<PageChoic
   }
 
   let notice: string | undefined;
+  let noticeCode: string | undefined;
   if (provider === "facebook") {
     const follow = await keepInstagramOnPage(supabase, { accountId, page, pageName, auth, connections });
     if (!follow.success) {
@@ -180,11 +185,12 @@ export async function choosePageForConnection(input: unknown): Promise<PageChoic
       return { success: false, error: follow.error, provider };
     }
     notice = follow.notice;
+    noticeCode = follow.noticeCode;
   }
 
   logger.info("Page chosen", context);
   revalidateConnections();
-  return { success: true, provider, notice };
+  return { success: true, provider, notice, ...(noticeCode ? { noticeCode } : {}) };
 }
 
 /**
@@ -209,7 +215,7 @@ async function keepInstagramOnPage(
     auth: Pick<MetaUserAuth, "expiresAt" | "metaUserId">;
     connections: BrandConnections;
   },
-): Promise<{ success: true; notice?: string } | { success: false; error: string }> {
+): Promise<{ success: true; notice?: string; noticeCode?: string } | { success: false; error: string }> {
   // The same test the chooser used for its warning: Instagram holds a token and
   // records its Page. A legacy row without a Page id is left alone.
   const instagramPageId = linkedPageIdFor("facebook", connections);
@@ -235,7 +241,7 @@ async function keepInstagramOnPage(
       };
     }
     const handle = page.instagram?.username ? `@${page.instagram.username}` : `the account on ${pageName}`;
-    return { success: true, notice: `Instagram now uses ${handle}, on the same Page.` };
+    return { success: true, notice: `Instagram now uses ${handle}, on the same Page.`, noticeCode: toastCodeFor(CONNECT_NOTICES.instagramMoved) };
   }
 
   const cleared = await clearProviderTokens(supabase, accountId, "instagram");
@@ -252,6 +258,7 @@ async function keepInstagramOnPage(
   return {
     success: true,
     notice: `Instagram was disconnected, as ${pageName} has no Instagram account CheersAI can post to.`,
+    noticeCode: toastCodeFor(CONNECT_NOTICES.instagramDisconnected),
   };
 }
 

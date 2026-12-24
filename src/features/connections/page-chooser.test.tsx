@@ -140,7 +140,7 @@ describe("PageChooser", () => {
   });
 
   it("connects the chosen Page and returns to Connections with the notice", async () => {
-    choosePageMock.mockResolvedValue({ success: true, provider: "facebook", notice: "Instagram now uses @thecrown, on the same Page." });
+    choosePageMock.mockResolvedValue({ success: true, provider: "facebook", notice: "Instagram now uses @thecrown, on the same Page.", noticeCode: "notice.instagramMoved" });
     render(<PageChooser state={choose()} />);
 
     pickAndConnect();
@@ -151,7 +151,7 @@ describe("PageChooser", () => {
     expect(target.pathname).toBe("/connections");
     expect(target.searchParams.get("oauth")).toBe("success");
     expect(target.searchParams.get("provider")).toBe("facebook");
-    expect(target.searchParams.get("message")).toBe("Instagram now uses @thecrown, on the same Page.");
+    expect(target.searchParams.get("message")).toBe("notice.instagramMoved");
     expect(screen.getByRole("status").textContent).toBe("Connected. Taking you back to Connections…");
   });
 

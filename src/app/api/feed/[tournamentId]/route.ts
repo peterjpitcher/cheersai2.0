@@ -3,7 +3,9 @@ import { projectTournamentFixtures } from '@/lib/tournament/screening-service';
 import { NextResponse } from 'next/server';
 
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
-import { getRateLimitKey, isRateLimited } from '@/lib/auth/rate-limit';
+import { clientIpFromHeaders, consumeAuthRateLimit } from '@/lib/auth/rate-limit';
+import { validateSecret } from '@/lib/security/signing';
+import type { TournamentFixture } from '@/types/tournament';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,11 +29,36 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
 } as const;
 
+/** The answer depends on the key, so no shared cache may keep it. */
+const NO_STORE = { ...CORS_HEADERS, 'Cache-Control': 'private, no-store', Vary: 'x-api-key' } as const;
+
 function errorResponse(status: number, message: string): NextResponse {
-  return NextResponse.json(
-    { error: message },
-    { status, headers: { ...CORS_HEADERS, 'Cache-Control': 'no-store' } },
-  );
+  return NextResponse.json({ error: message }, { status, headers: NO_STORE });
+}
+
+/** The same answer for a wrong key and an unknown tournament. */
+function refused(): NextResponse {
+  return errorResponse(401, 'Missing or invalid API key');
+}
+
+/** Counted per address. A keyed read is still served if the limiter cannot answer. */
+async function overLimit(request: Request): Promise<boolean> {
+  try {
+    const decision = await consumeAuthRateLimit('tournament_feed', { email: '', ip: clientIpFromHeaders(request.headers) });
+    return decision.status === 'limited';
+  } catch (error) {
+    console.error('[tournament-feed] rate limiter unavailable, serving the request', error);
+    return false;
+  }
+}
+
+interface KeyedTournament {
+  id: string;
+  account_id: string;
+  name: string;
+  slug: string;
+  status: string;
+  feed_api_key: string | null;
 }
 
 export async function OPTIONS(): Promise<NextResponse> {
@@ -44,10 +71,8 @@ export async function GET(
 ): Promise<NextResponse> {
   const { tournamentId } = await params;
 
-  // 1. Rate limit — before any DB query
-  const rateLimitKey = getRateLimitKey(request, `feed:${tournamentId}`);
-  const limited = await isRateLimited({ key: rateLimitKey, maxAttempts: 60, windowMs: 60_000 });
-  if (limited) {
+  // 1. Rate limit, before any tournament query
+  if (await overLimit(request)) {
     return errorResponse(429, 'Rate limit exceeded');
   }
 
@@ -105,52 +130,54 @@ export async function GET(
   if (errors.length > 0) {
     return NextResponse.json(
       { error: 'Invalid query parameters', details: errors },
-      { status: 400, headers: { ...CORS_HEADERS, 'Cache-Control': 'no-store' } },
+      { status: 400, headers: NO_STORE },
     );
   }
 
   // 4. Look up tournament + validate API key
   const apiKey = request.headers.get('x-api-key');
-  if (!apiKey) {
-    return errorResponse(401, 'Missing or invalid API key');
-  }
+  if (!apiKey) return refused();
 
   const supabase = createServiceSupabaseClient();
-  if (schema2) {
-    try {
-      // The key belongs to this exact tournament. A slug never broadens key access.
-      const { data: keyed, error } = await supabase.from('tournaments').select('id, account_id, slug').eq('feed_api_key', apiKey).maybeSingle();
-      if (error) return errorResponse(500, 'Internal server error');
-      if (!keyed || (keyed.id !== tournamentId && keyed.slug !== tournamentId)) return errorResponse(401, 'Missing or invalid API key');
-      const record = await getTournamentById(supabase, keyed.id, keyed.account_id);
-      if (!record || record.status !== 'active') return errorResponse(404, 'Tournament not found');
-      const fixtures = await getFixturesByTournament(supabase, record.id);
-      const projected = await projectTournamentFixtures(supabase, record, fixtures);
-      return NextResponse.json({ schemaVersion: 2, tournament: { id: record.id, name: record.name, slug: record.slug, status: record.status }, fixtures: projected, meta: { fetchedAt: new Date().toISOString(), contentUpdatedAt: [record.updatedAt, ...fixtures.map(f => f.updatedAt)].sort().at(-1) ?? null } }, { headers: { ...CORS_HEADERS, 'Cache-Control': 'no-store', Vary: 'x-api-key' } });
-    } catch { return errorResponse(500, 'Internal server error'); }
-  }
-
-
-  let tournament: { id: string; name: string; slug: string; status: string; feed_api_key: string | null } | null;
+  let tournament: KeyedTournament | undefined;
   try {
+    // A slug (schema 2 only) may belong to more than one brand: the key picks the row.
     const { data, error } = await supabase
       .from('tournaments')
-      .select('id, name, slug, status, feed_api_key')
-      .eq('id', tournamentId)
-      .maybeSingle();
-
+      .select('id, account_id, name, slug, status, feed_api_key')
+      .eq(UUID_RE.test(tournamentId) ? 'id' : 'slug', tournamentId);
     if (error) throw error;
-    tournament = data;
+    tournament = ((data ?? []) as KeyedTournament[]).find(
+      (row) => row.feed_api_key !== null && validateSecret(apiKey, row.feed_api_key),
+    );
   } catch {
     return errorResponse(500, 'Internal server error');
   }
 
-  if (!tournament || !tournament.feed_api_key) {
-    return errorResponse(404, 'Tournament not found');
-  }
+  if (!tournament) return refused();
+  if (tournament.status !== 'active') return errorResponse(404, 'Tournament not found');
 
-  if (tournament.feed_api_key !== apiKey) {
-    return errorResponse(401, 'Missing or invalid API key');
+  // The same filters apply to both response versions.
+  const matches = (fixture: TournamentFixture): boolean => {
+    const kickOff = Date.parse(fixture.kickOffAt);
+    return (
+      (showingFilter === null || fixture.showing === showingFilter) &&
+      (!roundParam || fixture.round === roundParam) &&
+      (!groupParam || fixture.groupName === groupParam) &&
+      (!fromDate || kickOff >= fromDate.getTime()) &&
+      (!toDate || kickOff <= toDate.getTime()) &&
+      (confirmedFilter === null || fixture.teamsConfirmed === confirmedFilter)
+    );
+  };
+
+  if (schema2) {
+    try {
+      const record = await getTournamentById(supabase, tournament.id, tournament.account_id);
+      if (!record || record.status !== 'active') return errorResponse(404, 'Tournament not found');
+      const fixtures = await getFixturesByTournament(supabase, record.id);
+      const projected = await projectTournamentFixtures(supabase, record, fixtures.filter(matches));
+      return NextResponse.json({ schemaVersion: 2, tournament: { id: record.id, name: record.name, slug: record.slug, status: record.status }, fixtures: projected, meta: { fetchedAt: new Date().toISOString(), contentUpdatedAt: [record.updatedAt, ...fixtures.map(f => f.updatedAt)].sort().at(-1) ?? null } }, { headers: NO_STORE });
+    } catch { return errorResponse(500, 'Internal server error'); }
   }
 
   // 5. Query fixtures with filters
@@ -158,7 +185,7 @@ export async function GET(
     let query = supabase
       .from('tournament_fixtures')
       .select('id, match_number, round, group_name, team_a, team_b, teams_confirmed, kick_off_at, venue_city, showing, showing_note, booking_url')
-      .eq('tournament_id', tournamentId)
+      .eq('tournament_id', tournament.id)
       .order('kick_off_at', { ascending: true });
 
     if (showingFilter !== null) {
@@ -211,14 +238,7 @@ export async function GET(
       },
     };
 
-    return NextResponse.json(body, {
-      status: 200,
-      headers: {
-        ...CORS_HEADERS,
-        'Cache-Control': 's-maxage=300, stale-while-revalidate=60',
-        'Vary': 'x-api-key',
-      },
-    });
+    return NextResponse.json(body, { status: 200, headers: NO_STORE });
   } catch {
     return errorResponse(500, 'Internal server error');
   }

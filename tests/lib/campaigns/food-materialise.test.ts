@@ -314,7 +314,9 @@ function makeFakeSupabase(opts: {
     if (table === 'media_assets') {
       return {
         select: () => ({
-          eq: () => ({ single: () => Promise.resolve({ data: { storage_path: 'asset.jpg' }, error: null }) }),
+          eq: () => ({
+            eq: () => ({ single: () => Promise.resolve({ data: { storage_path: 'asset.jpg' }, error: null }) }),
+          }),
         }),
       };
     }

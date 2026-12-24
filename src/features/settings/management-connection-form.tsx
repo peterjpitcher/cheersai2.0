@@ -67,8 +67,12 @@ export function ManagementConnectionForm({ data }: ManagementConnectionFormProps
 
     startSaveTransition(async () => {
       try {
-        const summary = await updateManagementConnectionSettings(values);
-        reset(getConnectionFormDefaultValues(summary));
+        const result = await updateManagementConnectionSettings(values);
+        if (!result.ok) {
+          setSaveMessage(result.message);
+          return;
+        }
+        reset(getConnectionFormDefaultValues(result.summary));
         setSaveMessage("Management connection saved.");
         router.refresh();
       } catch {
@@ -120,7 +124,7 @@ export function ManagementConnectionForm({ data }: ManagementConnectionFormProps
               style={inputStyle}
               {...form.register("apiKey")}
             />
-            <p className="mt-1 text-xs" style={{ color: "var(--c-ink-3)" }}>Leave blank to keep the current stored key.</p>
+            <p className="mt-1 text-xs" style={{ color: "var(--c-ink-3)" }}>Leave blank to keep the current stored key. Type it again if you change the Base URL.</p>
             {form.formState.errors.apiKey ? (
               <p className="mt-1 text-xs" style={{ color: "var(--c-claret)" }}>{form.formState.errors.apiKey.message}</p>
             ) : null}

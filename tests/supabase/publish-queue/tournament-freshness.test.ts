@@ -3,11 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { legacyTournamentContentIssue } from '../../../supabase/functions/publish-queue/tournament-freshness';
 import type { SupabaseClient } from '@supabase/supabase-js';
 const ctx = { screening_template_version: NATIONS_TEMPLATE_VERSION, ...nationsContentLinks('f', '2026-11-07'), source: 'tournament', tournament_id: 't', tournament_fixture_id: 'f', tournament_updated_at: 'updated', screening_revision: 3, screening_hours_fingerprint: 'fp' };
-function database(revision = 3, changes: Record<string, unknown> = {}): SupabaseClient {
+function database(revision = 3, changes: Record<string, unknown> = {}, baseUrl = 'https://management.example.test'): SupabaseClient {
   const rows: Record<string, unknown> = {
     tournaments: { id: 't', sport: 'rugby_union', status: 'active', updated_at: 'updated' },
     tournament_fixtures: { content_revision: revision, screening_decision: 'confirmed', broadcast_decision: 'confirmed', teams_confirmed: true, planned_end_at: '2026-11-07T14:00:00Z', kick_off_at: '2026-11-07T12:00:00Z', match_state: 'scheduled', broadcast_checked_at: '2026-09-05T09:00:00Z', screening_confirmed_at: '2026-09-05T09:00:00Z', ...changes },
-    management_app_connections: { base_url: 'https://management.example.test', api_key: 'test-key', enabled: true },
+    management_app_connections: { base_url: baseUrl, api_key: 'test-key', enabled: true },
   };
   return { from: (table: string) => { const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: rows[table], error: null }) }; return chain; } } as unknown as SupabaseClient;
 }
@@ -20,6 +20,15 @@ describe('legacy screening delivery gate', () => {
     expect(await legacyTournamentContentIssue(database(), 'a', ctx)).toBeNull();
     expect(String(fetch.mock.calls[0][0])).toContain('dates=2026-11-07');
     expect(await legacyTournamentContentIssue(database(), 'a', { ...ctx, screening_hours_fingerprint: 'old' })).toContain('times changed');
+  });
+  it.each([
+    'https://elsewhere.example', 'http://management.example.test', 'https://management.example.test:8443',
+    'https://user:pass@management.example.test', 'https://management.example.test.elsewhere.example',
+  ])('holds the post and sends no key when the address is %s', async baseUrl => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-06T12:00:00Z'));
+    const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
+    expect(await legacyTournamentContentIssue(database(3, {}, baseUrl), 'a', ctx)).toContain('Management connection invalid');
+    expect(fetch).not.toHaveBeenCalled();
   });
   it('blocks changed facts before any hours request', async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-06T12:00:00Z'));

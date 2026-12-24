@@ -932,6 +932,7 @@ export async function getFixturePreview(
       const { data: assets } = await supabase
         .from('media_assets')
         .select('id, storage_path')
+        .eq('account_id', accountId)
         .in('id', [...allMediaIds]);
 
       const paths = (assets ?? []).map((a) => (a as Record<string, unknown>).storage_path as string);

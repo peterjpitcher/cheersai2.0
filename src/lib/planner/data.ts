@@ -387,6 +387,7 @@ export async function getPlannerOverview(options: PlannerOverviewOptions = {}): 
           ([contentRows, accountBannerDefaults]) =>
             buildPlannerItems({
               supabase,
+              accountId,
               contentRows,
               fallbackScheduledIso,
               accountBannerDefaults,
@@ -583,6 +584,7 @@ async function loadTrashedPlannerContent({
 
   const mediaPreviewByContent = await loadPrimaryMediaPreviewsByContent({
     supabase,
+    accountId,
     mediaRefs,
   });
 
@@ -610,12 +612,14 @@ async function loadTrashedPlannerContent({
 
 async function buildPlannerItems({
   supabase,
+  accountId,
   contentRows,
   fallbackScheduledIso,
   accountBannerDefaults,
   skipMediaPreviews = false,
 }: {
   supabase: SupabaseClient;
+  accountId: string;
   contentRows: ContentRow[];
   fallbackScheduledIso: string;
   accountBannerDefaults: AccountBannerDefaults;
@@ -640,6 +644,7 @@ async function buildPlannerItems({
 
     mediaPreviewByContent = await loadPrimaryMediaPreviewsByContent({
       supabase,
+      accountId,
       mediaRefs,
     });
   }
@@ -699,9 +704,11 @@ async function buildPlannerItems({
 
 async function loadPrimaryMediaPreviewsByContent({
   supabase,
+  accountId,
   mediaRefs,
 }: {
   supabase: SupabaseClient;
+  accountId: string;
   mediaRefs: Map<string, ContentPreviewRef>;
 }): Promise<Map<string, ContentMediaPreview>> {
   if (!mediaRefs.size) {
@@ -713,6 +720,7 @@ async function loadPrimaryMediaPreviewsByContent({
   const { data: assetRows, error: assetError } = await supabase
     .from("media_assets")
     .select("id, file_name, media_type, storage_path, derived_variants")
+    .eq("account_id", accountId)
     .in("id", assetIdsToFetch)
     .returns<MediaAssetRow[]>();
 
@@ -832,7 +840,7 @@ export async function getPlannerContentDetail(contentId: string): Promise<Planne
     const needsWebsite =
       data.platform === "facebook" && getStoryBookingPrompt(storyPromptInput) !== null;
     const [media, accountBannerDefaults, websiteUrl] = await Promise.all([
-      loadMediaPreviews({ supabase, mediaIds, placement: data.placement }),
+      loadMediaPreviews({ supabase, accountId, mediaIds, placement: data.placement }),
       loadAccountBannerDefaults({ supabase, accountId }),
       needsWebsite ? loadBrandWebsiteUrl({ supabase, accountId }) : Promise.resolve(null),
     ]);
@@ -926,10 +934,12 @@ export async function getPlannerContentDetail(contentId: string): Promise<Planne
 
 async function loadMediaPreviews({
   supabase,
+  accountId,
   mediaIds,
   placement,
 }: {
   supabase: SupabaseClient;
+  accountId: string;
   mediaIds: string[];
   placement: ContentPlacement;
 }): Promise<PlannerContentDetail["media"]> {
@@ -938,6 +948,7 @@ async function loadMediaPreviews({
   const { data: mediaRows, error } = await supabase
     .from("media_assets")
     .select("id, file_name, media_type, storage_path, derived_variants")
+    .eq("account_id", accountId)
     .in("id", mediaIds)
     .returns<MediaAssetRow[]>();
 

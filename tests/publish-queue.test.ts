@@ -1290,6 +1290,7 @@ describe("PublishQueueWorker", () => {
             // 9. media_assets bulk fetch (loadMedia)
             mockSupabase.from.mockReturnValueOnce({
                 select: vi.fn().mockReturnThis(),
+                eq: vi.fn().mockReturnThis(),
                 in: vi.fn().mockReturnThis(),
                 returns: vi.fn().mockResolvedValue({
                     data: [{
@@ -1408,6 +1409,7 @@ describe("PublishQueueWorker", () => {
             // loadMedia bulk fetch
             mockSupabase.from.mockReturnValueOnce({
                 select: vi.fn().mockReturnThis(),
+                eq: vi.fn().mockReturnThis(),
                 in: vi.fn().mockReturnThis(),
                 returns: vi.fn().mockResolvedValue({
                     data: [{
@@ -1546,6 +1548,7 @@ describe("PublishQueueWorker", () => {
                 // 7. loadMedia bulk fetch
                 mockSupabase.from.mockReturnValueOnce({
                     select: vi.fn().mockReturnThis(),
+                    eq: vi.fn().mockReturnThis(),
                     in: vi.fn().mockReturnThis(),
                     returns: vi.fn().mockResolvedValue({
                         data: [{
@@ -1730,6 +1733,7 @@ describe("PublishQueueWorker", () => {
             // 9. media_assets bulk fetch (loadMedia)
             mockSupabase.from.mockReturnValueOnce({
                 select: vi.fn().mockReturnThis(),
+                eq: vi.fn().mockReturnThis(),
                 in: vi.fn().mockReturnThis(),
                 returns: vi.fn().mockResolvedValue({
                     data: [{

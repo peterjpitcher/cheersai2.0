@@ -186,7 +186,7 @@ ${failureText ? `<p>${escapeHtml(failureText)}</p>` : ''}
       logger.error('Failed to insert notification record', new Error(insertError.message), { jobId });
     }
 
-    logger.info('Failure notification sent', { jobId, to: account.email, platform: job.platform });
+    logger.info('Failure notification sent', { jobId, accountId: contentItem.account_id, platform: job.platform });
     return NextResponse.json({ sent: true });
   } catch (err) {
     logger.error('Failure callback error', err instanceof Error ? err : new Error(String(err)), { jobId });

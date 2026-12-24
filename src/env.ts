@@ -109,6 +109,10 @@ const serverEnv = {
     "MANAGEMENT_ARTWORK_ORIGINS",
     "https://tfcasgxopxegwrabvwat.supabase.co",
   ),
+  // Extra origins the management app connection may use, comma-separated https
+  // origins. Optional: the default origin is always allowed in code
+  // (src/lib/management-app/base-url.ts).
+  MANAGEMENT_APP_ALLOWED_ORIGINS: readOptionalEnv("MANAGEMENT_APP_ALLOWED_ORIGINS"),
   // Stripe billing (spec §4.3). Server-only and optional at build time so a
   // deploy without them still builds; billing actions then answer "Billing is
   // not set up yet" and the webhook returns 503 (never a silent success).

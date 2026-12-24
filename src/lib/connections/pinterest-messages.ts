@@ -63,3 +63,6 @@ export const PINTEREST_BOARD_CHOICE_FAILURE_MESSAGES = {
   used: 'This choice has already been used. If Pinterest is not connected yet, start again from the Connections screen.',
   expired: 'This choice has expired. Start again from the Connections screen.',
 } as const;
+
+export const PINTEREST_SAVE_RACED_MESSAGE =
+  "This Pinterest connection was being changed in another window at the same time, so it was not saved. Please click Connect again.";

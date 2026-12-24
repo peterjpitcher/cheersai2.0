@@ -3,7 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { env } from "@/env";
 import { getCurrentUser } from "@/lib/auth/server";
+import { claimOAuthState } from "@/lib/connections/oauth-state";
 import { createLogger } from "@/lib/logging";
+import { toLoggableError } from "@/lib/logging/to-error";
 import { storeMetaAdAccountToken } from "@/lib/meta/ad-account-tokens";
 import { getMetaGraphApiBase } from "@/lib/meta/graph";
 import { redactMetaAccessTokens } from "@/lib/meta/redact";
@@ -74,14 +76,15 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return NextResponse.redirect(`${SITE_URL}/connections?ads_error=state_already_used`);
   }
 
-  // Mark state as used (the same row the lookup accepted)
-  await supabase
-    .from("oauth_states")
-    .update({ used_at: new Date().toISOString() })
-    .eq("state", state)
-    .eq("provider", "facebook")
-    .is("auth_code", null)
-    .eq("created_by", userId);
+  // Use the state, only if nobody else has since it was read above.
+  const claim = await claimOAuthState(supabase, { id: oauthState.id, accountId: oauthState.account_id, userId });
+  if (claim.status === "error") {
+    logger.error("could not mark the Meta Ads state used", toLoggableError(claim.error), refusal);
+    return NextResponse.redirect(`${SITE_URL}/connections?ads_error=invalid_state`);
+  }
+  if (claim.status === "used") {
+    return NextResponse.redirect(`${SITE_URL}/connections?ads_error=state_already_used`);
+  }
 
   if (errorParam || !code) {
     const reason = errorParam ?? "no_code";

@@ -6,6 +6,9 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 
+// The tile tracker calls a server action; the component test does not need it.
+vi.mock('@/lib/link-in-bio/click-tracking', () => ({ trackTileClick: vi.fn() }));
+
 // Stub next/image — we only care that it renders an <img>. We deliberately
 // drop next/image-only props (`priority`, `unoptimized`, `sizes`) to avoid
 // React DOM warnings about unknown boolean attributes.

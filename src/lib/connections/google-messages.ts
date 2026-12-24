@@ -57,3 +57,6 @@ export const GOOGLE_LIST_FAILURE_MESSAGES: Record<GoogleListFailure, string> = {
 
 /** `accounts/{accountId}/locations/{locationId}`: the one stored format for a location. */
 export const GOOGLE_LOCATION_ID_PATTERN = /^accounts\/[A-Za-z0-9_-]{1,64}\/locations\/[A-Za-z0-9_-]{1,64}$/;
+
+export const GOOGLE_SAVE_RACED_MESSAGE =
+  "This Google connection was being changed in another window at the same time, so it was not saved. Please click Connect again.";

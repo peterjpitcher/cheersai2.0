@@ -12,6 +12,7 @@
  * update, and the tokens it held are put back if that update fails.
  */
 
+import { GOOGLE_SAVE_RACED_MESSAGE } from "@/lib/connections/google-messages";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { GoogleLocationCandidate } from "@/lib/connections/google-locations";
@@ -249,8 +250,7 @@ async function replaceConnection(
 }
 
 /** Shown when two saves for the same brand overlapped. */
-export const GOOGLE_SAVE_RACED_MESSAGE =
-  "This Google connection was being changed in another window at the same time, so it was not saved. Please click Connect again.";
+export { GOOGLE_SAVE_RACED_MESSAGE };
 
 /**
  * True when the stored tokens are not the ones just written (or cannot be

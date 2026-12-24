@@ -9,9 +9,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/qstash/client', () => ({ verifyQStashSignature: vi.fn().mockResolvedValue(true) }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceSupabaseClient: vi.fn() }));
 vi.mock('@/lib/email/resend', () => ({ sendEmail: vi.fn() }));
-vi.mock('@/lib/logging', () => ({
-  createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
-}));
+const logCalls = vi.hoisted(() => [] as unknown[]);
+vi.mock('@/lib/logging', () => {
+  const record = (...args: unknown[]) => logCalls.push(args);
+  return { createLogger: () => ({ info: record, warn: record, error: record, debug: record }) };
+});
 vi.mock('@/env', () => ({ env: { client: { NEXT_PUBLIC_SITE_URL: 'https://app.test' } } }));
 
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
@@ -140,5 +142,20 @@ describe('QStash publish failure email', () => {
     const { html } = vi.mocked(sendEmail).mock.calls[0][0];
     expect(html).toContain('We were unable to publish your post to <strong>Instagram</strong> after multiple attempts.');
     expect(html).not.toMatch(/undefined|Invalid Date|NaN|\bnull\b/);
+  });
+});
+
+describe('publish failure callback logging', () => {
+  it('logs ids, never the address the email went to', async () => {
+    vi.mocked(createServiceSupabaseClient).mockReturnValue(
+      mockDb({ platform: 'facebook', placement: 'feed', error_message: 'x', last_error: null, error_code: null }) as never,
+    );
+    logCalls.length = 0;
+
+    await POST(request());
+
+    expect(sendEmail).toHaveBeenCalled();
+    expect(JSON.stringify(logCalls)).toContain(ACCOUNT_ID);
+    expect(JSON.stringify(logCalls)).not.toContain('owner@venue.test');
   });
 });

@@ -50,11 +50,11 @@ vi.mock('@/lib/supabase/service', () => ({
   createServiceSupabaseClient: () => ({ from: mockFrom }),
 }));
 
-import { isRateLimited } from '@/lib/auth/rate-limit';
+const consumeMock = vi.fn();
 
 vi.mock('@/lib/auth/rate-limit', () => ({
-  getRateLimitKey: (_req: Request, prefix: string) => `test:${prefix}`,
-  isRateLimited: vi.fn().mockResolvedValue(false),
+  clientIpFromHeaders: () => '203.0.113.7',
+  consumeAuthRateLimit: (...args: unknown[]) => consumeMock(...args),
 }));
 
 // ---------------------------------------------------------------------------
@@ -112,9 +112,9 @@ function makeRequest(
 /** Seed mock results and reset call counter. */
 function seedMocks(tournamentResult: MockResult, fixtureResult?: MockResult): void {
   fromCallCount = 0;
-  mockFromResults = fixtureResult
-    ? [tournamentResult, fixtureResult]
-    : [tournamentResult];
+  const rows = tournamentResult.data && !Array.isArray(tournamentResult.data) ? [tournamentResult.data] : [];
+  const lookup = { data: rows, error: tournamentResult.error };
+  mockFromResults = fixtureResult ? [lookup, fixtureResult] : [lookup];
 }
 
 // ---------------------------------------------------------------------------
@@ -135,7 +135,7 @@ describe('GET /api/feed/[tournamentId]', () => {
     fromCallCount = 0;
     mockFromResults = [];
     // Default: not rate limited
-    vi.mocked(isRateLimited).mockResolvedValue(false);
+    consumeMock.mockResolvedValue({ status: 'allowed' });
   });
 
   // -------------------------------------------------------------------------
@@ -143,7 +143,7 @@ describe('GET /api/feed/[tournamentId]', () => {
   // -------------------------------------------------------------------------
   describe('rate limiting', () => {
     it('returns 429 when rate limited, before any DB query', async () => {
-      vi.mocked(isRateLimited).mockResolvedValue(true);
+      consumeMock.mockResolvedValue({ status: 'limited', retryAfterSeconds: 30 });
       const [req, ctx] = makeRequest(VALID_UUID, { apiKey: VALID_KEY });
       const res = await GET(req, ctx);
       expect(res.status).toBe(429);
@@ -251,18 +251,44 @@ describe('GET /api/feed/[tournamentId]', () => {
   // Tournament not found / feed disabled
   // -------------------------------------------------------------------------
   describe('tournament existence', () => {
-    it('returns 404 when tournament is not found (null data)', async () => {
-      seedMocks({ data: null, error: null });
-      const [req, ctx] = makeRequest(VALID_UUID, { apiKey: VALID_KEY });
-      const res = await GET(req, ctx);
-      expect(res.status).toBe(404);
+    const answer = async (row: unknown, apiKey = VALID_KEY) => {
+      seedMocks({ data: row, error: null }, { data: FIXTURE_ROWS, error: null });
+      const res = await GET(...makeRequest(VALID_UUID, { apiKey }));
+      return { status: res.status, body: await res.text() };
+    };
+
+    it('answers an unknown tournament, a switched-off feed and a wrong key identically', async () => {
+      const wrongKey = await answer(TOURNAMENT_ROW, 'wrong-key');
+      expect(wrongKey.status).toBe(401);
+      expect(await answer(null)).toEqual(wrongKey);
+      expect(await answer({ ...TOURNAMENT_ROW, feed_api_key: null })).toEqual(wrongKey);
     });
 
-    it('returns 404 when feed_api_key is NULL (feed disabled)', async () => {
-      seedMocks({ data: { ...TOURNAMENT_ROW, feed_api_key: null }, error: null });
-      const [req, ctx] = makeRequest(VALID_UUID, { apiKey: VALID_KEY });
-      const res = await GET(req, ctx);
-      expect(res.status).toBe(404);
+    it('serves active tournaments only', async () => {
+      expect((await answer({ ...TOURNAMENT_ROW, status: 'draft' })).status).toBe(404);
+    });
+
+    it('never lets a shared cache keep an answer', async () => {
+      seedMocks({ data: TOURNAMENT_ROW, error: null }, { data: FIXTURE_ROWS, error: null });
+      const res = await GET(...makeRequest(VALID_UUID, { apiKey: VALID_KEY }));
+      expect(res.headers.get('cache-control')).toBe('private, no-store');
+    });
+  });
+
+  describe('limiter', () => {
+    it('counts by address only, before looking anything up', async () => {
+      await GET(...makeRequest(VALID_UUID));
+      expect(consumeMock).toHaveBeenCalledWith('tournament_feed', { email: '', ip: '203.0.113.7' });
+    });
+
+    it('still serves a keyed request when the limiter cannot answer', async () => {
+      consumeMock.mockRejectedValue(new Error('limiter down'));
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      seedMocks({ data: TOURNAMENT_ROW, error: null }, { data: FIXTURE_ROWS, error: null });
+      const res = await GET(...makeRequest(VALID_UUID, { apiKey: VALID_KEY }));
+      expect(res.status).toBe(200);
+      expect(logged).toHaveBeenCalled();
+      logged.mockRestore();
     });
   });
 
@@ -388,7 +414,7 @@ describe('GET /api/feed/[tournamentId]', () => {
     });
 
     it('includes CORS headers on a 429 response', async () => {
-      vi.mocked(isRateLimited).mockResolvedValue(true);
+      consumeMock.mockResolvedValue({ status: 'limited', retryAfterSeconds: 30 });
       const [req, ctx] = makeRequest(VALID_UUID, { apiKey: VALID_KEY });
       const res = await GET(req, ctx);
       expect(res.status).toBe(429);
@@ -398,17 +424,19 @@ describe('GET /api/feed/[tournamentId]', () => {
 });
 
 describe('schema 2 screening feed', () => {
-  beforeEach(() => vi.mocked(isRateLimited).mockResolvedValue(false));
+  beforeEach(() => consumeMock.mockResolvedValue({ status: 'allowed' }));
+  const KEYED = { id: VALID_UUID, account_id: 'account', name: 'Cup', slug: 'nations-championship-2026', status: 'active', feed_api_key: VALID_KEY };
+  const RECORD = { ...TOURNAMENT_ROW, account_id: 'account', slug: 'nations-championship-2026', sport: 'rugby_union', updated_at: '2026-09-05T00:00:00Z' };
   it('resolves a slug only with that exact tournament key and retains unconfirmed fixtures', async () => {
     fromCallCount = 0;
     mockFromResults = [
-      { data: { id: VALID_UUID, account_id: 'account', slug: 'nations-championship-2026' }, error: null },
-      { data: { ...TOURNAMENT_ROW, account_id: 'account', slug: 'nations-championship-2026', sport: 'rugby_union', updated_at: '2026-09-05T00:00:00Z' }, error: null },
+      { data: [KEYED], error: null },
+      { data: RECORD, error: null },
       { data: FIXTURE_ROWS, error: null },
     ];
     const response = await GET(...makeRequest('nations-championship-2026', { apiKey: VALID_KEY, query: '?schema=2&showing=all' }));
     expect(response.status).toBe(200);
-    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
     const body = await response.json();
     expect(body.schemaVersion).toBe(2);
     expect(body.fixtures).toHaveLength(1);
@@ -416,16 +444,27 @@ describe('schema 2 screening feed', () => {
     expect(body.fixtures[0].hours.state).toBe('unknown');
     expect(JSON.stringify(body)).not.toContain(VALID_KEY);
   });
-  it('does not let an existing tournament key access a different slug', async () => {
-    seedMocks({ data: { id: VALID_UUID, account_id: 'account', slug: 'world-cup' }, error: null });
+  it('applies the same filters as the first version', async () => {
+    const feed = async (query: string) => {
+      fromCallCount = 0;
+      mockFromResults = [{ data: [KEYED], error: null }, { data: RECORD, error: null }, { data: FIXTURE_ROWS, error: null }];
+      const response = await GET(...makeRequest('nations-championship-2026', { apiKey: VALID_KEY, query }));
+      return (await response.json()).fixtures.length;
+    };
+    expect(await feed('?schema=2&showing=all')).toBe(1);
+    expect(await feed('?schema=2&showing=false')).toBe(0);
+    expect(await feed('?schema=2&showing=all&round=final')).toBe(0);
+    expect(await feed('?schema=2&showing=all&from=2026-07-01')).toBe(0);
+  });
+  it('does not let a key reach a tournament it does not belong to', async () => {
+    seedMocks({ data: { ...KEYED, feed_api_key: 'another-brands-key' }, error: null });
     const response = await GET(...makeRequest('nations-championship-2026', { apiKey: VALID_KEY, query: '?schema=2&showing=all' }));
     expect(response.status).toBe(401);
   });
   it('does not expose an inactive tournament', async () => {
     fromCallCount = 0;
     mockFromResults = [
-      { data: { id: VALID_UUID, account_id: 'account', slug: 'nations-championship-2026' }, error: null },
-      { data: { ...TOURNAMENT_ROW, account_id: 'account', sport: 'rugby_union', status: 'draft' }, error: null },
+      { data: [{ ...KEYED, status: 'draft' }], error: null },
     ];
     const response = await GET(...makeRequest('nations-championship-2026', { apiKey: VALID_KEY, query: '?schema=2&showing=all' }));
     expect(response.status).toBe(404);

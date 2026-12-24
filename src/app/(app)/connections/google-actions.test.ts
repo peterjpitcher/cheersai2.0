@@ -577,6 +577,17 @@ describe("completeGoogleConnect", () => {
     expectNothingSaved();
   });
 
+  it("lets only one of two callbacks carrying the same state go ahead", async () => {
+    seedState();
+
+    const results = await Promise.all([
+      completeGoogleConnect(AUTH_CODE, "valid-state"),
+      completeGoogleConnect(AUTH_CODE, "valid-state"),
+    ]);
+
+    expect(results.filter((result) => result.error === MESSAGES.expiredLink)).toHaveLength(1);
+  });
+
   it("refuses a state someone else started, without using it up", async () => {
     seedState({ created_by: OTHER_USER_ID });
 

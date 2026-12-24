@@ -22,6 +22,8 @@ interface MediaAssetRow {
 }
 
 interface ResolveMediaOptions {
+  /** The brand publishing: only its own media resolves */
+  accountId: string;
   /** Media asset IDs to resolve */
   mediaIds: string[];
   /** Content placement -- determines which derived variant to prefer */
@@ -51,7 +53,7 @@ interface ResolvedMedia {
 export async function resolveMediaUrls(
   options: ResolveMediaOptions,
 ): Promise<ResolvedMedia> {
-  const { mediaIds, placement } = options;
+  const { accountId, mediaIds, placement } = options;
 
   if (mediaIds.length === 0) {
     return { signedUrls: [], failedCount: 0 };
@@ -63,6 +65,7 @@ export async function resolveMediaUrls(
   const { data: assets, error: assetsError } = await db
     .from('media_assets')
     .select('id, storage_path, derived_variants')
+    .eq('account_id', accountId)
     .in('id', mediaIds);
 
   if (assetsError || !assets) {

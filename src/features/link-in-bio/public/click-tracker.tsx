@@ -31,7 +31,8 @@ export function ClickTracker({ slug, tileId, href, children }: ClickTrackerProps
 
       // Fire-and-forget: do not await -- don't block navigation
       const referrer = typeof document !== 'undefined' ? document.referrer : null;
-      void trackTileClick(slug, tileId, referrer);
+      // A count that cannot be sent is dropped: the visitor's link still opens.
+      trackTileClick(slug, tileId, referrer?.slice(0, 500) ?? null).catch(() => {});
 
       // Let the <a> tag handle navigation naturally
       // No need to prevent default or programmatically navigate

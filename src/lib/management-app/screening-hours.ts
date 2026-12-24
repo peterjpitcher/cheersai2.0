@@ -1,5 +1,6 @@
 import { DateTime } from 'luxon';
 import { z } from 'zod';
+import { checkManagementBaseUrl } from './base-url';
 import { ManagementApiError, type ManagementApiConfig } from './client';
 
 const instant = z.string().datetime({ offset: true });
@@ -26,11 +27,11 @@ export type ScreeningHoursResponse = z.infer<typeof screeningHoursResponseSchema
 /** Explicit account-scoped configuration supports authenticated editors and server feeds alike. */
 export async function fetchScreeningHours(dates: string[], config: ManagementApiConfig): Promise<ScreeningHoursResponse> {
   const requested = [...new Set(z.array(dateSchema).min(1).max(31).parse(dates))].sort();
-  const base = new URL(config.baseUrl);
-  if (base.protocol !== 'https:' || base.username || base.password || !config.apiKey.trim()) {
+  const allowed = checkManagementBaseUrl(config.baseUrl);
+  if (!allowed || !config.apiKey.trim()) {
     throw new ManagementApiError('UNAUTHORIZED', 'Valid management connection required');
   }
-  const url = new URL('/api/business/screening-hours', base);
+  const url = new URL('/api/business/screening-hours', allowed.origin);
   url.searchParams.set('dates', requested.join(','));
   const response = await fetch(url, {
     headers: { 'X-API-Key': config.apiKey }, cache: 'no-store',

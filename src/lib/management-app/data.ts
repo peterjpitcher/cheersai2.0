@@ -1,9 +1,24 @@
 import { requireFeatureContext } from "@/lib/auth/features";
+import { assertOwner } from "@/lib/auth/roles";
 import { requireAuthContext } from "@/lib/auth/server";
 import { createServiceSupabaseClient } from "@/lib/supabase/service";
 import { isSchemaMissingError } from "@/lib/supabase/errors";
+import {
+  checkManagementBaseUrl,
+  DEFAULT_MANAGEMENT_APP_BASE_URL,
+  MANAGEMENT_BASE_URL_NOT_ALLOWED_MESSAGE,
+} from "./base-url";
 
-export const DEFAULT_MANAGEMENT_APP_BASE_URL = "https://management.orangejelly.co.uk";
+export { DEFAULT_MANAGEMENT_APP_BASE_URL };
+
+/** A refusal whose message is written for the person filling in the form. */
+export class ManagementConnectionInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ManagementConnectionInputError";
+  }
+}
+
 export const MANAGEMENT_CONNECTION_SCHEMA_MISSING_MESSAGE =
   "Management app connection is unavailable because the database schema is missing. Run the latest Supabase migrations, then configure the connection in Settings.";
 
@@ -104,7 +119,9 @@ export async function getManagementConnectionConfig(): Promise<ManagementConnect
 }
 
 export async function saveManagementConnection(input: SaveConnectionInput): Promise<ManagementConnectionSummary> {
-  const { accountId } = await requireFeatureContext("managementImport");
+  const ctx = await requireFeatureContext("managementImport");
+  assertOwner(ctx);
+  const { accountId } = ctx;
   const supabase = createServiceSupabaseClient();
 
   const { data: existing, error: existingError } = await supabase
@@ -120,14 +137,24 @@ export async function saveManagementConnection(input: SaveConnectionInput): Prom
     throw existingError;
   }
 
-  const nextApiKey = input.apiKey?.trim() || existing?.api_key || "";
+  const target = checkManagementBaseUrl(input.baseUrl);
+  if (!target) {
+    throw new ManagementConnectionInputError(MANAGEMENT_BASE_URL_NOT_ALLOWED_MESSAGE);
+  }
+
+  // A stored key belongs to the address it was entered for.
+  const typedKey = input.apiKey?.trim();
+  if (!typedKey && existing?.api_key && originOf(existing.base_url) !== target.origin) {
+    throw new ManagementConnectionInputError("The Base URL has changed, so type the API key again.");
+  }
+  const nextApiKey = typedKey || existing?.api_key || "";
   if (!nextApiKey) {
-    throw new Error("Provide an API key before saving the management app connection.");
+    throw new ManagementConnectionInputError("Provide an API key before saving the management app connection.");
   }
 
   const payload = {
     account_id: accountId,
-    base_url: normalizeBaseUrl(input.baseUrl),
+    base_url: target.baseUrl,
     api_key: nextApiKey,
     enabled: input.enabled,
     updated_at: new Date().toISOString(),
@@ -152,7 +179,9 @@ export async function saveManagementConnection(input: SaveConnectionInput): Prom
 export async function updateManagementConnectionTestResult(
   input: UpdateConnectionTestResultInput,
 ): Promise<ManagementConnectionSummary> {
-  const { accountId } = await requireFeatureContext("managementImport");
+  const ctx = await requireFeatureContext("managementImport");
+  assertOwner(ctx);
+  const { accountId } = ctx;
   const supabase = createServiceSupabaseClient();
 
   const nowIso = new Date().toISOString();
@@ -199,10 +228,10 @@ function toSummary(row: ManagementConnectionRow | null): ManagementConnectionSum
   } satisfies ManagementConnectionSummary;
 }
 
-function normalizeBaseUrl(value: string): string {
-  const trimmed = value.trim().replace(/\/+$/, "");
-  if (!/^https?:\/\//i.test(trimmed)) {
-    throw new Error("Base URL must start with http:// or https://.");
+function originOf(value: string): string | null {
+  try {
+    return new URL(value.trim()).origin;
+  } catch {
+    return null;
   }
-  return trimmed;
 }

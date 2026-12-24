@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { getMetaAdAccountTokens } from '@/lib/meta/ad-account-tokens';
+import { checkManagementBaseUrl } from '@/lib/management-app/base-url';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { utmContentMatchesAd } from '@/lib/campaigns/ad-attribution';
 import { detectCreativeFatigue, type AdMetricsHistoryRow } from '@/lib/campaigns/creative-fatigue';
@@ -1109,10 +1110,13 @@ async function fetchManagementBookingConversionBatch(
   eventIds: string[],
   since: string,
 ): Promise<BookingConversionEventForOptimisation[]> {
+  const allowed = checkManagementBaseUrl(connection.baseUrl);
+  if (!allowed) {
+    throw new Error('Management connection address is not allowed. Optimisation stopped before making recommendations.');
+  }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5000);
-  const baseUrl = connection.baseUrl.trim().replace(/\/+$/, '');
-  const url = new URL('/api/marketing/event-booking-conversions', baseUrl);
+  const url = new URL('/api/marketing/event-booking-conversions', allowed.origin);
   url.searchParams.set('event_ids', eventIds.join(','));
   url.searchParams.set('since', since);
 
@@ -1122,6 +1126,8 @@ async function fetchManagementBookingConversionBatch(
         'X-API-Key': connection.apiKey.trim(),
       },
       cache: 'no-store',
+      // A redirect would carry the key to an address that was never checked.
+      redirect: 'error',
       signal: controller.signal,
     });
 

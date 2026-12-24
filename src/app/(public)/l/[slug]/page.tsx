@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
+import { after } from "next/server";
 
 import { LinkInBioPublicPage } from "@/features/link-in-bio/public";
-import { getPublicLinkInBioPageData } from "@/lib/link-in-bio/public";
-import { trackPageView } from "@/lib/link-in-bio/click-tracking";
+import { clientIpFromHeaders } from "@/lib/auth/rate-limit";
+import { getPublicLinkInBioPageData, isPublicLinkInBioPagePublished } from "@/lib/link-in-bio/public";
+import { recordPageView } from "@/lib/link-in-bio/tracking";
 
 /**
  * Public link-in-bio pages use short-lived signed Supabase media URLs and
@@ -18,8 +21,9 @@ interface LinkInBioPageProps {
 export async function generateMetadata({ params }: LinkInBioPageProps): Promise<Metadata> {
   const { slug } = await params;
   try {
-    const data = await getPublicLinkInBioPageData(slug.toLowerCase());
-    if (!data) {
+    const published = await isPublicLinkInBioPagePublished(slug.toLowerCase());
+    const data = published ? await getPublicLinkInBioPageData(slug.toLowerCase()) : null;
+    if (!data?.profile.isPublished) {
       return {
         title: "Link in bio",
       };
@@ -38,19 +42,26 @@ export async function generateMetadata({ params }: LinkInBioPageProps): Promise<
 export default async function LinkInBioPage({ params }: LinkInBioPageProps) {
   const resolved = await params;
   const slug = resolved.slug.toLowerCase();
+  // Unpublished and unknown pages return 404 (D-10) before any page data is loaded.
+  if (!(await isPublicLinkInBioPagePublished(slug))) {
+    notFound();
+  }
+
   const data = await getPublicLinkInBioPageData(slug);
 
   if (!data) {
     notFound();
   }
 
-  // Unpublished pages return 404 (D-10)
+  // It may have been unpublished while the data was loading.
   if (!data.profile.isPublished) {
     notFound();
   }
 
-  // Fire-and-forget page view tracking -- do not await to avoid blocking render for LCP
-  void trackPageView(slug, null);
+  // Counted after the response, so it never slows or breaks the page. The
+  // request headers must be read here: they are not available inside after().
+  const ip = clientIpFromHeaders(await headers());
+  after(() => recordPageView({ slug, referrer: null, ip }));
 
   return <LinkInBioPublicPage data={data} />;
 }

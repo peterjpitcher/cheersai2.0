@@ -4,6 +4,20 @@ import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const FIXTURE_COLUMNS = 'content_revision, showing, screening_decision, broadcast_decision, broadcast_checked_at, screening_confirmed_at, teams_confirmed, planned_end_at, kick_off_at, match_state, booking_url';
 
+const MANAGEMENT_ORIGIN = 'https://management.orangejelly.co.uk';
+
+/**
+ * The API key goes only to an allowed https origin. Mirrors
+ * src/lib/management-app/base-url.ts, which this function cannot import: an extra
+ * origin needs MANAGEMENT_APP_ALLOWED_ORIGINS set here as well as in the app.
+ */
+function isAllowedManagementUrl(url: URL): boolean {
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) return false;
+  const runtime = (globalThis as { Deno?: { env: { get(name: string): string | undefined } } }).Deno;
+  const extra = (runtime?.env.get('MANAGEMENT_APP_ALLOWED_ORIGINS') ?? '').split(',').map(value => value.trim().replace(/\/+$/, ''));
+  return url.origin === MANAGEMENT_ORIGIN || extra.includes(url.origin);
+}
+
 function londonDate(iso: string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
 }
@@ -39,7 +53,7 @@ export async function legacyTournamentContentIssue(db: SupabaseClient, accountId
     const contractIssue = nationsContentContractIssue(context, String(context.tournament_fixture_id), date, games[0].bookingUrl);
     if (contractIssue) return contractIssue;
     const url = new URL('/api/business/screening-hours', connection.base_url);
-    if (url.protocol !== 'https:') return 'Management connection invalid. Review required.';
+    if (!isAllowedManagementUrl(url)) return 'Management connection invalid. Review required.';
     url.searchParams.set('dates', date);
     const response = await fetch(url, { headers: { 'X-API-Key': connection.api_key }, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000) });
     if (!response.ok) return 'Opening and kitchen times unavailable. Review required.';

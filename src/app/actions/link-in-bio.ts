@@ -17,12 +17,18 @@ import {
   deleteLinkInBioTile,
   reorderLinkInBioTiles,
 } from '@/lib/link-in-bio/profile';
+import { LinkInBioInputError } from '@/lib/link-in-bio/validation';
 import { isSchemaMissingError } from '@/lib/supabase/errors';
 import type {
   LinkInBioProfileWithTiles,
   UpdateLinkInBioProfileInput,
   UpsertLinkInBioTileInput,
 } from '@/lib/link-in-bio/types';
+
+/** A refused save carries its own message for the owner; anything else gets the general one. */
+function saveError(error: unknown, fallback: string): { error: string } {
+  return { error: error instanceof LinkInBioInputError ? error.message : fallback };
+}
 
 export async function getProfileWithTiles(): Promise<LinkInBioProfileWithTiles> {
   try {
@@ -47,7 +53,7 @@ export async function saveProfile(
   } catch (error) {
     unstable_rethrow(error);
     console.error('[link-in-bio] saveProfile error:', error);
-    return { error: 'Failed to save profile' };
+    return saveError(error, 'Failed to save profile');
   }
 }
 
@@ -61,7 +67,7 @@ export async function publishPage(
   } catch (error) {
     unstable_rethrow(error);
     console.error('[link-in-bio] publishPage error:', error);
-    return { error: 'Failed to publish page' };
+    return saveError(error, 'Failed to publish page');
   }
 }
 
@@ -75,7 +81,7 @@ export async function unpublishPage(
   } catch (error) {
     unstable_rethrow(error);
     console.error('[link-in-bio] unpublishPage error:', error);
-    return { error: 'Failed to unpublish page' };
+    return saveError(error, 'Failed to unpublish page');
   }
 }
 
@@ -123,7 +129,7 @@ export async function saveTile(
   } catch (error) {
     unstable_rethrow(error);
     console.error('[link-in-bio] saveTile error:', error);
-    return { error: 'Failed to save tile' };
+    return saveError(error, 'Failed to save tile');
   }
 }
 

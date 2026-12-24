@@ -21,10 +21,9 @@ vi.mock('@/lib/supabase/service', () => ({
       select: () => builder,
       eq: () => builder,
       maybeSingle: async () => ({ data: null, error: null }),
-      throwOnError: async () => ({ error: null }),
-      upsert: (row: Record<string, unknown>) => {
+      insert: async (row: Record<string, unknown>) => {
         state.saved.push(row);
-        return builder;
+        return { error: null };
       },
     };
     return {
@@ -55,12 +54,12 @@ beforeEach(() => {
 const request = () => requestMediaUpload({ fileName: 'menu.jpg', mimeType: 'image/jpeg', size: 10 });
 const finalise = () =>
   finaliseMediaUpload({
-    assetId: 'asset-1',
+    assetId: '11111111-1111-4111-8111-111111111111',
     fileName: 'menu.jpg',
     mimeType: 'image/jpeg',
     size: 10,
-    storagePath: 'account-1/asset-1/menu.jpg',
-    derivedVariants: { story: 'derived/asset-1/story.jpg', pin: 'derived/asset-1/pin.jpg' },
+    storagePath: 'account-1/11111111-1111-4111-8111-111111111111/menu.jpg',
+    derivedVariants: { story: 'derived/11111111-1111-4111-8111-111111111111/story.jpg', pin: 'derived/11111111-1111-4111-8111-111111111111/pin.jpg' },
   });
 
 describe('a brand without Pinterest', () => {
@@ -75,8 +74,8 @@ describe('a brand without Pinterest', () => {
     await finalise();
 
     expect(state.saved[0]?.derived_variants).toEqual({
-      original: 'account-1/asset-1/menu.jpg',
-      story: 'derived/asset-1/story.jpg',
+      original: 'account-1/11111111-1111-4111-8111-111111111111/menu.jpg',
+      story: 'derived/11111111-1111-4111-8111-111111111111/story.jpg',
     });
   });
 });
@@ -91,7 +90,7 @@ describe('a brand with Pinterest', () => {
     await finalise();
 
     expect(Object.keys(result.derivativeUploadUrls ?? {}).sort()).toEqual(['landscape', 'pin', 'square', 'story']);
-    expect(state.saved[0]?.derived_variants).toMatchObject({ pin: 'derived/asset-1/pin.jpg' });
+    expect(state.saved[0]?.derived_variants).toMatchObject({ pin: 'derived/11111111-1111-4111-8111-111111111111/pin.jpg' });
   });
 
   it('keeps the other links when the pin link cannot be made', async () => {

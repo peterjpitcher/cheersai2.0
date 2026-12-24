@@ -957,7 +957,7 @@ export class PublishQueueWorker {
 
         let media: ProviderMedia[] = [];
         try {
-            media = await this.loadMedia(variant.media_ids ?? [], content.placement, banneredPath);
+            media = await this.loadMedia(content.account_id, variant.media_ids ?? [], content.placement, banneredPath);
         } catch (mediaError) {
             const message = this.extractErrorMessage(mediaError);
             console.error(`[publish-queue] failed to load media for ${content.id}`, mediaError);
@@ -1429,7 +1429,7 @@ export class PublishQueueWorker {
             supabase: this.supabase,
             content,
             variant,
-            resolveSourcePath: () => this.resolveSourceMediaPath(variant.media_ids ?? [], content.placement),
+            resolveSourcePath: () => this.resolveSourceMediaPath(content.account_id, variant.media_ids ?? [], content.placement),
             mediaBucket: this.config.mediaBucket,
             renderEndpoint: {
                 url: this.config.bannerRenderUrl ?? "",
@@ -1438,7 +1438,7 @@ export class PublishQueueWorker {
         });
     }
 
-    private async resolveSourceMediaPath(mediaIds: string[], placement: ProviderPlacement) {
+    private async resolveSourceMediaPath(accountId: string, mediaIds: string[], placement: ProviderPlacement) {
         const mediaId = mediaIds[0];
         if (!mediaId) return null;
 
@@ -1446,6 +1446,7 @@ export class PublishQueueWorker {
             .from("media_assets")
             .select("id, storage_path, media_type, derived_variants")
             .eq("id", mediaId)
+            .eq("account_id", accountId)
             .maybeSingle<Pick<MediaRow, "id" | "storage_path" | "media_type" | "derived_variants">>();
 
         if (error) {
@@ -1466,12 +1467,13 @@ export class PublishQueueWorker {
         return this.normaliseStoragePath(sourcePath);
     }
 
-    private async loadMedia(mediaIds: string[], placement: ProviderPlacement, banneredMediaPath?: string | null) {
+    private async loadMedia(accountId: string, mediaIds: string[], placement: ProviderPlacement, banneredMediaPath?: string | null) {
         if (!mediaIds.length) return [];
 
         const { data, error } = await this.supabase
             .from("media_assets")
             .select("id, storage_path, media_type, mime_type, derived_variants, processed_status")
+            .eq("account_id", accountId)
             .in("id", mediaIds)
             .returns<MediaRow[]>();
 

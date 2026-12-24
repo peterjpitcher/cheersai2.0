@@ -30,7 +30,10 @@ export type AuthRateLimitAction =
   | 'owner_data_export_lock'
   | 'owner_data_export_attempt'
   | 'venue_closure_lock'
-  | 'venue_closure_attempt';
+  | 'venue_closure_attempt'
+  | 'tournament_feed'
+  | 'booking_key_failure'
+  | 'link_in_bio_tracking';
 
 type LimitScope = 'email_ip' | 'email' | 'ip' | 'site' | 'user' | 'account';
 
@@ -105,6 +108,14 @@ export const AUTH_RATE_LIMIT_RULES: Record<AuthRateLimitAction, readonly LimitRu
   // ...and at most 5 sends per brand per 24-hour window, so a request that
   // keeps failing to be recorded cannot flood the operator's inbox.
   venue_closure_attempt: [{ scope: 'account', limit: 5, windowSeconds: 24 * 60 * 60 }],
+  // The tournament feed, per address. A venue website calls it server side, so
+  // all its visitors share a few addresses: the ceiling is deliberately high.
+  tournament_feed: [{ scope: 'ip', limit: 600, windowSeconds: 60 }],
+  // Wrong keys sent to /api/booking-conversions. Accepted bookings never count.
+  booking_key_failure: [{ scope: 'ip', limit: 20, windowSeconds: 60 }],
+  // Public link-in-bio taps and page views counted from one address. A visitor
+  // over the limit, or a limiter that cannot answer, only means no count.
+  link_in_bio_tracking: [{ scope: 'ip', limit: 60, windowSeconds: 60 }],
 };
 
 export type AuthRateLimitDecision =

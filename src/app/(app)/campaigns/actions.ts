@@ -8,6 +8,7 @@ import { requireFeatureContext } from '@/lib/auth/features';
 import { publishCampaign } from '@/app/(app)/campaigns/[id]/actions';
 import { featureFlags } from '@/env';
 import { MEDIA_BUCKET } from '@/lib/constants';
+import { assertCampaignMediaBelongsToBrand } from '@/lib/campaigns/media-ownership';
 import { calculateFoodBookingPhases } from '@/lib/campaigns/food-booking-phases';
 import { withNormalisedBudgetWeights } from '@/lib/campaigns/food-budget-weighting';
 import type { CampaignPhase } from '@/lib/campaigns/phases';
@@ -879,6 +880,9 @@ export async function saveCampaignDraft(
       campaignKind: meta.campaignKind,
       phases: namedPayload.ad_sets,
     });
+    // Checked before the first write, so a refused save writes nothing.
+    await assertCampaignMediaBelongsToBrand(supabase, accountId, namedPayload.ad_sets);
+
     const { data: campaignRow, error: campaignError } = await supabase
       .from('meta_campaigns')
       .insert({
@@ -1311,6 +1315,8 @@ export async function createFoodBookingCampaign(
       campaignKind: 'food_booking',
       phases: payload.ad_sets,
     });
+
+    await assertCampaignMediaBelongsToBrand(supabase, accountId, payload.ad_sets);
 
     // 5. Persist campaign.
     const { data: campaignRow, error: campaignError } = await supabase
@@ -1973,6 +1979,7 @@ export async function applyOptimisationRecommendation(
       .from('media_assets')
       .select('storage_path')
       .eq('id', effectiveAssetId)
+      .eq('account_id', accountId)
       .single<{ storage_path: string }>();
 
     if (assetError || !assetRow?.storage_path) {

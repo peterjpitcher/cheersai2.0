@@ -31,6 +31,7 @@ vi.mock("@/lib/supabase/service", () => ({
 }));
 
 import { GET } from "@/app/api/oauth/[provider]/callback/route";
+import { toastMessageFor } from "@/lib/connections/toast-messages";
 
 const ACCOUNT = "11111111-1111-4111-8111-111111111111";
 const CHOICE_REFERENCE = "C".repeat(43);
@@ -105,7 +106,7 @@ describe("GET /api/oauth/[provider]/callback", () => {
   it("redirects with an error when completion fails", async () => {
     completeOAuthConnectMock.mockResolvedValueOnce({
       success: false,
-      error: "No Facebook pages were found.",
+      error: "No Facebook Pages found for the connected account.",
     });
 
     const response = await GET(
@@ -117,7 +118,7 @@ describe("GET /api/oauth/[provider]/callback", () => {
     expect(location.pathname).toBe("/connections");
     expect(location.searchParams.get("oauth")).toBe("error");
     expect(location.searchParams.get("provider")).toBe("facebook");
-    expect(location.searchParams.get("message")).toBe("No Facebook pages were found.");
+    expect(toastMessageFor(location.searchParams.get("message"))).toBe("No Facebook Pages found for the connected account.");
   });
 
   it.each([
@@ -150,7 +151,7 @@ describe("GET /api/oauth/[provider]/callback", () => {
     expect(location.pathname).toBe("/connections");
     expect(location.searchParams.get("oauth")).toBe("error");
     expect(location.searchParams.get("provider")).toBe("facebook");
-    expect(location.searchParams.get("message")).toBe("We could not finish connecting. Please click Connect again.");
+    expect(toastMessageFor(location.searchParams.get("message"))).toBe("We could not finish connecting. Please click Connect again.");
     const logged = consoleError.mock.calls.flat().map(String).join("\n");
     expect(logged).toContain("OAuth callback failed");
     expect(logged).toContain("Invalid verification code format");
@@ -169,7 +170,7 @@ describe("GET /api/oauth/[provider]/callback", () => {
     expect(stateRow("state-1")?.used_at).not.toBeNull();
     expect(location.searchParams.get("oauth")).toBe("error");
     expect(location.searchParams.get("provider")).toBe("facebook");
-    expect(location.searchParams.get("message")).toBe(
+    expect(toastMessageFor(location.searchParams.get("message"))).toBe(
       "The Facebook sign-in was cancelled or did not finish. Please click Connect again.",
     );
   });
@@ -185,7 +186,7 @@ describe("GET /api/oauth/[provider]/callback", () => {
     expect(location.pathname).toBe("/connections");
     expect(location.searchParams.get("oauth")).toBe("error");
     expect(location.searchParams.get("provider")).toBe("instagram");
-    expect(location.searchParams.get("message")).toBe(
+    expect(toastMessageFor(location.searchParams.get("message"))).toBe(
       "This connection link has expired or was already used. Please click Connect again.",
     );
   });
@@ -243,7 +244,7 @@ describe("GET /api/oauth/[provider]/callback", () => {
       expect(location.pathname).toBe("/connections");
       expect(location.searchParams.get("oauth")).toBe("error");
       expect(location.searchParams.get("provider")).toBe("gbp");
-      expect(location.searchParams.get("message")).toBe(message);
+      expect(toastMessageFor(location.searchParams.get("message"))).toBe(message);
     });
 
     it("says the Google sign-in was cancelled, and marks the state failed, when the owner cancels", async () => {
@@ -253,7 +254,7 @@ describe("GET /api/oauth/[provider]/callback", () => {
       expect(completeGoogleConnectMock).not.toHaveBeenCalled();
       expect(stateRow("google-state")).toMatchObject({ error: "access_denied" });
       expect(stateRow("google-state")?.used_at).not.toBeNull();
-      expect(location.searchParams.get("message")).toBe(
+      expect(toastMessageFor(location.searchParams.get("message"))).toBe(
         "The Google sign-in was cancelled or did not finish. Nothing was saved. Please click Connect again.",
       );
     });
@@ -266,7 +267,7 @@ describe("GET /api/oauth/[provider]/callback", () => {
 
       const location = new URL(response.headers.get("location") ?? "");
       expect(location.pathname).toBe("/connections");
-      expect(location.searchParams.get("message")).toBe("We could not finish connecting. Please click Connect again.");
+      expect(toastMessageFor(location.searchParams.get("message"))).toBe("We could not finish connecting. Please click Connect again.");
       consoleError.mockRestore();
     });
 

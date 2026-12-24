@@ -18,20 +18,26 @@ interface HeaderConfig {
 /**
  * Content Security Policy directive.
  * Uses unsafe-inline for styles (required by Tailwind CSS).
- * Uses unsafe-eval for scripts (required by Next.js dev mode).
+ * unsafe-eval is allowed in development only (the Next.js dev server needs it).
+ * form-action 'self': every form posts to this app. Stripe and the sign-in
+ * providers are reached by navigating from script, which form-action does not
+ * cover.
  * challenges.cloudflare.com serves the Cloudflare Turnstile script and its
  * iframe on the /signup form (SPEC-self-serve-signup §4.12); Cloudflare's
  * Turnstile CSP guide asks for exactly script-src and frame-src.
  */
 const contentSecurityPolicy = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://vercel.live https://challenges.cloudflare.com",
+  `script-src 'self' ${process.env.NODE_ENV === 'development' ? "'unsafe-eval' " : ''}'unsafe-inline' https://vercel.live https://challenges.cloudflare.com`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self'",
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.axiom.co https://*.vercel.app https://*.vercel-scripts.com https://*.vercel-insights.com https://*.vercel-analytics.com",
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.axiom.co https://*.vercel-scripts.com https://*.vercel-insights.com https://*.vercel-analytics.com",
   "frame-src 'self' https://vercel.live https://challenges.cloudflare.com",
   "frame-ancestors 'none'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
 ].join('; ');
 
 /**

@@ -27,12 +27,13 @@ function readCheckoutReturn(value: string | string[] | undefined): CheckoutRetur
 }
 
 export default async function SettingsPage({ searchParams }: SettingsPageProps) {
-  // The management-app import is a per-brand switch, off by default.
+  // The management-app import is a per-brand switch, off by default, and only
+  // owners see or change its connection.
   const { features, role, supabase, accountId, user } = await requireAuthContext();
   const params = searchParams ? await searchParams : {};
   const [settings, managementConnection, linkInBioData, mediaAssets, team, invitations, billing, signupSwitch] = await Promise.all([
     getOwnerSettings(),
-    features.managementImport ? getManagementConnectionSummary() : Promise.resolve(null),
+    features.managementImport && role === "owner" ? getManagementConnectionSummary() : Promise.resolve(null),
     getLinkInBioProfileWithTiles(),
     listMediaAssets({ excludeTags: ["Tournament"], includeSystemAssets: true }),
     listTeam(),

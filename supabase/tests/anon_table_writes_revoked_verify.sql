@@ -4,7 +4,8 @@
 --   1. Neither anon nor PUBLIC holds INSERT, UPDATE, DELETE or TRUNCATE on any table, view,
 --      materialized view or foreign table in public, nor INSERT or UPDATE on any of their columns.
 --   2. The 32 relations the migration changed keep what it left alone: anon and authenticated
---      can still SELECT them, and service_role keeps SELECT, INSERT, UPDATE and DELETE.
+--      can still SELECT them (some columns only where the member_column_grants migration
+--      hides the rest), and service_role keeps SELECT, INSERT, UPDATE and DELETE.
 --   3. Ask anon itself: an INSERT, UPDATE and DELETE that touch no rows are each refused with
 --      "permission denied" on every changed table. TRUNCATE is checked in the catalogue only,
 --      never attempted.
@@ -67,7 +68,7 @@ begin
 
     -- 2. What the migration left alone.
     foreach v_role in array array['anon', 'authenticated'] loop
-      if not has_table_privilege(v_role, v_relation, 'select') then
+      if not has_any_column_privilege(v_role, v_relation, 'select') then
         raise exception '% lost select on %', v_role, v_relation;
       end if;
     end loop;

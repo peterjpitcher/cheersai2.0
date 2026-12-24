@@ -4,8 +4,9 @@
 --
 --   1. authenticated holds no INSERT, UPDATE, DELETE or TRUNCATE on any table, view, materialized
 --      view or foreign table in public, nor INSERT or UPDATE on any of their columns.
---   2. Every relation the migration changed still lets authenticated SELECT, and service_role
---      keeps SELECT, INSERT, UPDATE and DELETE.
+--   2. Every relation the migration changed still lets authenticated SELECT (some columns only
+--      where the member_column_grants migration hides the rest), except the two it closes
+--      altogether, and service_role keeps SELECT, INSERT, UPDATE and DELETE.
 --   3. Ask authenticated itself: an INSERT, UPDATE and DELETE that touch no rows are each refused
 --      with "permission denied" on every changed table. TRUNCATE is checked in the catalogue only,
 --      never attempted.
@@ -64,7 +65,11 @@ begin
     end if;
 
     -- 2. Reads and server writes are intact.
-    if not has_table_privilege('authenticated', v_relation, 'SELECT') then
+    if v_name in ('token_vault', 'management_app_connections') then
+      if has_any_column_privilege('authenticated', v_relation, 'SELECT') then
+        raise exception 'authenticated can SELECT % (server only)', v_relation;
+      end if;
+    elsif not has_any_column_privilege('authenticated', v_relation, 'SELECT') then
       raise exception 'authenticated cannot SELECT % (signed-in reads would break)', v_relation;
     end if;
     foreach v_priv in array array['SELECT', 'INSERT', 'UPDATE', 'DELETE'] loop

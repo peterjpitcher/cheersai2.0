@@ -21,14 +21,14 @@ vi.mock('@/lib/settings/owner-access', () => ({ isBrandOwnerMember: (...args: un
 vi.mock('@/components/layout/PageHeader', () => ({ PageHeader: () => null }));
 vi.mock('@/features/settings/brand-voice-form', () => ({ BrandVoiceForm: () => null }));
 vi.mock('@/features/settings/posting-defaults-form', () => ({ PostingDefaultsForm: () => null }));
-vi.mock('@/features/settings/management-connection-form', () => ({ ManagementConnectionForm: () => null }));
+vi.mock('@/features/settings/management-connection-form', () => ({ ManagementConnectionForm: () => 'management-connection-form' }));
 vi.mock('@/features/settings/link-in-bio', () => ({ LinkInBioSettingsSection: () => null }));
 vi.mock('@/features/settings/team-section', () => ({ TeamSection: () => null }));
 vi.mock('@/features/settings/billing-section', () => ({ BillingSection: () => null }));
 vi.mock('@/app/(app)/settings/venue-data-actions', () => ({ requestVenueClosure: vi.fn() }));
 vi.mock('@/lib/link-in-bio/profile', () => ({ getLinkInBioProfileWithTiles: async () => ({ profile: null, tiles: [] }) }));
 vi.mock('@/lib/library/data', () => ({ listMediaAssets: async () => [] }));
-vi.mock('@/lib/management-app/data', () => ({ getManagementConnectionSummary: async () => null }));
+vi.mock('@/lib/management-app/data', () => ({ getManagementConnectionSummary: async () => ({}) }));
 vi.mock('@/lib/settings/data', () => ({ getOwnerSettings: async () => ({ brand: {}, posting: {} }) }));
 const mockInvitations = vi.fn<() => Promise<unknown[]>>(async () => []);
 vi.mock('@/app/(app)/settings/team-actions', () => ({ listTeam: async () => [], listTeamInvitations: () => mockInvitations() }));
@@ -122,5 +122,16 @@ describe('Settings: the owner data section (spec section 5, Later (P10))', () =>
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const html = await render();
     expect(html).not.toContain(SECTION);
+  });
+});
+
+describe('Settings: the management app connection', () => {
+  const ctx = { ...OWNER_CTX, features: { managementImport: true, googlePosts: false } };
+
+  it('is shown to owners and hidden from members', async () => {
+    mockAuth.mockResolvedValue(ctx);
+    expect(await render()).toContain('management-connection-form');
+    mockAuth.mockResolvedValue({ ...ctx, role: 'member' });
+    expect(await render()).not.toContain('management-connection-form');
   });
 });

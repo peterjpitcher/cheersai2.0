@@ -9,6 +9,7 @@
  * only through the brand's own connection id.
  */
 
+import { PINTEREST_SAVE_RACED_MESSAGE } from "@/lib/connections/pinterest-messages";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { CONNECTION_SAVE_MESSAGES } from "@/lib/connections/messages";
@@ -241,8 +242,7 @@ async function replaceConnection(
 }
 
 /** Shown when two saves for the same brand overlapped. */
-export const PINTEREST_SAVE_RACED_MESSAGE =
-  "This Pinterest connection was being changed in another window at the same time, so it was not saved. Please click Connect again.";
+export { PINTEREST_SAVE_RACED_MESSAGE };
 
 /**
  * True when the stored tokens are not the ones just written (or cannot be

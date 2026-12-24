@@ -316,6 +316,7 @@ function buildPlacementSpecs(
 
 async function downloadBaseImage(
   supabase: SupabaseClient,
+  accountId: string,
   mediaAssetId: string,
 ): Promise<Buffer> {
   tournamentDebug('generate.base-image.download.start', {
@@ -327,6 +328,7 @@ async function downloadBaseImage(
     .from('media_assets')
     .select('storage_path')
     .eq('id', mediaAssetId)
+    .eq('account_id', accountId)
     .single();
 
   if (assetError || !asset) {
@@ -556,7 +558,7 @@ export async function generateFixtureContent(
       if (cached) {
         baseImageBuffers.set(baseId, cached);
       } else {
-        baseImageBuffers.set(baseId, await downloadBaseImage(supabase, baseId));
+        baseImageBuffers.set(baseId, await downloadBaseImage(supabase, tournament.accountId, baseId));
       }
     }
     tournamentDebug('generate.fixture.base-images-ready', {
@@ -794,7 +796,7 @@ export async function generateFixtureContent(
       createdMediaAssetCount: createdMediaAssetIds.length,
       createdContentItemCount: createdContentItemIds.length,
     });
-    await cleanupFailedGeneration(supabase, createdStoragePaths, createdMediaAssetIds, createdContentItemIds);
+    await cleanupFailedGeneration(supabase, tournament.accountId, createdStoragePaths, createdMediaAssetIds, createdContentItemIds);
     tournamentDebug('generate.fixture.rollback-complete', fixtureDebug);
     throw error;
   }
@@ -806,6 +808,7 @@ export async function generateFixtureContent(
 
 async function cleanupFailedGeneration(
   supabase: SupabaseClient,
+  accountId: string,
   storagePaths: string[],
   mediaAssetIds: string[],
   contentItemIds: string[],
@@ -829,6 +832,7 @@ async function cleanupFailedGeneration(
     await supabase
       .from('media_assets')
       .delete()
+      .eq('account_id', accountId)
       .in('id', mediaAssetIds);
   }
 
@@ -892,7 +896,7 @@ export async function bulkGenerateContent(
     imageCount: baseImageIds.size,
   });
   for (const imageId of baseImageIds) {
-    baseImageCache.set(imageId, await downloadBaseImage(supabase, imageId));
+    baseImageCache.set(imageId, await downloadBaseImage(supabase, tournament.accountId, imageId));
   }
   tournamentDebug('bulk.generate.base-images-cached', {
     tournamentId: redactId(tournament.id),
@@ -1236,6 +1240,7 @@ async function removeContentItems(
     const { data: assets } = await supabase
       .from('media_assets')
       .select('id, storage_path')
+      .eq('account_id', accountId)
       .in('id', [...mediaIds]);
 
     for (const asset of assets ?? []) {
@@ -1255,6 +1260,7 @@ async function removeContentItems(
     await supabase
       .from('media_assets')
       .delete()
+      .eq('account_id', accountId)
       .in('id', [...mediaIds]);
   }
 

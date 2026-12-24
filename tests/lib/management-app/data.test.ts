@@ -49,6 +49,7 @@ describe("management app connection data", () => {
     requireAuthContextMock.mockResolvedValue({
       features: { paidAds: true, tournaments: true, managementImport: true, googlePosts: false },
       accountId: "account-1",
+      role: "owner",
     });
     createServiceSupabaseClientMock.mockReturnValue({
       from: fromMock,
@@ -153,5 +154,61 @@ describe("management app connection data", () => {
       saveManagementConnection({ baseUrl: "https://management.orangejelly.co.uk", apiKey: "k", enabled: true }),
     ).rejects.toThrow("switched on");
     expect(fromMock).not.toHaveBeenCalled();
+  });
+
+  describe("where the key may go", () => {
+    const stored = { base_url: "https://management.orangejelly.co.uk", api_key: "stored-key", enabled: true };
+
+    function connection() {
+      const builder = createQueryBuilder();
+      builder.maybeSingle.mockResolvedValue({ data: stored, error: null });
+      builder.single.mockResolvedValue({ data: stored, error: null });
+      fromMock.mockReturnValue(builder);
+      return builder;
+    }
+
+    it.each([
+      "http://management.orangejelly.co.uk",
+      "https://user@management.orangejelly.co.uk",
+      "https://management.orangejelly.co.uk:8443",
+      "https://other.test",
+      "https://management.orangejelly.co.uk.other.test",
+    ])("refuses %s", async (baseUrl) => {
+      const builder = connection();
+      const { saveManagementConnection } = await import("@/lib/management-app/data");
+      await expect(saveManagementConnection({ baseUrl, apiKey: "k", enabled: true })).rejects.toThrow("not an allowed");
+      expect(builder.upsert).not.toHaveBeenCalled();
+    });
+
+    it("keeps the stored key only while the origin is unchanged", async () => {
+      const builder = connection();
+      const { saveManagementConnection } = await import("@/lib/management-app/data");
+      await expect(
+        saveManagementConnection({ baseUrl: "https://management.example.com", enabled: true }),
+      ).rejects.toThrow("type the API key again");
+      expect(builder.upsert).not.toHaveBeenCalled();
+
+      await saveManagementConnection({ baseUrl: "https://management.orangejelly.co.uk/", enabled: true });
+      expect(builder.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ base_url: "https://management.orangejelly.co.uk", api_key: "stored-key" }),
+        { onConflict: "account_id" },
+      );
+    });
+
+    it("lets only an owner save or record a test", async () => {
+      requireAuthContextMock.mockResolvedValue({
+        features: { managementImport: true },
+        accountId: "account-1",
+        role: "member",
+      });
+      const builder = connection();
+      const { saveManagementConnection, updateManagementConnectionTestResult } = await import("@/lib/management-app/data");
+      await expect(
+        saveManagementConnection({ baseUrl: stored.base_url, apiKey: "k", enabled: true }),
+      ).rejects.toThrow("owner");
+      await expect(updateManagementConnectionTestResult({ status: "ok", message: "" })).rejects.toThrow("owner");
+      expect(builder.upsert).not.toHaveBeenCalled();
+      expect(builder.update).not.toHaveBeenCalled();
+    });
   });
 });

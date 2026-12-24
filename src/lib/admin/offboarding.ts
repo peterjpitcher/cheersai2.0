@@ -148,7 +148,7 @@ export async function offboardBrand(
   const purgeAfter = new Date(now.getTime() + PURGE_AFTER_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const { error: archiveError } = await service
     .from('accounts')
-    .update({ archived_at: nowIso, offboarded_at: nowIso, purge_after: purgeAfter, booking_ingest_secret: null })
+    .update({ archived_at: nowIso, offboarded_at: nowIso, purge_after: purgeAfter, booking_ingest_secret: null, booking_ingest_secret_hash: null })
     .eq('id', accountId);
   if (archiveError) throw new Error(`accounts update failed: ${archiveError.message}`);
 

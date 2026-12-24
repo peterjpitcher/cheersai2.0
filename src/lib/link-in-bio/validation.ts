@@ -12,7 +12,7 @@ import { z } from 'zod';
 export const slugSchema = z
   .string()
   .min(3, 'Slug must be at least 3 characters')
-  .max(40, 'Slug must be at most 40 characters')
+  .max(64, 'Slug must be at most 64 characters')
   .regex(
     /^[a-z0-9-]+$/,
     'Slug must be lowercase letters, numbers, and hyphens only',
@@ -58,7 +58,7 @@ const fontSchema = z.enum(['inter', 'playfair', 'space-grotesk', 'dm-serif']);
 
 export const profileSchema = z.object({
   slug: slugSchema,
-  displayName: z.string().max(100).nullish(),
+  displayName: z.string().max(120).nullish(),
   bio: z.string().max(500).nullish(),
   logoUrl: z.string().max(500).nullish(),
   heroMediaId: z.string().uuid().nullish(),
@@ -111,3 +111,45 @@ export const tileSchema = z
       path: ['ctaUrl'],
     },
   );
+
+// ---------------------------------------------------------------------------
+// Save-time errors
+// ---------------------------------------------------------------------------
+
+/** A save was refused. The message is written for the owner and safe to show. */
+export class LinkInBioInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'LinkInBioInputError';
+  }
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  slug: 'page address',
+  displayName: 'display name',
+  bio: 'bio',
+  logoUrl: 'logo',
+  heroMediaId: 'hero image',
+  phoneNumber: 'phone number',
+  whatsappNumber: 'WhatsApp number',
+  bookingUrl: 'booking link',
+  menuUrl: 'menu link',
+  parkingUrl: 'parking link',
+  directionsUrl: 'directions link',
+  facebookUrl: 'Facebook link',
+  instagramUrl: 'Instagram link',
+  websiteUrl: 'website link',
+  title: 'tile title',
+  subtitle: 'tile subtitle',
+  ctaLabel: 'button label',
+  ctaUrl: 'tile link',
+  mediaAssetId: 'tile image',
+};
+
+/** Throws a LinkInBioInputError naming the first field that does not pass the schema. */
+export function assertValidInput(schema: z.ZodType, input: unknown): void {
+  const result = schema.safeParse(input);
+  if (result.success) return;
+  const field = String(result.error.issues[0]?.path[0] ?? '');
+  throw new LinkInBioInputError(`Check the ${FIELD_LABELS[field] ?? 'details'} and try again.`);
+}

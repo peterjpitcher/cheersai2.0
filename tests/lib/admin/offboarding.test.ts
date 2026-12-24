@@ -146,7 +146,7 @@ beforeEach(() => {
   failDeleteUser = null;
   db = {
     accounts: [
-      { id: BRAND, business_name: 'The New Venue', email: 'o@v.test', timezone: 'Europe/London', created_at: '2026-01-01', offboarded_at: null, purge_after: null, archived_at: null, booking_ingest_secret: 'bce_brand' },
+      { id: BRAND, business_name: 'The New Venue', email: 'o@v.test', timezone: 'Europe/London', created_at: '2026-01-01', offboarded_at: null, purge_after: null, archived_at: null, booking_ingest_secret: 'bce_brand', booking_ingest_secret_hash: 'hash-brand' },
       { id: OTHER, business_name: 'Other', offboarded_at: null, booking_ingest_secret: 'bce_other' },
     ],
     subscriptions: [],
@@ -289,7 +289,7 @@ describe('offboardBrand', () => {
       { account_id: BRAND, api_key: '', enabled: false },
       { account_id: OTHER, api_key: 'mgmt-other', enabled: true },
     ]);
-    expect(db.accounts[0]).toMatchObject({ archived_at: NOW.toISOString(), offboarded_at: NOW.toISOString(), booking_ingest_secret: null });
+    expect(db.accounts[0]).toMatchObject({ archived_at: NOW.toISOString(), offboarded_at: NOW.toISOString(), booking_ingest_secret: null, booking_ingest_secret_hash: null });
     expect(db.accounts[1].booking_ingest_secret).toBe('bce_other');
 
     expect(await offboardBrand(service() as never, BRAND, NOW)).toEqual({ error: 'This brand has already been offboarded.' });

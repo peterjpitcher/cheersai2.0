@@ -51,3 +51,22 @@ export const CONNECTION_SAVE_MESSAGES = {
   activateFailed: "We could not finish this connection. Please try connecting again.",
   disconnectFailed: "We could not disconnect this account. Please try again.",
 } as const;
+
+/** Refusals about the brand or the Pages while finishing a connection. */
+export const CONNECT_FINISH_MESSAGES = {
+  missingBrand: "This connection is missing its brand. Please start it again.",
+  notOwner: "You no longer have owner access to the brand that started this connection.",
+  checkFailed: "We could not check this brand's connections. Please try again.",
+  pagesSaveFailed: "We could not save your list of Pages. Please try again.",
+  noFacebookPostPermission:
+    "Facebook did not give CheersAI permission to post to this Page. Please click Connect again and allow posting when Facebook asks.",
+  noInstagramAccount: "No Instagram Business Account is linked to the selected Facebook Page.",
+  noInstagramPostPermission:
+    "Facebook did not give CheersAI permission to post to Instagram for this Page. Please click Connect again and allow posting when Facebook asks.",
+} as const;
+
+/** Notes added to a successful Page choice. */
+export const CONNECT_NOTICES = {
+  instagramMoved: "Instagram moved to the same Page.",
+  instagramDisconnected: "Instagram was disconnected, as that Page has no Instagram account CheersAI can post to.",
+} as const;
