@@ -10,7 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { sendMagicLink, signInWithPassword } from '@/lib/auth/actions';
-import { safeNextPath } from '@/lib/auth/email-links';
+import { askedPath } from '@/lib/auth/asked-path';
+import { DEFAULT_SIGNED_IN_PATH, safeNextPath } from '@/lib/auth/email-links';
 import { CONTACT } from '@/lib/legal/company';
 
 /** Error codes set by /auth/confirm, /auth/callback and /auth/set-password. */
@@ -25,6 +26,24 @@ interface LoginFormProps {
   noAccount: ReactNode;
 }
 
+/** What to do about a dead email link, which depends on what the link was for. */
+function ExpiredLink({ type }: { type: string | null }): React.JSX.Element {
+  const [message, href, label] =
+    type === 'signup'
+      ? ['That sign-up link has expired or was already used.', '/signup', 'Sign up again']
+      : type === 'invite'
+        ? ['That invitation link has expired or was already used.', '/forgot-password', 'Send me a new link']
+        : ['That link has expired or was already used.', '/forgot-password', 'Send it again'];
+  return (
+    <AuthMessage tone="error">
+      {message}{' '}
+      <Link href={href} className="underline">
+        {label}
+      </Link>
+    </AuthMessage>
+  );
+}
+
 /**
  * The sign-in form, with email/password as the primary method, in the
  * homepage's look (AuthCard): from lg the panel sits left and the form card
@@ -34,7 +53,7 @@ interface LoginFormProps {
 export function LoginForm({ aside, noAccount }: LoginFormProps): React.JSX.Element {
   const searchParams = useSearchParams();
   // Same-origin paths only: `?next=` is attacker-controlled (open redirect, `javascript:`).
-  const nextUrl = safeNextPath(searchParams.get('next'), '/dashboard');
+  const nextUrl = safeNextPath(searchParams.get('next') ?? askedPath(), DEFAULT_SIGNED_IN_PATH);
   const linkError = LINK_ERRORS.has(searchParams.get('error') ?? '');
   const linkUnavailable = searchParams.get('error') === LINK_UNAVAILABLE;
 
@@ -62,7 +81,9 @@ export function LoginForm({ aside, noAccount }: LoginFormProps): React.JSX.Eleme
   );
 
   const isBusy = magicLinkPending || passwordPending;
-  const magicLinkSuccess = magicLinkState?.success === true;
+  // "Use a different email" puts the form back; the next send is a new answer.
+  const [dismissed, setDismissed] = useState<object | null>(null);
+  const magicLinkSuccess = magicLinkState?.success === true && magicLinkState !== dismissed;
 
   return (
     <AuthCard
@@ -74,14 +95,7 @@ export function LoginForm({ aside, noAccount }: LoginFormProps): React.JSX.Eleme
       }
       aside={aside}
     >
-      {linkError && (
-        <AuthMessage tone="error">
-          That link has expired or was already used.{' '}
-          <Link href="/forgot-password" className="underline">
-            Send it again
-          </Link>
-        </AuthMessage>
-      )}
+      {linkError && <ExpiredLink type={searchParams.get('type')} />}
 
       {linkUnavailable && (
         <AuthMessage tone="error">
@@ -122,7 +136,14 @@ export function LoginForm({ aside, noAccount }: LoginFormProps): React.JSX.Eleme
       {magicLinkSuccess && (
         <AuthMessage tone="success">
           <span className="mb-1 block font-semibold">Check your email</span>
-          We sent a magic link to your email address. Click the link to sign in.
+          If that address has a Cheers account, we have sent it a sign-in link. Click the link to sign in.
+          <button
+            type="button"
+            onClick={() => setDismissed(magicLinkState)}
+            className={`mt-2 flex min-h-11 items-center text-sm ${AUTH_QUIET_LINK}`}
+          >
+            Use a different email
+          </button>
         </AuthMessage>
       )}
 

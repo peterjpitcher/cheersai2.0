@@ -10,6 +10,9 @@ const logger = vi.hoisted(() => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(),
 vi.mock('@/lib/logging', () => ({ createLogger: () => logger }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
+const mockLimit = vi.fn(async (): Promise<{ status: string }> => ({ status: 'allowed' }));
+vi.mock('@/lib/auth/rate-limit', () => ({ consumeAuthRateLimit: () => mockLimit() }));
+
 const mockRequireAuthContext = vi.fn();
 vi.mock('@/lib/auth/server', () => ({ requireAuthContext: () => mockRequireAuthContext() }));
 
@@ -490,5 +493,23 @@ describe('brand scoping: another brand\'s billing rows are never read or written
       ]),
     );
     expect(db.rows('subscriptions').map((row) => row.stripe_subscription_id)).toEqual(['sub_other_brand']);
+  });
+});
+
+describe('billing button limit', () => {
+  it.each([
+    ['refuses once the brand has pressed too often', async () => ({ status: 'limited' }), /Too many billing requests/],
+    ['refuses when the presses cannot be counted', async () => Promise.reject(new Error('db down')), /unavailable/],
+  ])('%s, without calling Stripe', async (_name, answer, message) => {
+    mockRequireAuthContext.mockResolvedValue({ user: { id: OWNER }, accountId: OWNER, role: 'owner', supabase: {} });
+    stripeRef.current = null;
+    mockReconcile.mockClear();
+    mockLimit.mockImplementation(answer as never);
+
+    const result = await checkBillingAgain({ accountId: OWNER });
+
+    expect(result.error).toMatch(message);
+    expect(mockReconcile).not.toHaveBeenCalled();
+    mockLimit.mockImplementation(async () => ({ status: 'allowed' }));
   });
 });

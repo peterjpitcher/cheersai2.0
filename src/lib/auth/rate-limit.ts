@@ -36,7 +36,10 @@ export type AuthRateLimitAction =
   | 'tournament_feed'
   | 'booking_key_failure'
   | 'link_in_bio_tracking'
-  | 'link_in_bio_picture';
+  | 'link_in_bio_picture'
+  | 'team_invite_resend'
+  | 'billing_action'
+  | 'password_change';
 
 type LimitScope = 'email_ip' | 'email' | 'ip' | 'site' | 'user' | 'account';
 
@@ -124,6 +127,16 @@ export const AUTH_RATE_LIMIT_RULES: Record<AuthRateLimitAction, readonly LimitRu
   // Public page pictures made from scratch (cached copies never count). Set
   // high: many phones can share one mobile address.
   link_in_bio_picture: [{ scope: 'ip', limit: 600, windowSeconds: 60 }],
+  // "Send again" for an invite never taken up: each one sends an email.
+  team_invite_resend: [
+    { scope: 'email', limit: 3, windowSeconds: 60 * 60 },
+    { scope: 'account', limit: 20, windowSeconds: 24 * 60 * 60 },
+  ],
+  // Checkout, the billing portal and Check again, per brand: each calls Stripe.
+  billing_action: [{ scope: 'account', limit: 30, windowSeconds: 10 * 60 }],
+  // Changing a password from Settings checks the current one, so it is limited
+  // per login like sign-in.
+  password_change: [{ scope: 'user', limit: 5, windowSeconds: 15 * 60 }],
 };
 
 export type AuthRateLimitDecision =

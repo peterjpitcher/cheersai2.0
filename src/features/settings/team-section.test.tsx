@@ -7,6 +7,7 @@ const actions = vi.hoisted(() => ({
   removeTeamMember: vi.fn(async () => ({ success: true })),
   inviteTeamMember: vi.fn(),
   cancelTeamInvitation: vi.fn(),
+  resendTeamInvite: vi.fn(async () => ({ success: true })),
 }));
 
 vi.mock('@/app/(app)/settings/team-actions', () => actions);
@@ -34,5 +35,17 @@ describe('<TeamSection /> changing yourself', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: confirmLabel }));
     await waitFor(() => expect(action).toHaveBeenCalled());
+  });
+});
+
+describe('<TeamSection /> an invitation never taken up', () => {
+  it('is marked, and the owner can send it again', async () => {
+    const invitee = { userId: 'them', email: 'them@example.com', role: 'member' as const, isYou: false, signedIn: false };
+    render(<TeamSection members={[invitee]} invitations={[]} canManage />);
+
+    expect(screen.getByText(/Invite not accepted/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send again' }));
+
+    await waitFor(() => expect(actions.resendTeamInvite).toHaveBeenCalledWith('them'));
   });
 });

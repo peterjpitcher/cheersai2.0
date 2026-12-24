@@ -1,12 +1,12 @@
-import { ReactNode } from 'react';
+import { Fragment, ReactNode } from 'react';
 import Link from 'next/link';
 import { redirect, unstable_rethrow } from 'next/navigation';
 
+import { SignInRedirect } from '@/components/auth/sign-in-redirect';
 import { AppShell } from '@/components/layout/app-shell';
 import { AppProviders } from '@/components/providers/app-providers';
-import { isBillingEnforcementEnabled } from "@/lib/billing/enforcement";
-import { can } from "@/lib/billing/entitlement";
-import { ENTITLEMENT_MESSAGES, getBrandEntitlement } from "@/lib/billing/entitlement-server";
+import { getBillingNotice, type BillingNotice } from "@/lib/billing/notice";
+import { BILLING_SETUP_PATH } from "@/lib/billing/setup-redirect";
 import { createServiceSupabaseClient } from "@/lib/supabase/service";
 import { ConnectionHealthToast } from '@/features/connections/connection-toast';
 import { signOut } from '@/lib/auth/actions';
@@ -26,15 +26,17 @@ interface AppLayoutProps {
 
 /**
  * Protected layout for all (app)/* routes.
- * Gets the current user and redirects to login if unauthenticated.
+ * Gets the current user and sends a signed-out visitor to sign in, then back.
  * Adds the app providers, with the user for client-side access.
  * Fetches connection health for sidebar dots and login toast (D-01, D-03).
  */
 export default async function AppLayout({ children }: AppLayoutProps) {
   const user = await getCurrentUser();
 
+  // Not signed in: nothing of the app is rendered, and the browser carries the
+  // page asked for to the sign-in form.
   if (!user) {
-    redirect('/auth/login');
+    return <SignInRedirect />;
   }
 
   // Authenticated but with no accessible brand -> dedicated empty state, not
@@ -54,15 +56,11 @@ export default async function AppLayout({ children }: AppLayoutProps) {
     logger.error('connection health could not be read', toLoggableError(error));
   }
 
-  // Billing hold banner (only when enforcement is on). A lookup failure shows no
+  // Billing banner (only when enforcement is on). A lookup failure shows no
   // banner; every guarded action still re-checks and fails closed on its own.
-  let heldMessage: string | null = null;
+  let billingNotice: BillingNotice | null = null;
   try {
-    const service = createServiceSupabaseClient();
-    if (await isBillingEnforcementEnabled(service)) {
-      const state = await getBrandEntitlement(service, user.activeAccountId);
-      if (!can(state, "create")) heldMessage = ENTITLEMENT_MESSAGES[state] ?? null;
-    }
+    billingNotice = await getBillingNotice(createServiceSupabaseClient(), user.activeAccountId, user.role === "owner");
   } catch (error) {
     logger.error("entitlement lookup failed", toLoggableError(error));
   }
@@ -92,13 +90,21 @@ export default async function AppLayout({ children }: AppLayoutProps) {
         notificationCount={notificationCount}
         signOutAction={signOut}
       >
-        {heldMessage ? (
+        {billingNotice ? (
           <div
             role="status"
             className="mb-4 rounded-[var(--r-md)] p-3 text-sm font-medium"
             style={{ backgroundColor: "var(--c-claret-soft)", color: "var(--c-claret)" }}
           >
-            {heldMessage}
+            {billingNotice.message}
+            {billingNotice.billingLink ? (
+              <>
+                {" "}
+                <Link href={BILLING_SETUP_PATH} className="inline-flex min-h-11 items-center underline">
+                  Go to Billing
+                </Link>
+              </>
+            ) : null}
           </div>
         ) : null}
         {pendingInvitations.length > 0 ? (
@@ -115,7 +121,8 @@ export default async function AppLayout({ children }: AppLayoutProps) {
             </Link>
           </div>
         ) : null}
-        {children}
+        {/* A new brand starts every screen afresh, so no form keeps another brand's values. */}
+        <Fragment key={user.activeAccountId}>{children}</Fragment>
       </AppShell>
       <ConnectionHealthToast summaries={healthSummaries} />
     </AppProviders>

@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // ---------------------------------------------------------------------------
 
 const mockVerifyOtp = vi.fn();
+const mockAllowPassword = vi.fn<(userId: string) => Promise<void>>(async () => {});
+vi.mock('@/lib/auth/password-link', () => ({ allowPasswordSetting: (userId: string) => mockAllowPassword(userId) }));
 const mockCreateServerClient = vi.fn(async () => ({ auth: { verifyOtp: mockVerifyOtp } }));
 vi.mock('@/lib/supabase/server', () => ({ createServerSupabaseClient: () => mockCreateServerClient() }));
 
@@ -123,7 +125,7 @@ describe('GET /auth/confirm (the page)', () => {
     const html = renderToStaticMarkup(
       await ConfirmPage({ searchParams: Promise.resolve({ token_hash: TOKEN, type: 'recovery', next: 'https://evil.example' }) }),
     );
-    expect(html).toContain('name="next" value="/dashboard"');
+    expect(html).toContain('name="next" value="/planner"');
     expect(html).not.toContain('evil.example');
   });
 });
@@ -151,18 +153,30 @@ describe('POST /auth/confirm (the button)', () => {
 
   it('sends a used or expired sign-up link to the login page like any other', async () => {
     mockVerifyOtp.mockResolvedValue({ error: { status: 403, code: 'otp_expired', message: 'Email link is invalid or has expired' } });
-    expect(await redirectOf(confirmEmailLink(form(linkSearchParams('signup'))))).toBe('/login?error=confirmation_failed');
+    expect(await redirectOf(confirmEmailLink(form(linkSearchParams('signup'))))).toBe('/login?error=confirmation_failed&type=signup');
     expect(mockReport).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['invite', ['u1']],
+    ['recovery', ['u1']],
+    ['signup', ['u1']],
+    ['magiclink', []],
+  ] as const)('lets a password be chosen after an invite, reset or sign-up link only: %s', async (type, ids) => {
+    mockAllowPassword.mockClear();
+    mockVerifyOtp.mockResolvedValue({ data: { user: { id: 'u1' } }, error: null });
+    await redirectOf(confirmEmailLink(form(linkSearchParams(type))));
+    expect(mockAllowPassword.mock.calls.map(([id]) => id)).toEqual(ids);
   });
 
   it('refuses to redirect off-site even if the form was tampered with', async () => {
     mockVerifyOtp.mockResolvedValue({ error: null });
-    expect(await redirectOf(confirmEmailLink(form({ token_hash: TOKEN, type: 'invite', next: '//evil.example' })))).toBe('/dashboard');
+    expect(await redirectOf(confirmEmailLink(form({ token_hash: TOKEN, type: 'invite', next: '//evil.example' })))).toBe('/planner');
   });
 
   it('sends a used or expired link to the login page, where "Send it again" is offered', async () => {
     mockVerifyOtp.mockResolvedValue({ error: { status: 403, code: 'otp_expired', message: 'Email link is invalid or has expired' } });
-    expect(await redirectOf(confirmEmailLink(form(linkSearchParams('invite'))))).toBe('/login?error=confirmation_failed');
+    expect(await redirectOf(confirmEmailLink(form(linkSearchParams('invite'))))).toBe('/login?error=confirmation_failed&type=invite');
     expect(mockReport).not.toHaveBeenCalled();
   });
 
@@ -198,17 +212,17 @@ describe('POST /auth/confirm (the button)', () => {
     expect(mockVerifyOtp).toHaveBeenCalledWith({ token_hash: TOKEN, type: 'magiclink' });
   });
 
-  it('sends a magic link with no next to the dashboard, and never off-site', async () => {
+  it('sends a magic link with no next to the planner, and never off-site', async () => {
     mockVerifyOtp.mockResolvedValue({ error: null });
-    expect(await redirectOf(confirmEmailLink(form(linkSearchParams('magiclink'))))).toBe('/dashboard');
+    expect(await redirectOf(confirmEmailLink(form(linkSearchParams('magiclink'))))).toBe('/planner');
     expect(await redirectOf(confirmEmailLink(form({ token_hash: TOKEN, type: 'magiclink', next: '//evil.example' })))).toBe(
-      '/dashboard',
+      '/planner',
     );
   });
 
   it('sends a used or expired magic link to the login page link error', async () => {
     mockVerifyOtp.mockResolvedValue({ error: { status: 403, code: 'otp_expired', message: 'Email link is invalid or has expired' } });
-    expect(await redirectOf(confirmEmailLink(form(linkSearchParams('magiclink'))))).toBe('/login?error=confirmation_failed');
+    expect(await redirectOf(confirmEmailLink(form(linkSearchParams('magiclink'))))).toBe('/login?error=confirmation_failed&type=magiclink');
     expect(mockReport).not.toHaveBeenCalled();
   });
 });

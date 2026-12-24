@@ -156,6 +156,12 @@ describe('checkAuthRateLimit: allow, block, reset', () => {
       link_in_bio_tracking: [{ scope: 'ip', limit: 60, windowSeconds: 60 }],
       link_in_bio_picture: [{ scope: 'ip', limit: 600, windowSeconds: 60 }],
       ai_post_generation: [{ scope: 'account', limit: 300, windowSeconds: 86400 }],
+      team_invite_resend: [
+        { scope: 'email', limit: 3, windowSeconds: 3600 },
+        { scope: 'account', limit: 20, windowSeconds: 86400 },
+      ],
+      billing_action: [{ scope: 'account', limit: 30, windowSeconds: 600 }],
+      password_change: [{ scope: 'user', limit: 5, windowSeconds: 900 }],
     });
   });
 });

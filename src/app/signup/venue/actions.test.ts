@@ -12,6 +12,8 @@ const mockEnv = {
 };
 vi.mock('@/env', () => ({ env: mockEnv }));
 
+const mockEndPasswordSetting = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('@/lib/auth/password-link', () => ({ endPasswordSetting: () => mockEndPasswordSetting() }));
 vi.mock('next/headers', () => ({
   headers: vi.fn(async () => new Headers({ 'x-forwarded-for': '203.0.113.7' })),
 }));
@@ -152,6 +154,7 @@ describe('createSelfServeVenue: the happy path', () => {
     const result = await createSelfServeVenue(form());
 
     expect(result).toEqual({ success: true, next: '/settings#billing' });
+    expect(mockEndPasswordSetting).toHaveBeenCalled();
     expect(mockUpdateUser).toHaveBeenCalledWith({ password: 'correct horse battery', data: { full_name: 'Sam Owner' } });
     expect(provisionCalls()).toEqual([
       [

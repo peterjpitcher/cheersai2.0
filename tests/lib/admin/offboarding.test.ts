@@ -103,6 +103,7 @@ function query(table: string) {
     or: (filter: string) => (preds.push(orPredicate(filter)), q),
     order: (c: string) => ((orderBy = c), q),
     range: (from: number, to: number) => ((window = [from, to]), q),
+    limit: (n: number) => ((window = [0, n - 1]), q),
     maybeSingle: async () => {
       const result = run() as { data: Row[] | null; error: null };
       return { data: result.data?.[0] ?? null, error: null };

@@ -6,6 +6,8 @@ import { z } from 'zod';
 import { env } from '@/env';
 import { recordAdminEvent } from '@/lib/admin/audit';
 import { reportAuthFailure } from '@/lib/auth/alerts';
+import { consumeAuthRateLimit } from '@/lib/auth/rate-limit';
+import { BrandSwitchedError } from '@/lib/auth/brand-guard';
 import { buildAuthConfirmUrl, renderInviteEmail } from '@/lib/auth/email-links';
 import { OwnerRequiredError, requireOwnerContext } from '@/lib/auth/roles';
 import { requireAuthContext } from '@/lib/auth/server';
@@ -41,6 +43,11 @@ export interface TeamMember {
   email: string | null;
   role: BrandRole;
   isYou: boolean;
+  /**
+   * Whether they have ever signed in: false means the invitation was never
+   * taken up. Null when not looked up (members) or the lookup failed.
+   */
+  signedIn: boolean | null;
 }
 
 const logger = createLogger('team');
@@ -48,7 +55,7 @@ const roleSchema = z.enum(['owner', 'member']);
 const uuid = z.string().uuid();
 
 function ownerError(error: unknown): ActionResult | null {
-  return error instanceof OwnerRequiredError ? { error: error.message } : null;
+  return error instanceof OwnerRequiredError || error instanceof BrandSwitchedError ? { error: error.message } : null;
 }
 
 /** Postgres check_violation raised by the keep-an-owner trigger. */
@@ -57,6 +64,18 @@ function lastOwnerError(error: { code?: string; message?: string } | null): stri
     return 'A brand must keep at least one owner. Make someone else an owner first.';
   }
   return null;
+}
+
+/** Whether this login has ever signed in; null when it could not be checked. */
+async function hasSignedIn(supabase: AuthContext['supabase'], userId: string): Promise<boolean | null> {
+  try {
+    const { data, error } = await supabase.auth.admin.getUserById(userId);
+    if (error || !data?.user) throw new Error(error?.message ?? 'no user returned');
+    return Boolean(data.user.last_sign_in_at);
+  } catch (error) {
+    logger.error('could not check whether a team member has signed in', error instanceof Error ? error : undefined, { userId });
+    return null;
+  }
 }
 
 export async function listTeam(): Promise<TeamMember[]> {
@@ -77,8 +96,25 @@ export async function listTeam(): Promise<TeamMember[]> {
   if (snapshotError) throw new Error(`Could not load the team: ${snapshotError.message}`);
   const emailById = new Map(((snapshots ?? []) as Array<{ user_id: string; email: string | null }>).map((s) => [s.user_id, s.email]));
 
+  // Owners only: it decides who is offered "Send again".
+  const signedIn = new Map<string, boolean | null>();
+  if (ctx.role === 'owner') {
+    await Promise.all(
+      rows.map(async (row) => {
+        if (row.user_id === ctx.user.id) return void signedIn.set(row.user_id, true);
+        signedIn.set(row.user_id, await hasSignedIn(ctx.supabase, row.user_id));
+      }),
+    );
+  }
+
   return rows
-    .map((row) => ({ userId: row.user_id, email: emailById.get(row.user_id) ?? null, role: row.role, isYou: row.user_id === ctx.user.id }))
+    .map((row) => ({
+      userId: row.user_id,
+      email: emailById.get(row.user_id) ?? null,
+      role: row.role,
+      isYou: row.user_id === ctx.user.id,
+      signedIn: signedIn.get(row.user_id) ?? null,
+    }))
     .sort((a, b) => (a.role === b.role ? (a.email ?? '').localeCompare(b.email ?? '') : a.role === 'owner' ? -1 : 1));
 }
 
@@ -419,5 +455,76 @@ export async function setTeamMemberRole(userId: string, role: BrandRole): Promis
 
   await recordAdminEvent({ actorUserId: ctx.user.id, action: 'team_role_change', targetUserId: userId, targetAccountId: ctx.accountId, detail: { role } });
   revalidatePath('/settings');
+  return { success: true };
+}
+
+const RESEND_ERROR = 'Could not send the invite again. Please try again.';
+
+/**
+ * A new link for someone in this brand who has never signed in: their first
+ * one lasts only a short time. Owners only, under the same plan check as
+ * inviting, and rate limited because it sends email.
+ */
+export async function resendTeamInvite(userId: string): Promise<ActionResult> {
+  let ctx;
+  try {
+    ctx = await requireOwnerContext();
+  } catch (error) {
+    const result = ownerError(error);
+    if (result) return result;
+    throw error;
+  }
+  if (!uuid.safeParse(userId).success) return { error: 'Invalid person.' };
+  const { supabase, accountId } = ctx;
+  const siteUrl = env.client.NEXT_PUBLIC_SITE_URL;
+  if (!siteUrl) return { error: 'Invites are unavailable right now. Please try again later.' };
+
+  const { data: member, error: memberError } = await supabase
+    .from('account_members')
+    .select('user_id')
+    .eq('account_id', accountId)
+    .eq('user_id', userId)
+    .maybeSingle<{ user_id: string }>();
+  if (memberError) return { error: RESEND_ERROR };
+  if (!member) return { error: 'That person is not part of this brand.' };
+
+  try {
+    const state = await getBrandEntitlement(supabase, accountId);
+    if (!can(state, 'invite')) return { error: INVITE_BLOCKED[state] ?? 'This brand cannot invite people right now.' };
+
+    const { data: found, error: foundError } = await supabase.auth.admin.getUserById(userId);
+    const user = found?.user;
+    if (foundError || !user?.email) return { error: RESEND_ERROR };
+    if (user.last_sign_in_at) {
+      return { error: 'They have already signed in. If they cannot get in, they can use "Forgot password".' };
+    }
+
+    const limit = await consumeAuthRateLimit('team_invite_resend', { email: user.email.toLowerCase(), ip: '', accountId });
+    if (limit.status === 'limited') return { error: 'That invite has been sent several times already. Please try again later.' };
+
+    // An unconfirmed login takes a fresh invite link; a confirmed one only a password link.
+    const type = user.email_confirmed_at ? 'recovery' : 'invite';
+    const { data, error } = await supabase.auth.admin.generateLink({ type, email: user.email });
+    const tokenHash = data?.properties?.hashed_token;
+    if (error || !tokenHash || data.user?.id !== userId) return { error: RESEND_ERROR };
+
+    const { data: brand, error: brandError } = await supabase
+      .from('accounts')
+      .select('business_name')
+      .eq('id', accountId)
+      .maybeSingle<{ business_name: string | null }>();
+    if (brandError) return { error: RESEND_ERROR };
+
+    const message = renderInviteEmail({
+      link: buildAuthConfirmUrl({ siteUrl, tokenHash, type }),
+      brandNames: [brand?.business_name ?? 'your brand'],
+    });
+    await sendEmail({ to: user.email, subject: message.subject, html: message.html, required: true });
+  } catch (error) {
+    logger.error('team invite resend failed', error instanceof Error ? error : undefined, { accountId, userId });
+    return { error: RESEND_ERROR };
+  }
+
+  await recordAdminEvent({ actorUserId: ctx.user.id, action: 'team_invite', targetUserId: userId, targetAccountId: accountId, detail: { resent: true } });
   return { success: true };
 }

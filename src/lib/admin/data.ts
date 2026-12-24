@@ -1,4 +1,4 @@
-import type { BrandFeatures } from '@/lib/auth/types';
+import type { BrandFeatures, BrandRole } from '@/lib/auth/types';
 import { resolveEntitlement, type EntitlementState, type StripeSubscriptionStatus } from '@/lib/billing/entitlement';
 import { mustReadAll } from '@/lib/supabase/read';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
@@ -40,6 +40,8 @@ export interface AdminUser {
   email: string | null;
   isSuperAdmin: boolean;
   brandIds: string[];
+  /** The person's role in each of those brands. */
+  roles: Record<string, BrandRole>;
 }
 
 interface SubscriptionRow {
@@ -60,7 +62,7 @@ export async function getAdminOverview(): Promise<{ brands: AdminBrand[]; users:
   const [accounts, snapshots, members, admins, subscriptions, heldJobs] = await Promise.all([
     mustReadAll((from, to) => db.from('accounts').select('id, business_name, timezone, archived_at, booking_ingest_secret, booking_ingest_secret_hash, paid_ads_enabled, tournaments_enabled, management_import_enabled, google_posts_enabled, linkedin_enabled, pinterest_enabled, billing_override, offboarded_at, purge_after').order('business_name', { ascending: true }).order('id').range(from, to), 'the brand list'),
     mustReadAll((from, to) => db.from('user_auth_snapshot').select('user_id, email').order('email', { ascending: true }).order('user_id').range(from, to), 'the user list'),
-    mustReadAll((from, to) => db.from('account_members').select('account_id, user_id').order('account_id').order('user_id').range(from, to), 'brand memberships'),
+    mustReadAll((from, to) => db.from('account_members').select('account_id, user_id, role').order('account_id').order('user_id').range(from, to), 'brand memberships'),
     mustReadAll((from, to) => db.from('app_admins').select('user_id').order('user_id').range(from, to), 'the administrator list'),
     mustReadAll((from, to) => db.from('subscriptions').select('account_id, plan, status, current_period_start, current_period_end, cancel_at_period_end, stripe_state_at').order('account_id').order('stripe_state_at').range(from, to), 'subscriptions'),
     mustReadAll((from, to) => db.from('publish_jobs').select('account_id').eq('status', 'held').order('id').range(from, to), 'held posts'),
@@ -81,7 +83,9 @@ export async function getAdminOverview(): Promise<{ brands: AdminBrand[]; users:
   const adminSet = new Set((admins as { user_id: string }[]).map((a) => a.user_id));
 
   const brandIdsByUser = new Map<string, string[]>();
-  for (const row of members as { account_id: string; user_id: string }[]) {
+  const rolesByUser = new Map<string, Record<string, BrandRole>>();
+  for (const row of members as { account_id: string; user_id: string; role: string | null }[]) {
+    rolesByUser.set(row.user_id, { ...rolesByUser.get(row.user_id), [row.account_id]: row.role === 'owner' ? 'owner' : 'member' });
     const list = brandIdsByUser.get(row.user_id) ?? [];
     list.push(row.account_id);
     brandIdsByUser.set(row.user_id, list);
@@ -158,6 +162,7 @@ export async function getAdminOverview(): Promise<{ brands: AdminBrand[]; users:
     email: s.email,
     isSuperAdmin: adminSet.has(s.user_id),
     brandIds: brandIdsByUser.get(s.user_id) ?? [],
+    roles: rolesByUser.get(s.user_id) ?? {},
   }));
 
   return { brands, users };

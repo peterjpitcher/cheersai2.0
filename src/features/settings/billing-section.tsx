@@ -91,6 +91,8 @@ export function BillingSection({ accountId, overview, plans, canManage, checkout
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // Set once the return from Checkout has waited long enough: show the brand's real state.
+  const [confirmGaveUp, setConfirmGaveUp] = useState(false);
 
   function goTo(action: () => Promise<{ success?: boolean; error?: string; url?: string }>) {
     setError(null);
@@ -144,6 +146,12 @@ export function BillingSection({ accountId, overview, plans, canManage, checkout
     ) : null;
   const ownerOnly = canManage ? null : <Muted>Only an owner can change billing.</Muted>;
   const errorNotice = error ? <Notice tone="error">{error}</Notice> : null;
+  const checkAgainButton =
+    canManage && overview.hasCustomer ? (
+      <Button type="button" variant="secondary" className="max-md:min-h-11" disabled={isPending} onClick={checkAgain}>
+        {isPending ? "Checking..." : "Check again"}
+      </Button>
+    ) : null;
 
   if (state === "comped") {
     // Comped brands never pay. If Stripe was somehow not cancelled, owners
@@ -230,6 +238,7 @@ export function BillingSection({ accountId, overview, plans, canManage, checkout
           {subscription?.graceEndLabel ? ` Update your payment details by ${subscription.graceEndLabel} to keep posting.` : " Update your payment details to keep posting."}
         </Notice>
         {portalButton}
+        {checkAgainButton}
         {ownerOnly}
         {errorNotice}
       </div>
@@ -241,21 +250,40 @@ export function BillingSection({ accountId, overview, plans, canManage, checkout
   // whose old subscription has ended (lapsed). Unless the trial was refused
   // for a repeat card: that is final, so say so instead of "confirming".
   const refusedTrial = overview.trialRefusedRepeatCard && state === "lapsed";
-  if (checkoutReturn === "success" && !refusedTrial) {
-    return <ConfirmingPayment canManage={canManage} isPending={isPending} onCheckAgain={checkAgain} error={errorNotice} />;
+  if (checkoutReturn === "success" && !refusedTrial && !confirmGaveUp) {
+    return (
+      <ConfirmingPayment
+        canManage={canManage}
+        isPending={isPending}
+        onCheckAgain={checkAgain}
+        onGiveUp={() => {
+          // Drop ?checkout=success, so a reload or bookmark shows the real state.
+          window.history.replaceState(null, "", `${window.location.pathname}#billing`);
+          setConfirmGaveUp(true);
+        }}
+        error={errorNotice}
+      />
+    );
   }
+  const unconfirmed = confirmGaveUp ? (
+    <Notice>
+      Stripe has not confirmed your payment yet. Use Check again, or contact Cheers support if this does not change in a few minutes.
+    </Notice>
+  ) : null;
 
   const endedOrNone = !subscription || subscription.status === "canceled" || subscription.status === "incomplete_expired";
   if (!endedOrNone) {
     // A subscription still exists in Stripe but needs a payment.
     return (
       <div className="space-y-3">
+        {unconfirmed}
         <Notice tone="error">
           {subscription?.status === "incomplete"
             ? "Your first payment needs attention before the plan can start."
             : "This brand is on hold because a payment has not been made. Update your payment details to carry on."}
         </Notice>
         {portalButton}
+        {checkAgainButton}
         {ownerOnly}
         {errorNotice}
       </div>
@@ -264,6 +292,7 @@ export function BillingSection({ accountId, overview, plans, canManage, checkout
 
   return (
     <div className="space-y-4">
+      {unconfirmed}
       {checkoutReturn === "cancelled" ? <Notice>Checkout was cancelled. Nothing has been charged.</Notice> : null}
       {refusedTrial ? (
         <Notice>{TRIAL_REFUSED_REPEAT_CARD}</Notice>
@@ -290,7 +319,8 @@ export function BillingSection({ accountId, overview, plans, canManage, checkout
       ) : (
         <Muted>Ask an owner of this brand to choose a plan.</Muted>
       )}
-      {overview.hasCustomer && state === "lapsed" ? portalButton : null}
+      {overview.hasCustomer && (state === "lapsed" || confirmGaveUp) ? portalButton : null}
+      {checkAgainButton}
       {errorNotice}
     </div>
   );
@@ -300,11 +330,13 @@ function ConfirmingPayment({
   canManage,
   isPending,
   onCheckAgain,
+  onGiveUp,
   error,
 }: {
   canManage: boolean;
   isPending: boolean;
   onCheckAgain: () => void;
+  onGiveUp: () => void;
   error: ReactNode;
 }) {
   const router = useRouter();
@@ -312,20 +344,24 @@ function ConfirmingPayment({
 
   // Re-read the page a few times while Stripe tells us about the payment.
   useEffect(() => {
-    if (tries >= AUTO_REFRESH_TRIES) return;
+    if (tries >= AUTO_REFRESH_TRIES) {
+      // One last wait for the final re-read, then show the brand's real state.
+      const done = window.setTimeout(onGiveUp, AUTO_REFRESH_MS);
+      return () => window.clearTimeout(done);
+    }
     const timer = window.setTimeout(() => {
       setTries((count) => count + 1);
       router.refresh();
     }, AUTO_REFRESH_MS);
     return () => window.clearTimeout(timer);
+    // onGiveUp is a new function each render; restarting the last wait for it would never end.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tries, router]);
 
   return (
     <div className="space-y-3">
       <Notice>
-        {tries >= AUTO_REFRESH_TRIES
-          ? "Still confirming your payment with Stripe. Use Check again, or contact Cheers support if this does not change in a few minutes."
-          : "Confirming your payment. This usually takes a few seconds."}
+        Confirming your payment. This usually takes a few seconds.
       </Notice>
       {canManage ? (
         <Button type="button" variant="secondary" disabled={isPending} onClick={onCheckAgain}>

@@ -11,6 +11,8 @@ const getManagementConnectionConfig = vi.fn();
 const getManagementEventDetail = vi.fn();
 const importEventArtwork = vi.fn();
 
+vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()), cookies: vi.fn(async () => ({ set: vi.fn() })) }));
+
 vi.mock("@/lib/auth/server", () => ({
   getCurrentUser: () => getCurrentUser(),
 }));
@@ -211,5 +213,18 @@ describe("POST /api/create/event-artwork", () => {
   it("never caches a response", async () => {
     const res = await POST(request({ eventId: "evt-1" }));
     expect(res.headers.get("Cache-Control")).toBe("no-store");
+  });
+});
+
+describe("a create screen left open on another brand", () => {
+  it("is refused with the reason, and imports nothing", async () => {
+    const { headers } = await import("next/headers");
+    vi.mocked(headers).mockResolvedValueOnce(new Headers({ "x-cheers-brand": "another-brand" }) as never);
+
+    const response = await POST(request({ eventId: "evt-1" }));
+
+    expect(response.status).toBe(409);
+    expect(JSON.stringify(await response.json())).toContain("switched brand");
+    expect(importEventArtwork).not.toHaveBeenCalled();
   });
 });

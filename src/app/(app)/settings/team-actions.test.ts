@@ -59,6 +59,9 @@ function chain(table: string) {
   c.maybeSingle = vi.fn(async () => {
     if (table === 'accounts') return { data: { business_name: 'The New Venue' }, error: null };
     if (table === 'user_auth_snapshot') return { data: state.existingUser, error: null };
+    if (table === 'account_members') {
+      return { data: filters.some(([, column, value]) => column === 'account_id' && value === BRAND_ID) ? { user_id: NEW_USER_ID } : null, error: null };
+    }
     return { data: null, error: null };
   });
   c.then = (resolve: (v: unknown) => unknown) => {
@@ -90,10 +93,13 @@ function chain(table: string) {
 const mockGenerateLink = vi.fn();
 const mockDeleteUser = vi.fn();
 const mockRpc = vi.fn();
+const mockGetUserById = vi.fn();
+const mockResendLimit = vi.fn();
+vi.mock('@/lib/auth/rate-limit', () => ({ consumeAuthRateLimit: (...a: unknown[]) => mockResendLimit(...a) }));
 const supabase = {
   from: vi.fn((t: string) => chain(t)),
   rpc: (...args: unknown[]) => mockRpc(...args),
-  auth: { admin: { generateLink: mockGenerateLink, deleteUser: (...a: unknown[]) => mockDeleteUser(...a) } },
+  auth: { admin: { generateLink: mockGenerateLink, deleteUser: (...a: unknown[]) => mockDeleteUser(...a), getUserById: (...a: unknown[]) => mockGetUserById(...a) } },
 };
 
 const mockRequireAuthContext = vi.fn();
@@ -123,7 +129,7 @@ vi.mock('@/lib/logging', () => ({ createLogger: () => ({ error: vi.fn(), warn: v
 vi.mock('@/env', () => ({ env: { client: { NEXT_PUBLIC_SITE_URL: 'https://cheers.orangejelly.co.uk' }, server: {} } }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
-const { cancelTeamInvitation, inviteTeamMember, listTeamInvitations, removeTeamMember, setTeamMemberRole } = await import('./team-actions');
+const { cancelTeamInvitation, inviteTeamMember, listTeamInvitations, removeTeamMember, resendTeamInvite, setTeamMemberRole } = await import('./team-actions');
 
 function ctx(role: 'owner' | 'member' = 'owner') {
   return { user: { id: OWNER_ID }, accountId: BRAND_ID, supabase, role };
@@ -531,5 +537,37 @@ describe('removeTeamMember and setTeamMemberRole', () => {
   it('rejects bad input', async () => {
     expect(await removeTeamMember('nope')).toEqual({ error: 'Invalid person.' });
     expect(await setTeamMemberRole(NEW_USER_ID, 'admin' as never)).toEqual({ error: 'Invalid change.' });
+  });
+});
+
+describe('resendTeamInvite', () => {
+  beforeEach(() => {
+    mockRequireAuthContext.mockResolvedValue(ctx());
+    mockEntitlement.mockResolvedValue('active');
+    mockResendLimit.mockResolvedValue({ status: 'allowed' });
+    mockSendEmail.mockReset().mockResolvedValue(undefined);
+    mockGenerateLink.mockReset().mockResolvedValue({ data: { user: { id: NEW_USER_ID }, properties: { hashed_token: 'fresh-token' } }, error: null });
+    mockGetUserById.mockReset().mockResolvedValue({ data: { user: { email: 'new@venue.test', last_sign_in_at: null, email_confirmed_at: null } }, error: null });
+  });
+
+  it('emails a new invite link to someone who never signed in', async () => {
+    expect(await resendTeamInvite(NEW_USER_ID)).toEqual({ success: true });
+    expect(mockGenerateLink).toHaveBeenCalledWith({ type: 'invite', email: 'new@venue.test' });
+    expect((mockSendEmail.mock.calls[0]?.[0] as { html: string }).html).toContain('token_hash=fresh-token');
+  });
+
+  it.each([
+    ['someone who has signed in', () => mockGetUserById.mockResolvedValue({ data: { user: { email: 'n@v.test', last_sign_in_at: '2026-12-01' } }, error: null })],
+    ['too many sends', () => mockResendLimit.mockResolvedValue({ status: 'limited' })],
+    ['a limiter that cannot answer', () => mockResendLimit.mockRejectedValue(new Error('down'))],
+    ['a lapsed brand', () => mockEntitlement.mockResolvedValue('lapsed')],
+    ['a member asking', () => mockRequireAuthContext.mockResolvedValue(ctx('member'))],
+  ])('sends nothing for %s, and says why', async (_name, arrange) => {
+    arrange();
+
+    const result = await resendTeamInvite(NEW_USER_ID);
+
+    expect(result.error).toBeTruthy();
+    expect(mockSendEmail).not.toHaveBeenCalled();
   });
 });

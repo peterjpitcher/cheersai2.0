@@ -19,7 +19,7 @@ export type AuthEmailLinkType = 'invite' | 'recovery' | 'signup' | 'magiclink';
 export const SET_PASSWORD_PATH = '/auth/set-password';
 
 /** Where a signed-in person goes when a link names nowhere safe (a magic link's default). */
-export const DEFAULT_SIGNED_IN_PATH = '/dashboard';
+export const DEFAULT_SIGNED_IN_PATH = '/planner';
 
 /** Where a confirmed self-serve sign-up goes next: naming the venue (spec §4.4). */
 export const SIGNUP_VENUE_PATH = '/signup/venue';
@@ -129,7 +129,7 @@ export function renderInviteEmail(options: { link: string; brandNames: string[] 
 <p>You've been invited to Cheers by Orange Jelly, the social media tool for hospitality venues.</p>
 ${brandLine}
 <p><a href="${escapeHtml(options.link)}">Accept the invite and set your password</a></p>
-<p>This link works once and only for a short time. If it has expired, ask the person who invited you to send a new one.</p>
+<p>This link works once and only for a short time. If it has expired, ask the person who invited you to send a new one, or use "Forgot password" on the sign-in page.</p>
 <p>Cheers by Orange Jelly</p>
 `.trim(),
   };

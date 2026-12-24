@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { env } from '@/env';
 import { ACTIVE_BRAND_COOKIE, activeBrandCookieOptions } from '@/lib/auth/active-brand';
 import { reportAuthFailure, type AuthFailureKind } from '@/lib/auth/alerts';
-import { checkAuthRateLimit, clientIpFromHeaders, type AuthRateLimitAction } from '@/lib/auth/rate-limit';
+import { checkAuthRateLimit, clientIpFromHeaders, consumeAuthRateLimit, type AuthRateLimitAction } from '@/lib/auth/rate-limit';
 import { getCurrentUser } from '@/lib/auth/server';
 import {
   buildAuthConfirmUrl,
@@ -18,6 +18,7 @@ import {
   renderPasswordResetEmail,
   safeNextPath,
 } from '@/lib/auth/email-links';
+import { endPasswordSetting, mayChoosePassword } from '@/lib/auth/password-link';
 import { destinationAfterPasswordSet } from '@/lib/billing/setup-redirect';
 import { sendEmail } from '@/lib/email/resend';
 import { CONTACT } from '@/lib/legal/company';
@@ -310,17 +311,61 @@ export async function setPassword(
     if (!user) {
       return { error: 'Your link has expired. Ask for a new one and try again.' };
     }
+    if (!(await mayChoosePassword(user.id))) {
+      return { error: 'To set a password here, open the link in your email again. Signed in already? Change your password in Settings.' };
+    }
 
     const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
     if (error) {
       logger.error('setPassword error', toLoggableError(error.message));
       return { error: 'Could not save your password. Please try again.' };
     }
+    await endPasswordSetting();
     // An invited owner whose brand has not set up billing goes to Billing next (spec §4.4).
     return { success: true, next: await destinationAfterPasswordSet() };
   } catch (error) {
     logger.error('setPassword unexpected error', toLoggableError(error));
     return { error: 'Could not save your password. Please try again.' };
+  }
+}
+
+/**
+ * Change the signed-in person's password from Settings. The current password is
+ * asked for and checked first, and other devices are signed out afterwards.
+ * Rate-limited per login: 5 in 15 minutes.
+ */
+export async function changePassword(formData: FormData): Promise<{ success?: boolean; error?: string }> {
+  const current = formData.get('current');
+  if (typeof current !== 'string' || !current) return { error: 'Enter your current password.' };
+  const parsed = newPasswordSchema.safeParse({ password: formData.get('password'), confirm: formData.get('confirm') });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'Invalid password.' };
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+    if (userError || !user?.email) return { error: 'You are not signed in any more. Sign in and try again.' };
+
+    const limit = await consumeAuthRateLimit('password_change', { email: '', ip: '', userId: user.id });
+    if (limit.status === 'limited') return { error: 'Too many attempts. Please wait a few minutes and try again.' };
+
+    const check = await supabase.auth.signInWithPassword({ email: user.email, password: current });
+    if (check.error && isWrongCredentials(check.error)) return { error: 'Your current password is not right.' };
+    if (check.error) throw new Error(`signInWithPassword: ${describeAuthError(check.error)}`);
+
+    const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
+    if (error) {
+      logger.error('changePassword update failed', toLoggableError(error.message));
+      return { error: 'Could not save your new password. Choose a different one, or try again.' };
+    }
+    const signedOut = await supabase.auth.signOut({ scope: 'others' });
+    if (signedOut.error) await reportAuthFailure('sign_in', new Error(`signOut others: ${signedOut.error.message}`));
+    return { success: true };
+  } catch (error) {
+    await reportAuthFailure('sign_in', error);
+    return { error: COULD_NOT_FINISH };
   }
 }
 

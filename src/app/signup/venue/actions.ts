@@ -5,6 +5,7 @@ import { after } from 'next/server';
 
 import { env } from '@/env';
 import { logAdminEvent } from '@/lib/admin/audit';
+import { endPasswordSetting } from '@/lib/auth/password-link';
 import { clientIpFromHeaders, consumeAuthRateLimit } from '@/lib/auth/rate-limit';
 import { BILLING_SETUP_PATH } from '@/lib/billing/setup-redirect';
 import { sendEmail } from '@/lib/email/resend';
@@ -246,6 +247,8 @@ export async function createSelfServeVenue(formData: FormData): Promise<CreateVe
     await reportSignupFailure('account_update', new Error(saved.error));
     return { error: VENUE_MESSAGES.couldNotFinish };
   }
+  // The sign-up link has done its job: from here the password is changed in Settings.
+  await endPasswordSetting().catch((error: unknown) => logger.warn('the password link marker could not be ended', { error: String(error) }));
 
   // 8. The brand, in one transaction under the sign-up row lock.
   let outcome: ProvisionOutcome;

@@ -281,8 +281,9 @@ async function sweepStaleClaims(ctx: RunContext): Promise<void> {
 
 /**
  * The same rule the publish worker applies: with billing enforcement on, a
- * brand that may not publish has its posts held. Unlike the worker, a failed
- * lookup sends nothing this run.
+ * brand that may not publish has its posts held, and when that cannot be
+ * checked the error is counted and due posts are sent. Posts already held stay
+ * held until a check says the brand may publish.
  */
 function publishingState(ctx: RunContext): Promise<'allowed' | 'held' | 'unknown'> {
   ctx.publishing ??= (async () => {
@@ -544,7 +545,6 @@ async function sendOne(ctx: RunContext, { job: found, sender }: DueJob): Promise
   }
 
   const publishing = await publishingState(ctx);
-  if (publishing === 'unknown') return;
   if (publishing === 'held') {
     const done = await transition(ctx, job, 'pending', { state: 'held', hold_reason: ENTITLEMENT_HOLD, next_attempt_at: null });
     if (done) {

@@ -43,6 +43,7 @@ vi.mock('@/lib/supabase/service', () => ({
 const mockCookieGet = vi.fn();
 vi.mock('next/headers', () => ({
   cookies: vi.fn(async () => ({ get: mockCookieGet })),
+  headers: vi.fn(async () => new Headers()),
 }));
 
 // redirect throws NEXT_REDIRECT like the real one
@@ -195,10 +196,10 @@ describe('getCurrentUser', () => {
 // ---------------------------------------------------------------------------
 
 describe('requireAuthContext', () => {
-  it('redirects to /auth/login when unauthenticated', async () => {
+  it('redirects to /login when unauthenticated', async () => {
     setUser(null);
     const { requireAuthContext } = await import('@/lib/auth/server');
-    await expect(requireAuthContext()).rejects.toThrow('NEXT_REDIRECT:/auth/login');
+    await expect(requireAuthContext()).rejects.toThrow('NEXT_REDIRECT:/login');
   });
 
   it('redirects to /no-access when authenticated but brand-less', async () => {

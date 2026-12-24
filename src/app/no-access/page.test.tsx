@@ -62,7 +62,8 @@ describe('/no-access', () => {
     const html = await render();
     expect(html).toContain('Start a free trial for your venue');
     expect(html).toContain('href="/signup/venue"');
-    expect(html).toContain('No brands assigned yet');
+    expect(html).toContain('Set up your venue');
+
   });
 
   it('is exactly as before while the switch is off, cannot be read or is on without billing enforcement, or on a Preview', async () => {
@@ -70,7 +71,7 @@ describe('/no-access', () => {
       mockSwitch.mockResolvedValue(state);
       const html = await render();
       expect(html, state).not.toContain('Start a free trial');
-      expect(html, state).toContain('Ask your administrator');
+      expect(html, state).toContain('Ask the person who runs your venue');
     }
     mockSwitch.mockResolvedValue('open');
     mockEnv.server.VERCEL_ENV = 'preview';
@@ -110,7 +111,7 @@ describe('/no-access', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const html = await render();
     expect(html).not.toContain('Start a free trial');
-    expect(html).toContain('No brands assigned yet');
+    expect(html).toContain('You are not linked to a venue yet');
     consoleError.mockRestore();
   });
 

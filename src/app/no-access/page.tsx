@@ -7,6 +7,7 @@ import { env } from '@/env';
 import { signOut } from '@/lib/auth/actions';
 import { SIGNUP_VENUE_PATH } from '@/lib/auth/email-links';
 import { getCurrentUser } from '@/lib/auth/server';
+import { CONTACT } from '@/lib/legal/company';
 import { VENUE_MESSAGES } from '@/lib/signup/messages';
 import { getSelfServeSignupSwitch } from '@/lib/signup/switch';
 import { decideVenueAccess, readVenueSignupState, type VenueAccess } from '@/lib/signup/venue';
@@ -42,7 +43,7 @@ export default async function NoAccessPage() {
   const user = await getCurrentUser();
 
   if (!user) {
-    redirect('/auth/login');
+    redirect('/login');
   }
 
   if (user.activeAccountId) {
@@ -77,11 +78,17 @@ export default async function NoAccessPage() {
           ? VENUE_MESSAGES.venueClosed
           : null;
 
+  const copy = showInvitations
+    ? { title: 'Join your venue', description: 'Accept your invitation to start using Cheers for that venue.' }
+    : canStartVenue
+      ? { title: 'Set up your venue', description: 'Your sign-in works, but it has no venue yet. Start one below.' }
+      : {
+          title: 'You are not linked to a venue yet',
+          description: 'Ask the person who runs your venue on Cheers to invite you, then reload this page.',
+        };
+
   return (
-    <AuthCard
-      title="No brands assigned yet"
-      description="Your account isn't connected to any brand. Ask your administrator to give you access, then reload this page."
-    >
+    <AuthCard title={copy.title} description={copy.description}>
       {showInvitations ? (
         <div className="space-y-3">
           <Link href={INVITATIONS_PATH} className={PRIMARY_LINK}>
@@ -102,6 +109,12 @@ export default async function NoAccessPage() {
           Start a free trial for your venue
         </Link>
       ) : null}
+      <p className="text-center text-sm text-ink-2">
+        Need help? Email{' '}
+        <a href={`mailto:${CONTACT.email}`} className="inline-flex min-h-11 items-center underline">
+          {CONTACT.email}
+        </a>
+      </p>
       <form action={signOut}>
         <Button type="submit" variant="secondary" size="xl" full>
           Sign out
