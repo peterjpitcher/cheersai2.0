@@ -104,7 +104,7 @@ export function GoogleTimeForm({
             min={minDate}
             onChange={(event) => setDate(event.target.value)}
             disabled={isPending}
-            className="rounded-[var(--r-md)] border border-[var(--c-line)] bg-[var(--c-card)] px-3 py-2 text-[var(--c-ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--c-orange)]"
+            className="min-h-11 rounded-[var(--r-md)] border border-[var(--c-line)] bg-[var(--c-card)] px-3 py-2 text-base text-[var(--c-ink)] md:text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--c-orange)]"
           />
         </label>
         <label className="flex flex-col gap-1 text-sm">
@@ -114,10 +114,10 @@ export function GoogleTimeForm({
             value={time}
             onChange={(event) => setTime(event.target.value)}
             disabled={isPending}
-            className="rounded-[var(--r-md)] border border-[var(--c-line)] bg-[var(--c-card)] px-3 py-2 text-[var(--c-ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--c-orange)]"
+            className="min-h-11 rounded-[var(--r-md)] border border-[var(--c-line)] bg-[var(--c-card)] px-3 py-2 text-base text-[var(--c-ink)] md:text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--c-orange)]"
           />
         </label>
-        <Button type="submit" size="sm" disabled={isPending || !isDirty}>
+        <Button type="submit" size="sm" className="max-md:min-h-11" disabled={isPending || !isDirty}>
           Save time
         </Button>
         {hasOwnTime && (
@@ -125,6 +125,7 @@ export function GoogleTimeForm({
             type="button"
             variant="ghost"
             size="sm"
+            className="max-md:min-h-11"
             disabled={isPending}
             onClick={() => run(null, "Back on the Facebook post's time")}
           >

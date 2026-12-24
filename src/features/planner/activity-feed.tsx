@@ -124,7 +124,7 @@ export function PlannerActivityFeed({ accountId, initialEvents }: PlannerActivit
       <div className="flex items-center justify-end">
         <Link
           href="/planner/notifications"
-          className="ml-auto text-right text-xs font-semibold underline-offset-4 transition"
+          className="ml-auto inline-flex items-center text-right text-xs font-semibold underline-offset-4 transition max-md:min-h-11"
           style={{ color: "var(--c-ink-3)" }}
         >
           View full history
@@ -460,7 +460,7 @@ export function ActivityCard({
           {presenter.action ? (
             <Link
               href={presenter.action.href}
-              className="rounded-[var(--r-md)] border px-3 py-1 text-xs font-semibold transition"
+              className="inline-flex items-center rounded-[var(--r-md)] border px-3 py-1 text-xs font-semibold transition max-md:min-h-11"
               style={{
                 borderColor: "var(--c-line)",
                 color: "var(--c-ink-2)",

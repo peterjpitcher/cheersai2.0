@@ -35,6 +35,8 @@ interface PublishNowButtonProps {
   icon?: keyof typeof PUBLISH_ICONS;
   /** Asked before sending, for a post that may already be out. */
   confirmMessage?: string;
+  /** Called once the request has been answered, sent or refused. */
+  onSettled?: () => void;
 }
 
 export function PublishNowButton({
@@ -43,6 +45,7 @@ export function PublishNowButton({
   variant = "amber",
   icon = "play",
   confirmMessage,
+  onSettled,
 }: PublishNowButtonProps): React.JSX.Element {
   const router = useRouter();
   const toast = useToast();
@@ -57,6 +60,7 @@ export function PublishNowButton({
 
         if ("error" in result && typeof result.error === "string") {
           toast.error("Could not publish", { description: result.error });
+          onSettled?.();
           return;
         }
 
@@ -80,6 +84,7 @@ export function PublishNowButton({
           toast.success("Publishing now", { description: "It should go out within a couple of minutes." });
         }
 
+        onSettled?.();
         router.refresh();
       } catch {
         // A thrown server action reaches the browser as technical text: never show it.
@@ -184,10 +189,14 @@ export function RetrySendButton({
   contentId,
   unconfirmed,
   platform,
+  unsavedWarning,
+  onSettled,
 }: {
   contentId: string;
   unconfirmed: boolean;
   platform?: Platform | null;
+  unsavedWarning?: string;
+  onSettled?: () => void;
 }): React.JSX.Element {
   const where = platform === "pinterest" ? "Pinterest board" : "LinkedIn page";
   const router = useRouter();
@@ -196,14 +205,11 @@ export function RetrySendButton({
   const { confirm, confirmDialog } = useConfirm();
 
   const handleClick = async () => {
-    if (
-      unconfirmed &&
-      !(await confirm({
-        title: "Send it again?",
-        description: `Check the ${where} first. If the post is already there, sending it again will post it twice.`,
-        confirmLabel: "Send it again",
-      }))
-    ) {
+    const resend = unconfirmed
+      ? `Check the ${where} first. If the post is already there, sending it again will post it twice.`
+      : undefined;
+    const description = [unsavedWarning, resend].filter(Boolean).join(" ");
+    if (description && !(await confirm({ title: "Send it again?", description, confirmLabel: "Send it again" }))) {
       return;
     }
     startTransition(async () => {
@@ -211,9 +217,11 @@ export function RetrySendButton({
         const result = await retryPlannerSend({ contentId });
         if (result.error) {
           toast.error("Could not retry", { description: result.error });
+          onSettled?.();
           return;
         }
         toast.success("Queued again", { description: "It should go out within a couple of minutes." });
+        onSettled?.();
         router.refresh();
       } catch {
         toast.error("Could not retry", { description: "Please try again." });
@@ -223,7 +231,7 @@ export function RetrySendButton({
 
   return (
     <>
-      <Button type="button" variant="secondary" size="md" icon={RefreshCw} onClick={handleClick} disabled={isPending}>
+      <Button type="button" variant="secondary" size="md" className="max-md:min-h-11" icon={RefreshCw} onClick={handleClick} disabled={isPending}>
         {isPending ? "Queueing..." : "Retry"}
       </Button>
       {confirmDialog}

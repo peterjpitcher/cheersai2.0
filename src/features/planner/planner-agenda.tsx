@@ -13,6 +13,9 @@ import { GooglePostDrawer } from '@/features/planner/google-post-drawer';
 import { googlePostIdForTile, placeGoogleTiles } from '@/lib/google-posts/tile';
 import { PostRow } from '@/features/planner/post-row';
 import { matchesStatusFilter, type PlannerStatusFilterValue } from '@/features/planner/status-filter-options';
+import { PlannerToolbar, usePlannerFilters, type PlannerFilters } from '@/features/planner/planner-toolbar';
+import { useAuth } from '@/components/providers/auth-provider';
+import { plannerRange } from '@/lib/planner/calendar-range';
 
 export { toDesignStatus } from '@/features/planner/calendar-cell';
 
@@ -29,6 +32,10 @@ export interface PlannerAgendaProps {
   month?: string;
   statusFilter?: PlannerStatusFilterValue[];
   platformFilter?: CreatablePlatform[];
+  onMonthChange?: (month: string) => void;
+  /** Given when the caller holds the filters, so they survive a change of view. */
+  filters?: PlannerFilters;
+  onFiltersChange?: (filters: PlannerFilters) => void;
 }
 
 /**
@@ -40,25 +47,21 @@ export function PlannerAgenda({
   items,
   googleItems,
   month,
-  statusFilter = [],
-  platformFilter = [],
+  statusFilter: initialStatuses = [],
+  platformFilter: initialPlatforms = [],
+  onMonthChange,
+  filters: heldFilters,
+  onFiltersChange,
 }: PlannerAgendaProps): React.JSX.Element {
-  const now = useMemo(() => DateTime.now().setZone(DEFAULT_TIMEZONE), []);
-
-  const referenceMonth = useMemo(() => {
-    if (month) {
-      const parsed = DateTime.fromFormat(month, 'yyyy-MM', { zone: DEFAULT_TIMEZONE });
-      if (parsed.isValid) return parsed;
-    }
-    return now;
-  }, [month, now]);
-
-  const monthStart = useMemo(() => referenceMonth.startOf('month'), [referenceMonth]);
-  const calendarStart = useMemo(
-    () => (month ? monthStart.startOf('week') : now.startOf('week')),
-    [month, monthStart, now],
+  const zone = useAuth()?.timezone ?? DEFAULT_TIMEZONE;
+  const now = useMemo(() => DateTime.now().setZone(zone), [zone]);
+  const { monthStart, monthEnd } = useMemo(() => plannerRange(month, zone, now), [month, zone, now]);
+  const [filters, setFilters] = usePlannerFilters(
+    { statuses: initialStatuses, platforms: initialPlatforms },
+    heldFilters,
+    onFiltersChange,
   );
-  const calendarEnd = useMemo(() => calendarStart.plus({ weeks: 6 }).minus({ days: 1 }).endOf('day'), [calendarStart]);
+  const { statuses: statusFilter, platforms: platformFilter } = filters;
 
   // Drawer state
   const [drawerContentId, setDrawerContentId] = useState<string | null>(null);
@@ -90,15 +93,15 @@ export function PlannerAgenda({
         (!platformFilter.length || getPostPlatforms(item).some((p) => platformFilter.includes(p))),
     );
 
-    // Filter to items within the calendar range
+    // Only the month shown
     const inRange = filtered.filter((item) => {
       const scheduledAt = 'scheduledAt' in item ? item.scheduledAt : null;
       if (!scheduledAt) return false;
       const dt = DateTime.fromJSDate(
         scheduledAt instanceof Date ? scheduledAt : new Date(scheduledAt as unknown as string),
-        { zone: DEFAULT_TIMEZONE },
+        { zone },
       );
-      return dt >= calendarStart && dt <= calendarEnd;
+      return dt >= monthStart && dt <= monthEnd;
     });
 
     // Sort by scheduledAt
@@ -115,7 +118,7 @@ export function PlannerAgenda({
       if (!scheduledAt) continue;
       const dt = DateTime.fromJSDate(
         scheduledAt instanceof Date ? scheduledAt : new Date(scheduledAt as unknown as string),
-        { zone: DEFAULT_TIMEZONE },
+        { zone },
       );
       const key = dt.toISODate()!;
 
@@ -131,23 +134,20 @@ export function PlannerAgenda({
     }
 
     return Array.from(groups.values());
-  }, [items, googleItems,  statusFilter, platformFilter, calendarStart, calendarEnd, now]);
-
-  if (dayGroups.length === 0) {
-    return (
-      <div
-        className="flex flex-col items-center justify-center py-16"
-        style={{ color: 'var(--c-ink-3)' }}
-      >
-        <p className="text-[15px]">
-          {statusFilter.length || platformFilter.length ? 'Nothing matches these filters.' : 'No posts scheduled for this period.'}
-        </p>
-      </div>
-    );
-  }
+  }, [items, googleItems, statusFilter, platformFilter, monthStart, monthEnd, now, zone]);
 
   return (
     <div className="space-y-1">
+      <PlannerToolbar monthStart={monthStart} onMonthChange={onMonthChange} filters={filters} onFiltersChange={setFilters} />
+
+      {dayGroups.length === 0 && (
+        <p className="py-16 text-center text-[15px]" style={{ color: 'var(--c-ink-3)' }}>
+          {statusFilter.length || platformFilter.length
+            ? 'Nothing matches these filters.'
+            : `No posts in ${monthStart.toFormat('LLLL')}.`}
+        </p>
+      )}
+
       {dayGroups.map((group, groupIdx) => (
         <div key={group.date.toISODate()}>
           {/* Day heading with optional "Today" eyebrow and horizontal rule */}

@@ -1,16 +1,17 @@
 'use client';
 
-import { startTransition, useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { DateTime } from 'luxon';
 import Link from 'next/link';
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { detectConflicts, type Conflict } from '@/lib/scheduling/conflicts';
 import type { ContentItem } from '@/types/content';
-import type { CreatablePlatform } from '@/lib/platforms/registry';
 import { CalendarCell, type CalendarDisplayItem } from '@/features/planner/calendar-cell';
-import { StatusFilters } from '@/features/planner/status-filters';
+import { PlannerToolbar, usePlannerFilters, type PlannerFilters } from '@/features/planner/planner-toolbar';
+import { useAuth } from '@/components/providers/auth-provider';
+import { GRID_DAYS, plannerRange } from '@/lib/planner/calendar-range';
 import { PostRow } from '@/features/planner/post-row';
 import { matchesStatusFilter, type PlannerStatusFilterValue } from '@/features/planner/status-filter-options';
 import { getPostPlatforms } from '@/lib/content/display-helpers';
@@ -22,8 +23,6 @@ import { Button } from '@/components/ui/button';
 /** Weekday headers (Monday-first per ISO) */
 const WEEKDAY_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-const TOTAL_DAYS = 42; // 6 weeks x 7 days
-
 export interface PlannerCalendarProps {
   items: ContentItem[];
   /** Google posts as tiles (src/lib/google-posts/tile.ts). Shown beside the content items, never conflict-checked. */
@@ -33,10 +32,13 @@ export interface PlannerCalendarProps {
   /** Pre-select a status filter from URL search params (e.g. "failed") */
   initialStatus?: string;
   onMonthChange?: (month: string) => void;
+  /** Given when the caller holds the filters, so they survive a change of view. */
+  filters?: PlannerFilters;
+  onFiltersChange?: (filters: PlannerFilters) => void;
 }
 
 /**
- * 6-week calendar grid for the planner (SCHED-01).
+ * Month grid for the planner (SCHED-01): the current month unless another is chosen.
  *
  * Merges scheduled content items into a grid.
  * Runs conflict detection and passes warnings to each cell.
@@ -49,45 +51,23 @@ export function PlannerCalendar({
   showImages,
   initialStatus,
   onMonthChange,
+  filters: heldFilters,
+  onFiltersChange,
 }: PlannerCalendarProps): React.JSX.Element {
-  const now = useMemo(() => DateTime.now().setZone(DEFAULT_TIMEZONE), []);
+  const zone = useAuth()?.timezone ?? DEFAULT_TIMEZONE;
+  const now = useMemo(() => DateTime.now().setZone(zone), [zone]);
+  const { monthStart, gridStart } = useMemo(() => plannerRange(month, zone, now), [month, zone, now]);
 
-  const referenceMonth = useMemo(() => {
-    if (month) {
-      const parsed = DateTime.fromFormat(month, 'yyyy-MM', { zone: DEFAULT_TIMEZONE });
-      if (parsed.isValid) return parsed;
-    }
-    return now;
-  }, [month, now]);
-
-  const monthStart = useMemo(() => referenceMonth.startOf('month'), [referenceMonth]);
-  const calendarStart = useMemo(
-    () => (month ? monthStart.startOf('week') : now.startOf('week')),
-    [month, monthStart, now],
+  const [filters, setFilters] = usePlannerFilters(
+    { statuses: initialStatus ? [initialStatus as PlannerStatusFilterValue] : [], platforms: [] },
+    heldFilters,
+    onFiltersChange,
   );
-
-  // Filtering state — initialise from URL param if provided
-  const [statusFilter, setStatusFilter] = useState<PlannerStatusFilterValue[]>(
-    initialStatus ? [initialStatus as PlannerStatusFilterValue] : [],
-  );
-  const [platformFilter, setPlatformFilter] = useState<CreatablePlatform[]>([]);
+  const { statuses: statusFilter, platforms: platformFilter } = filters;
 
   // Drawer state
   const [drawerContentId, setDrawerContentId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-
-  /** Wrap filter changes in startTransition — re-renders the entire grid (PERF-02, INP < 200ms) */
-  const handleStatusChange = useCallback((statuses: PlannerStatusFilterValue[]) => {
-    startTransition(() => {
-      setStatusFilter(statuses);
-    });
-  }, []);
-
-  const handlePlatformChange = useCallback((platforms: CreatablePlatform[]) => {
-    startTransition(() => {
-      setPlatformFilter(platforms);
-    });
-  }, []);
 
   // A Google post has its own drawer; the post drawer only reads content items.
   const [googleDrawerId, setGoogleDrawerId] = useState<string | null>(null);
@@ -129,8 +109,8 @@ export function PlannerCalendar({
       conflicts: Conflict[];
     }> = [];
 
-    for (let i = 0; i < TOTAL_DAYS; i++) {
-      const date = calendarStart.plus({ days: i });
+    for (let i = 0; i < GRID_DAYS; i++) {
+      const date = gridStart.plus({ days: i });
       const isoDate = date.toISODate();
 
       // Items for this day
@@ -139,14 +119,14 @@ export function PlannerCalendar({
         if (!scheduledAt) return false;
         const dt = DateTime.fromJSDate(
           scheduledAt instanceof Date ? scheduledAt : new Date(scheduledAt as unknown as string),
-          { zone: DEFAULT_TIMEZONE },
+          { zone },
         );
         return dt.toISODate() === isoDate;
       });
 
       // Conflicts for this day
       const dayConflicts = conflicts.filter((c) => {
-        const dtA = DateTime.fromJSDate(c.itemA.scheduledAt, { zone: DEFAULT_TIMEZONE });
+        const dtA = DateTime.fromJSDate(c.itemA.scheduledAt, { zone });
         return dtA.toISODate() === isoDate;
       });
 
@@ -160,60 +140,16 @@ export function PlannerCalendar({
     }
 
     return result;
-  }, [calendarStart, monthStart, now, allDisplayItems, conflicts]);
+  }, [gridStart, monthStart, now, zone, allDisplayItems, conflicts]);
 
   const filtering = statusFilter.length > 0 || platformFilter.length > 0;
   const emptyRange = days.every((day) => day.items.length === 0);
 
-  // Month navigation
-  const prevMonth = monthStart.minus({ months: 1 }).toFormat('yyyy-MM');
-  const nextMonth = monthStart.plus({ months: 1 }).toFormat('yyyy-MM');
-  const monthLabel = monthStart.toFormat('LLLL yyyy');
-  const prevMonthLabel = monthStart.minus({ months: 1 }).toFormat('LLLL yyyy');
-  const nextMonthLabel = monthStart.plus({ months: 1 }).toFormat('LLLL yyyy');
+  const monthEmpty = days.every((day) => !day.isCurrentMonth || day.items.length === 0);
 
   return (
     <div className="space-y-4">
-      {/* In-calendar month nav + filters */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="max-md:min-h-11"
-            type="button"
-            aria-label={`Previous month, ${prevMonthLabel}`}
-            onClick={() => onMonthChange?.(prevMonth)}
-          >
-            <ChevronLeft className="size-4" aria-hidden="true" />
-            Previous
-          </Button>
-          <span
-            className="min-w-[9rem] text-center text-sm font-semibold"
-            style={{ color: 'var(--c-ink)' }}
-            aria-live="polite"
-          >
-            {monthLabel}
-          </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="max-md:min-h-11"
-            type="button"
-            aria-label={`Next month, ${nextMonthLabel}`}
-            onClick={() => onMonthChange?.(nextMonth)}
-          >
-            Next
-            <ChevronRight className="size-4" aria-hidden="true" />
-          </Button>
-        </div>
-
-        <StatusFilters
-          onStatusChange={handleStatusChange}
-          onPlatformChange={handlePlatformChange}
-          initialStatuses={initialStatus ? [initialStatus as PlannerStatusFilterValue] : undefined}
-        />
-      </div>
+      <PlannerToolbar monthStart={monthStart} onMonthChange={onMonthChange} filters={filters} onFiltersChange={setFilters} />
 
       {filtering && emptyRange && (
         <p role="status" className="text-sm" style={{ color: 'var(--c-ink-2)' }}>
@@ -255,16 +191,17 @@ export function PlannerCalendar({
 
       {/* Phone: one row per post, grouped by day. The bottom padding clears the fixed menu. */}
       <div className="space-y-4 pb-4 md:hidden" data-testid="planner-phone-list">
-        {emptyRange && !filtering && (
+        {monthEmpty && !filtering && (
           <div className="flex flex-col items-center gap-3 py-8 text-sm" style={{ color: 'var(--c-ink-3)' }}>
-            <p>No posts in this period.</p>
+            <p>No posts in {monthStart.toFormat('LLLL')}.</p>
             <Button variant="primary" size="md" className="min-h-11" asChild>
               <Link href="/create">Add a post</Link>
             </Button>
           </div>
         )}
         {days
-          .filter(({ items: dayItems }) => dayItems.length > 0)
+          // Today is listed even when empty, so it can always be found.
+          .filter(({ isToday, items: dayItems }) => dayItems.length > 0 || (isToday && !filtering))
           .map(({ date, isToday, items: dayItems }) => (
             <section key={date.toISODate()} className="space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -285,6 +222,9 @@ export function PlannerCalendar({
                   <Plus className="size-4" aria-hidden="true" />
                 </Link>
               </div>
+              {dayItems.length === 0 && (
+                <p className="text-sm" style={{ color: 'var(--c-ink-3)' }}>Nothing planned today.</p>
+              )}
               {dayItems.map((item) => (
                 <PostRow
                   key={`${item.id}-${item.scheduledAt?.getTime() ?? 0}`}

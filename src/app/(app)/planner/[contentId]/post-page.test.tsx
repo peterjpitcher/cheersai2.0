@@ -39,7 +39,7 @@ vi.mock("@/lib/library/data", () => ({ listMediaAssets: vi.fn().mockResolvedValu
 vi.mock("@/lib/settings/data", () => ({
   getOwnerSettings: vi.fn().mockResolvedValue({ posting: { timezone: "Europe/London" } }),
 }));
-vi.mock("next/navigation", () => ({ notFound: vi.fn() }));
+vi.mock("next/navigation", () => ({ notFound: vi.fn(), useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => (
     <a href={href} {...rest}>{children}</a>
@@ -47,11 +47,19 @@ vi.mock("next/link", () => ({
 }));
 
 // The cards below have their own tests; here they only need to render.
-vi.mock("@/features/planner/planner-content-composer", () => ({ PlannerContentComposer: () => <div /> }));
-vi.mock("@/features/planner/content-schedule-form", () => ({ PlannerContentScheduleForm: () => <div /> }));
+vi.mock("@/app/(app)/planner/actions", () => ({}));
+vi.mock("@/components/providers/toast-provider", () => ({
+  useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), dismiss: vi.fn() }),
+}));
+vi.mock("@/features/planner/banner-overlay", () => ({ BannerOverlay: () => <div /> }));
+vi.mock("@/features/planner/banner-controls", () => ({ BannerControls: () => <div /> }));
 vi.mock("@/features/planner/planner-media-swap-button", () => ({ PlannerMediaSwapButton: () => <div /> }));
 vi.mock("@/features/planner/belongs-to-card", () => ({ BelongsToCard: () => <div /> }));
-vi.mock("@/components/media/media-frame", () => ({ MediaFrameImage: () => <div />, MediaFrameVideo: () => <div /> }));
+vi.mock("@/components/media/media-frame", () => ({
+  MediaFrame: () => <div />,
+  MediaFrameVideo: () => <div />,
+  resolveMediaPlacement: () => "feed",
+}));
 vi.mock("@/features/planner/planner-post-actions", () => ({
   PublishNowButton: ({ label = "Publish now", confirmMessage }: { label?: string; confirmMessage?: string }) => (
     <button type="button" data-confirm={confirmMessage}>{label}</button>

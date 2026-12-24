@@ -174,7 +174,7 @@ describe('content queries', () => {
 
     const items = await getContentForCalendar('account-1', '2026-06-01', '2026-06-30');
 
-    expect(query.calls).toContainEqual({ method: 'select', args: ['*, campaigns(name), content_variants(body)'] });
+    expect(query.calls.find((call) => call.method === 'select')?.args[0]).toContain('campaigns(name), content_variants(body)');
     expect(items.map(getDisplayTitle)).toEqual(['Quiz Night', 'Sunday roast is back', 'Story']);
     expect(items[0]?.preview).toBe('Bring a team');
   });

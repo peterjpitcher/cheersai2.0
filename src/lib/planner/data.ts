@@ -24,6 +24,9 @@ import type { Platform } from '@/lib/platforms/registry';
 import { isCreatablePlatform, type CreatablePlatform } from '@/lib/platforms/registry';
 import { listPlatformSendJobsForContent } from '@/lib/platform-send/data';
 import { isSendPlatform, PLATFORM_SEND_REASONS, type PlatformSendState } from '@/lib/platform-send/model';
+import { holdFor, type SendHoldState } from "@/lib/planner/status";
+
+import { UNCONFIRMED_ERROR_CODE } from "../../../supabase/functions/_shared/publish-unconfirmed";
 
 const DEFAULT_ACCOUNT_BANNER_DEFAULTS: AccountBannerDefaults = {
   banners_enabled: true,
@@ -202,6 +205,8 @@ export interface PlannerContentDetail {
   providerResponse: Record<string, unknown> | null;
   /** Where the app's own send has got to (LinkedIn only); absent for Meta. */
   sendState?: PlatformSendState | null;
+  /** Held, or sent without an answer: the post's own status says neither. */
+  holdState?: SendHoldState | null;
   bannerConfig: ResolvedConfig;
   bannerLabel: string | null;
   /** Booking prompt the worker draws on this story with the strip, or null. */
@@ -286,6 +291,7 @@ type ContentPublishJobRow = {
   updated_at: string | null;
   placement?: ContentPlacement | null;
   provider_response?: Record<string, unknown> | null;
+  error_code?: string | null;
 };
 
 type MediaAssetRow = {
@@ -830,7 +836,7 @@ export async function getPlannerContentDetail(contentId: string): Promise<Planne
     const { data, error } = await supabase
       .from("content_items")
       .select(
-        "id, content_type, platform, placement, scheduled_for, status, auto_generated, prompt_context, campaigns(id, name, campaign_type, metadata), content_variants(body, media_ids, banner_enabled, banner_text_override, banner_position, banner_bg, banner_text_colour), publish_jobs(last_error, status, attempt, updated_at, placement, provider_response)"
+        "id, content_type, platform, placement, scheduled_for, status, auto_generated, prompt_context, campaigns(id, name, campaign_type, metadata), content_variants(body, media_ids, banner_enabled, banner_text_override, banner_position, banner_bg, banner_text_colour), publish_jobs(last_error, status, attempt, updated_at, placement, provider_response, error_code)"
       )
       .eq("id", contentId)
       .eq("account_id", accountId)
@@ -916,6 +922,12 @@ export async function getPlannerContentDetail(contentId: string): Promise<Planne
       }
     }
 
+    const jobSaysHeld = sendJob ? sendJob.state === "held" : jobEntries.some((job) => job.status === "held");
+    const jobSaysUnconfirmed = sendJob
+      ? sendJob.state === "uncertain"
+      : jobEntries.some((job) => job.error_code === UNCONFIRMED_ERROR_CODE && (job.status === "uncertain" || job.status === "failed"));
+    const holdState = holdFor(data.status, jobSaysHeld, jobSaysUnconfirmed);
+
     return {
       id: data.id,
       contentType: data.content_type ?? undefined,
@@ -937,6 +949,7 @@ export async function getPlannerContentDetail(contentId: string): Promise<Planne
       lastError: sendJob ? sendProblem : (latestJob?.last_error ?? null),
       lastAttemptedAt: sendJob ? sendJob.claimedAt : (latestJob?.updated_at ?? null),
       sendState: sendJob?.state ?? null,
+      holdState,
       providerResponse: (latestJob?.provider_response as Record<string, unknown> | null) ?? null,
       bannerConfig,
       bannerLabel,

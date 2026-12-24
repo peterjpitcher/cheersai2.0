@@ -1,4 +1,5 @@
 import { PLATFORM_LABELS, type Platform } from '@/lib/platforms/registry';
+import { STATUS_LABELS, toDisplayStatus } from '@/lib/planner/status';
 
 export function formatPlatformLabel(
   platform: Platform | null | undefined,
@@ -8,5 +9,5 @@ export function formatPlatformLabel(
 }
 
 export function formatStatusLabel(status: "draft" | "scheduled" | "queued" | "publishing" | "posted" | "failed") {
-  return status.charAt(0).toUpperCase() + status.slice(1);
+  return STATUS_LABELS[toDisplayStatus(status)];
 }

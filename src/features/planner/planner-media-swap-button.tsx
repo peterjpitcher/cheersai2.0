@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, useTransition, type Dispatch, type SetStateAction } from "react";
-import { createPortal } from "react-dom";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Pencil, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 
@@ -31,6 +31,8 @@ interface PlannerMediaSwapButtonProps {
   title?: string | null;
   initialMediaLibrary?: MediaAssetSummary[];
   onUpdated?: (contentId: string) => void | Promise<void>;
+  /** Called when a save is turned down, so the post can be read again. */
+  onRefused?: () => void;
 }
 
 export function PlannerMediaSwapButton({
@@ -47,6 +49,7 @@ export function PlannerMediaSwapButton({
   title,
   initialMediaLibrary,
   onUpdated,
+  onRefused,
 }: PlannerMediaSwapButtonProps) {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
@@ -61,22 +64,6 @@ export function PlannerMediaSwapButton({
       setLibrary(initialMediaLibrary);
     }
   }, [initialMediaLibrary]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const handleKeydown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setIsOpen(false);
-      }
-    };
-    document.addEventListener("keydown", handleKeydown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", handleKeydown);
-    };
-  }, [isOpen]);
 
   const loadLibrary = useCallback(() => {
     const hasAttachedAssets =
@@ -125,7 +112,6 @@ export function PlannerMediaSwapButton({
     [onUpdated, router],
   );
 
-  const portalRoot = typeof document === "undefined" ? null : document.body;
   const modalTitle = title ?? "Planned post";
 
   return (
@@ -143,59 +129,69 @@ export function PlannerMediaSwapButton({
         {buttonLabel}
       </Button>
 
-      {isOpen && portalRoot
-        ? createPortal(
-            <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-hidden p-4" role="dialog" aria-modal="true">
-              <button
-                type="button"
-                className="absolute inset-0 z-0 bg-slate-900/60 backdrop-blur-sm"
-                aria-label="Close media editor"
-                onClick={() => setIsOpen(false)}
-              />
-              <div className="relative z-10 flex max-h-[calc(100vh-2rem)] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-white/40 bg-white shadow-2xl">
-                <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Media editor</p>
-                    <h2 className="text-lg font-semibold text-slate-900">{modalTitle}</h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsOpen(false)}
-                    className="rounded-full border border-slate-300 p-1.5 text-slate-500 transition hover:border-slate-400 hover:text-slate-900"
-                    aria-label="Close media editor"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </header>
-                <div className="min-h-0 flex-1 overflow-y-auto p-5">
-                  {isLoading || isLoadPending ? (
-                    <p className="text-sm text-slate-500">Loading media library...</p>
-                  ) : loadError ? (
-                    <div className="space-y-3">
-                      <p className="text-sm text-rose-600">{loadError}</p>
-                      <Button type="button" variant="secondary" size="sm" onClick={loadLibrary}>
-                        Try again
-                      </Button>
-                    </div>
-                  ) : (
-                    <PlannerContentMediaEditor
-                      contentId={contentId}
-                      initialMedia={initialMedia}
-                      mediaLibrary={library ?? []}
-                      placement={placement}
-                      platform={platform}
-                      returnToPlannerAfterSave={false}
-                      disableRouterRefresh
-                      onUpdated={handleUpdated}
-                      onLibraryUpdate={handleLibraryUpdate}
-                    />
-                  )}
+      {/* A real dialog: inside the drawer it stays clickable and keeps focus. */}
+      <DialogPrimitive.Root open={isOpen} onOpenChange={setIsOpen}>
+        <DialogPrimitive.Portal>
+          {/* Holds the page still behind the editor, and lets the editor's own list scroll. */}
+          <DialogPrimitive.Overlay className="fixed inset-0 z-[100]" />
+          <DialogPrimitive.Content
+            className="fixed inset-0 z-[100] flex items-start justify-center overflow-hidden p-4"
+            aria-modal="true"
+            aria-describedby={undefined}
+          >
+            <button
+              type="button"
+              className="absolute inset-0 z-0 bg-slate-900/60 backdrop-blur-sm"
+              aria-label="Close media editor"
+              tabIndex={-1}
+              onClick={() => setIsOpen(false)}
+            />
+            <div className="relative z-10 flex max-h-[calc(100vh-2rem)] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-white/40 bg-white shadow-2xl">
+              <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Media editor</p>
+                  <DialogPrimitive.Title className="truncate text-lg font-semibold text-slate-900">
+                    {modalTitle}
+                  </DialogPrimitive.Title>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setIsOpen(false)}
+                  className="flex size-11 shrink-0 items-center justify-center rounded-full border border-slate-300 text-slate-500 transition hover:border-slate-400 hover:text-slate-900"
+                  aria-label="Close media editor"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </header>
+              <div className="min-h-0 flex-1 overflow-y-auto p-5">
+                {isLoading || isLoadPending ? (
+                  <p className="text-sm text-slate-500">Loading media library...</p>
+                ) : loadError ? (
+                  <div className="space-y-3">
+                    <p role="alert" className="text-sm text-rose-600">{loadError}</p>
+                    <Button type="button" variant="secondary" size="sm" className="max-md:min-h-11" onClick={loadLibrary}>
+                      Try again
+                    </Button>
+                  </div>
+                ) : (
+                  <PlannerContentMediaEditor
+                    contentId={contentId}
+                    initialMedia={initialMedia}
+                    mediaLibrary={library ?? []}
+                    placement={placement}
+                    platform={platform}
+                    returnToPlannerAfterSave={false}
+                    disableRouterRefresh
+                    onUpdated={handleUpdated}
+                    onRefused={onRefused}
+                    onLibraryUpdate={handleLibraryUpdate}
+                  />
+                )}
               </div>
-            </div>,
-            portalRoot,
-          )
-        : null}
+            </div>
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
     </>
   );
 }

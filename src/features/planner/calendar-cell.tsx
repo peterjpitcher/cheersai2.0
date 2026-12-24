@@ -7,6 +7,8 @@ import { AlertTriangle, Plus } from 'lucide-react';
 import { MediaFrameImage, resolveMediaPlacement, type MediaPlacement } from '@/components/media/media-frame';
 import { PlatformDot } from '@/components/ui/platform-dot';
 import { Status, type DesignStatus } from '@/components/ui/status';
+import { useAuth } from '@/components/providers/auth-provider';
+import { toDisplayStatus, type SendHoldState } from '@/lib/planner/status';
 import type { ContentItem } from '@/types/content';
 import type { Conflict } from '@/lib/scheduling/conflicts';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
@@ -14,7 +16,7 @@ import { getDisplayTitle, getPostPlatforms } from '@/lib/content/display-helpers
 import { isGoogleTile, type ChannelKey } from '@/lib/google-posts/tile';
 
 /** One tile on the calendar: a post, or a post's Google version. */
-export type CalendarDisplayItem = ContentItem;
+export type CalendarDisplayItem = ContentItem & { sendHold?: SendHoldState | null };
 
 function getItemId(item: CalendarDisplayItem): string {
   return item.id;
@@ -30,9 +32,9 @@ function getItemTitle(item: CalendarDisplayItem): string {
   return getDisplayTitle(item);
 }
 
-function getItemTime(item: CalendarDisplayItem): DateTime | null {
+function getItemTime(item: CalendarDisplayItem, zone: string): DateTime | null {
   if (item.scheduledAt) {
-    return DateTime.fromJSDate(item.scheduledAt, { zone: DEFAULT_TIMEZONE });
+    return DateTime.fromJSDate(item.scheduledAt, { zone });
   }
   return null;
 }
@@ -48,26 +50,9 @@ function getItemPlacement(item: CalendarDisplayItem): MediaPlacement {
   });
 }
 
-/** Map ContentStatus to DesignStatus for the Status chip */
-export function toDesignStatus(status: string): DesignStatus {
-  switch (status) {
-    case 'published':
-    case 'posted':
-      return 'posted';
-    case 'publishing':
-    case 'queued':
-      return 'publishing';
-    case 'scheduled':
-    case 'approved':
-    case 'review':
-      return 'scheduled';
-    case 'draft':
-      return 'draft';
-    case 'failed':
-      return 'failed';
-    default:
-      return 'draft';
-  }
+/** The chip a tile or row shows: the shared status, including a held send. */
+export function toDesignStatus(status: string, hold?: SendHoldState | null): DesignStatus {
+  return toDisplayStatus(status, hold);
 }
 
 /** Map full platform name to PlatformDot key */
@@ -158,6 +143,7 @@ export function CalendarCell({
 }: CalendarCellProps): React.JSX.Element {
   const hasConflicts = conflicts.length > 0;
   const [expanded, setExpanded] = useState(false);
+  const zone = useAuth()?.timezone ?? DEFAULT_TIMEZONE;
   const visibleItems = expanded ? items : items.slice(0, MAX_VISIBLE_ITEMS);
   const overflowCount = items.length - MAX_VISIBLE_ITEMS;
 
@@ -175,6 +161,7 @@ export function CalendarCell({
         ...(isToday ? { boxShadow: 'inset 0 0 0 2px var(--c-orange)' } : {}),
       }}
       className="flex flex-col gap-1.5 text-xs transition"
+      aria-current={isToday ? 'date' : undefined}
     >
       {/* Cell header: weekday + date number + add button + conflict indicator */}
       <div className="flex items-start justify-between">
@@ -225,7 +212,7 @@ export function CalendarCell({
         {visibleItems.map((item) => {
           const id = getItemId(item);
           const title = getItemTitle(item);
-          const time = getItemTime(item);
+          const time = getItemTime(item, zone);
           const platforms = getItemChannels(item);
           const thumbnailUrl = getItemThumbnail(item);
           const placement = getItemPlacement(item);
@@ -241,6 +228,7 @@ export function CalendarCell({
                 platforms={platforms}
                 thumbnailUrl={thumbnailUrl}
                 placement={placement}
+                status={toDesignStatus(item.status, item.sendHold)}
                 isFailed={isFailed}
                 onItemClick={onItemClick}
               />
@@ -254,7 +242,7 @@ export function CalendarCell({
               title={title}
               time={time}
               platforms={platforms}
-              status={toDesignStatus(item.status)}
+              status={toDesignStatus(item.status, item.sendHold)}
               isFailed={isFailed}
               onItemClick={onItemClick}
             />
@@ -287,11 +275,12 @@ interface MediaOnTileProps {
   platforms: ChannelKey[];
   thumbnailUrl: string | null;
   placement: MediaPlacement;
+  status: DesignStatus;
   isFailed: boolean;
   onItemClick: (id: string) => void;
 }
 
-function MediaOnTile({ id, title, time, platforms, thumbnailUrl, placement, isFailed, onItemClick }: MediaOnTileProps) {
+function MediaOnTile({ id, title, time, platforms, thumbnailUrl, placement, status, isFailed, onItemClick }: MediaOnTileProps) {
   return (
     <button
       type="button"
@@ -362,6 +351,8 @@ function MediaOnTile({ id, title, time, platforms, thumbnailUrl, placement, isFa
       >
         {title}
       </p>
+      {/* A failed post is already marked over its picture. */}
+      {!isFailed && <Status status={status} size="sm" />}
     </button>
   );
 }

@@ -14,9 +14,13 @@ interface ApproveDraftButtonProps {
   onApproved?: (result: { status: string; scheduledFor: string | null }) => void;
   /** Called before the approve action — use to auto-save unsaved edits. If it throws, approval is aborted. */
   onBeforeApprove?: () => Promise<{ error: string } | void>;
+  /** "on Facebook", for the message that says what happens next. */
+  channel?: string;
+  /** Called once the request has been answered, approved or refused. */
+  onSettled?: () => void;
 }
 
-export function ApproveDraftButton({ contentId, disableRefresh = false, onApproved, onBeforeApprove }: ApproveDraftButtonProps) {
+export function ApproveDraftButton({ contentId, disableRefresh = false, onApproved, onBeforeApprove, channel, onSettled }: ApproveDraftButtonProps) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
@@ -35,6 +39,7 @@ export function ApproveDraftButton({ contentId, disableRefresh = false, onApprov
         if ("error" in result && result.error) {
           setError(result.error);
           toast.error("Approval failed", { description: result.error });
+          onSettled?.();
           return;
         }
 
@@ -44,8 +49,8 @@ export function ApproveDraftButton({ contentId, disableRefresh = false, onApprov
         if (result?.status === "scheduled") {
           toast.success("Draft approved", {
             description: scheduledFor
-              ? `Scheduled for ${formatUkDateTime(scheduledFor)}`
-              : "Queued to publish as soon as possible.",
+              ? `Scheduled for ${formatUkDateTime(scheduledFor)}${channel ? ` ${channel}` : ""}`
+              : `Queued to publish ${channel ? `${channel} ` : ""}as soon as possible.`,
           });
         } else {
           toast.info("Draft already processed", {
@@ -58,6 +63,7 @@ export function ApproveDraftButton({ contentId, disableRefresh = false, onApprov
           router.refresh();
         }
         onApproved?.({ status: result?.status ?? "unknown", scheduledFor: scheduledFor?.toISOString() ?? null });
+        onSettled?.();
       } catch {
         // A thrown server action reaches the browser as technical text: never show it.
         const message = "We could not approve this draft. Please try again.";
@@ -77,7 +83,7 @@ export function ApproveDraftButton({ contentId, disableRefresh = false, onApprov
         onClick={handleClick}
         disabled={isPending}
         size="sm"
-        className="w-full text-xs sm:w-auto"
+        className="w-full text-xs max-md:min-h-11 sm:w-auto"
       >
         {isPending ? "Approving…" : "Review & approve"}
       </Button>

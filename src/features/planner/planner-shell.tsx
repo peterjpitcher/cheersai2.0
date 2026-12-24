@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { DateTime } from 'luxon';
@@ -13,6 +13,7 @@ import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import type { PlannerStatusFilterValue } from '@/features/planner/status-filter-options';
 import { PlannerCalendar } from '@/features/planner/planner-calendar-v2';
 import { PlannerAgenda } from '@/features/planner/planner-agenda';
+import type { PlannerFilters } from '@/features/planner/planner-toolbar';
 import { PlannerActivityFeed } from '@/features/planner/activity-feed';
 import { StatusDrawer } from '@/components/layout/status-drawer';
 
@@ -80,68 +81,77 @@ export function PlannerShell({
     return parsed?.isValid ? parsed.toFormat('LLLL') : displayMonth;
   }, [displayMonth, displayedMonth]);
 
-  const buildPlannerHref = useCallback(
-    (params: URLSearchParams) => {
-      const query = params.toString();
-      return query ? `/planner?${query}` : '/planner';
+  // Filters live here so they survive a change of view.
+  const [filters, setFilters] = useState<PlannerFilters>({
+    statuses: initialStatus ? [initialStatus as PlannerStatusFilterValue] : [],
+    platforms: [],
+  });
+  // Once the owner changes them, a status left in the address must not come back.
+  const filtersChanged = useRef(false);
+  const [isLoadingMonth, startMonthChange] = useTransition();
+
+  useEffect(() => {
+    if (!initialStatus) return;
+    filtersChanged.current = false;
+    setFilters((current) => ({ ...current, statuses: [initialStatus as PlannerStatusFilterValue] }));
+  }, [initialStatus]);
+
+  const buildHref = useCallback(
+    (next: { view?: string; images?: boolean }) => {
+      const params = new URLSearchParams(searchParams.toString());
+      if ((next.view ?? view) === 'list') params.set('view', 'list');
+      else params.delete('view');
+      if (next.images ?? showImages) params.delete('show_images');
+      else params.set('show_images', 'false');
+      if (filtersChanged.current) params.delete('status');
+      return params;
     },
-    [],
+    [searchParams, showImages, view],
   );
 
+  const toPath = (params: URLSearchParams) => (params.size ? `/planner?${params.toString()}` : '/planner');
+
+  // How the planner looks is all in the browser: the address is updated in
+  // place, so nothing is read from the server again.
   const handleViewChange = useCallback(
     (newView: string) => {
       setView(newView);
-      const params = new URLSearchParams(searchParams.toString());
-      if (newView === 'list') {
-        params.set('view', 'list');
-      } else {
-        params.delete('view');
-      }
-      router.push(buildPlannerHref(params), { scroll: false });
+      window.history.replaceState(null, '', toPath(buildHref({ view: newView })));
     },
-    [buildPlannerHref, router, searchParams],
+    [buildHref],
   );
 
   const handleImageToggle = useCallback(() => {
-    setShowImages((prev) => {
-      const next = !prev;
-      const params = new URLSearchParams(searchParams.toString());
-      if (!next) {
-        params.set('show_images', 'false');
-      } else {
-        params.delete('show_images');
-      }
-      router.push(buildPlannerHref(params), { scroll: false });
-      return next;
-    });
-  }, [buildPlannerHref, router, searchParams]);
+    setShowImages(!showImages);
+    window.history.replaceState(null, '', toPath(buildHref({ images: !showImages })));
+  }, [buildHref, showImages]);
 
+  const handleFiltersChange = useCallback(
+    (next: PlannerFilters) => {
+      setFilters(next);
+      filtersChanged.current = true;
+      if (searchParams.has('status')) window.history.replaceState(null, '', toPath(buildHref({})));
+    },
+    [buildHref, searchParams],
+  );
+
+  // Another month is another set of posts, so this one does go to the server.
   const handleMonthChange = useCallback(
     (newMonth: string) => {
       setDisplayedMonth(newMonth);
-      const params = new URLSearchParams(searchParams.toString());
+      const params = buildHref({});
       params.set('month', newMonth);
-      if (view === 'list') {
-        params.set('view', 'list');
-      } else {
-        params.delete('view');
-      }
-      if (!showImages) {
-        params.set('show_images', 'false');
-      } else {
-        params.delete('show_images');
-      }
-      router.push(buildPlannerHref(params), { scroll: false });
+      startMonthChange(() => router.push(toPath(params), { scroll: false }));
     },
-    [buildPlannerHref, router, searchParams, showImages, view],
+    [buildHref, router],
   );
 
   const handleTodayClick = useCallback(() => {
-    const params = new URLSearchParams(searchParams.toString());
+    const params = buildHref({});
     params.delete('month');
-    setDisplayedMonth(DateTime.now().setZone(DEFAULT_TIMEZONE).toFormat('yyyy-MM'));
-    router.push(buildPlannerHref(params), { scroll: false });
-  }, [buildPlannerHref, router, searchParams]);
+    setDisplayedMonth(undefined);
+    startMonthChange(() => router.push(toPath(params), { scroll: false }));
+  }, [buildHref, router]);
 
   // Build summary line
   const summaryParts: string[] = [];
@@ -242,6 +252,11 @@ export function PlannerShell({
           boxShadow: 'var(--sh-sm)',
         }}
       >
+        {isLoadingMonth && (
+          <p role="status" className="pb-2 text-sm" style={{ color: 'var(--c-ink-3)' }}>
+            Loading posts…
+          </p>
+        )}
         {view === 'cal' ? (
           <PlannerCalendar
             items={items}
@@ -250,13 +265,17 @@ export function PlannerShell({
             showImages={showImages}
             initialStatus={initialStatus}
             onMonthChange={handleMonthChange}
+            filters={filters}
+            onFiltersChange={handleFiltersChange}
           />
         ) : (
           <PlannerAgenda
             items={items}
             googleItems={googleItems}
             month={displayedMonth}
-            statusFilter={initialStatus ? [initialStatus as PlannerStatusFilterValue] : undefined}
+            onMonthChange={handleMonthChange}
+            filters={filters}
+            onFiltersChange={handleFiltersChange}
           />
         )}
       </div>

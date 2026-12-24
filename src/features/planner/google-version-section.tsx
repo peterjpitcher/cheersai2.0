@@ -86,7 +86,7 @@ export function GoogleVersionSection({ section, timezone, onChanged, compact = f
           <p className="text-[14px] text-[var(--c-ink-2)]">
             Google is not connected, or needs reconnecting, so this post cannot go to Google or be changed here.
           </p>
-          <Button variant="secondary" size="sm" asChild>
+          <Button variant="secondary" size="sm" className="max-md:min-h-11" asChild>
             <Link href="/connections" className="inline-flex shrink-0 items-center gap-1.5">
               <Link2 className="h-3.5 w-3.5" />
               Go to Connections
@@ -234,6 +234,7 @@ function GoogleVersionBody({ version, timezone, controls, onChanged, compact }: 
             rows={6}
             disabled={isPending}
             aria-invalid={overLimit}
+            className="text-base md:text-sm"
           />
         ) : (
           <p id="google-wording" className="whitespace-pre-wrap text-[14px] leading-relaxed text-[var(--c-ink)]">
@@ -254,7 +255,7 @@ function GoogleVersionBody({ version, timezone, controls, onChanged, compact }: 
         )}
         {editable && (
           <div>
-            <Button type="button" variant="secondary" size="sm" onClick={handleSave} disabled={!canSave || isPending}>
+            <Button type="button" variant="secondary" size="sm" className="max-md:min-h-11" onClick={handleSave} disabled={!canSave || isPending}>
               {isPending ? "Saving…" : "Save wording"}
             </Button>
           </div>
@@ -322,7 +323,7 @@ function GoogleVersionBody({ version, timezone, controls, onChanged, compact }: 
       {hasButtons && (
         <div className="flex flex-wrap items-center gap-2 border-t border-dashed border-[var(--c-line)] pt-4">
           {version.canRelease && (
-            <Button type="button" variant="primary" size="md" icon={Send} onClick={handleRelease} disabled={isPending || unsaved}>
+            <Button type="button" variant="primary" size="md" className="max-md:min-h-11" icon={Send} onClick={handleRelease} disabled={isPending || unsaved}>
               Release
             </Button>
           )}
@@ -330,12 +331,12 @@ function GoogleVersionBody({ version, timezone, controls, onChanged, compact }: 
             <span className="text-[12px] text-[var(--c-ink-3)]">Save the wording before releasing it.</span>
           )}
           {version.canRetry && (
-            <Button type="button" variant="primary" size="md" icon={RefreshCw} onClick={handleRetry} disabled={isPending}>
+            <Button type="button" variant="primary" size="md" className="max-md:min-h-11" icon={RefreshCw} onClick={handleRetry} disabled={isPending}>
               Retry
             </Button>
           )}
           {version.canSkip && (
-            <Button type="button" variant="danger" size="md" icon={SkipForward} onClick={handleSkip} disabled={isPending}>
+            <Button type="button" variant="danger" size="md" className="max-md:min-h-11" icon={SkipForward} onClick={handleSkip} disabled={isPending}>
               Skip
             </Button>
           )}
