@@ -1,6 +1,8 @@
 import type { Mock } from "vitest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { decrypt } from "@/lib/token-vault";
+
 const requireAuthContextMock = vi.fn();
 const createServiceSupabaseClientMock = vi.fn();
 const isSchemaMissingErrorMock = vi.fn();
@@ -191,10 +193,14 @@ describe("management app connection data", () => {
 
       await saveManagementConnection({ baseUrl: "https://management.orangejelly.co.uk/", enabled: true });
       expect(builder.upsert).toHaveBeenCalledWith(
-        expect.objectContaining({ base_url: "https://management.orangejelly.co.uk", api_key: "stored-key" }),
+        expect.objectContaining({ base_url: "https://management.orangejelly.co.uk", api_key: "" }),
         { onConflict: "account_id" },
       );
+      expect(savedKey(builder)).toBe("stored-key");
     });
+
+    const savedKey = (builder: ReturnType<typeof createQueryBuilder>) =>
+      decrypt(JSON.parse((builder.upsert as unknown as Mock).mock.calls[0]![0].api_key_encrypted as string));
 
     const broken = { ...stored, api_key: "", api_key_encrypted: "not-a-payload" };
 
@@ -222,9 +228,10 @@ describe("management app connection data", () => {
 
       await saveManagementConnection({ baseUrl: stored.base_url, apiKey: "new-key", enabled: true });
       expect(builder.upsert).toHaveBeenCalledWith(
-        expect.objectContaining({ api_key: "new-key", api_key_encrypted: expect.any(String) }),
+        expect.objectContaining({ api_key: "" }),
         { onConflict: "account_id" },
       );
+      expect(savedKey(builder)).toBe("new-key");
     });
 
     it("keeps the key out of a failed write's error", async () => {
