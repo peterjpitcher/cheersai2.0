@@ -2,9 +2,9 @@
 
 Status: the website and management app stages (W1 to W7, M1) were built and went live on 3 October 2026; the CheersAI stage (C1 to C4) was approved and built on 4 October 2026: the four challenger ads were created paused that day, the proof needed before switching them on was met the same day (D21), and the owner switched them on at 09:23 on 5 October 2026 (D22). Section 13 is the build record: what shipped, the deployment ids, the owner decisions made on the day and where the build departs from the text below. Where section 13 and an earlier section disagree, section 13 wins.
 Owner: Peter Pitcher. Author: Claude.
-Review: `tasks/REVIEW-weekday-food-optimisation-2026-09-25.md`. Every finding (R01 to R13 and the extra coverage checks) is folded into the section it affects; section 12 maps each one.
+Review: `tasks/archive/REVIEW-weekday-food-optimisation-2026-09-25.md`. Every finding (R01 to R13 and the extra coverage checks) is folded into the section it affects; section 12 maps each one.
 Campaign: the four "Weekday Lunch/Dinner" Meta campaigns for The Anchor (current state and ids in
-`tasks/RUNBOOK-weekday-food-campaign.md`, which wins on ids; queries in `tasks/READOUT-weekday-food-queries.md`).
+`tasks/RUNBOOK-weekday-food-campaign.md`, which wins on ids; queries in `tasks/archive/READOUT-weekday-food-queries.md`).
 
 Three repositories change:
 
@@ -53,7 +53,7 @@ Not a fault: the booking system works. The availability API returned 20 open slo
 | D3 | Add one "walk in" challenger ad to each of the four campaigns now, keeping the originals |
 | D4 | Record which page and ad a website table booking came from, taken from the page address, with no cookie or browser storage involved |
 | D5 | "No need to book" is true: staff will always seat walk-ins at lunch (12pm to 3pm) and dinner (4pm to 9pm), Tuesday to Friday |
-| D6 | The whole spec goes to an independent reviewer before any build. Done: `tasks/REVIEW-weekday-food-optimisation-2026-09-25.md` |
+| D6 | The whole spec goes to an independent reviewer before any build. Done: `tasks/archive/REVIEW-weekday-food-optimisation-2026-09-25.md` |
 
 ### 26 September 2026, after the review
 
@@ -316,7 +316,7 @@ Tests:
 
 ### C3. Readout, runbook and daily check (R04, R09, R13)
 
-- `tasks/READOUT-weekday-food-queries.md`:
+- `tasks/archive/READOUT-weekday-food-queries.md`:
   - Add the four new short codes to queries 3a, 3b and 5a, and note Var 4 in 4a.
   - Add query 5e, website table bookings from the landing page. Source: management-app `analytics_events` where `event_type = 'table_booking_created'` and `metadata->>'booking_source' = 'lunch_dinner_lp'`, joined to `table_bookings` on `analytics_events.table_booking_id`. Count distinct booking ids. Count bookings whose current status is confirmed or later; show bookings still awaiting a deposit payment in their own column (the deposit timeout can still cancel them); leave out cancelled and no-show. Take the exact status values from the management app when writing the query. Figures are "as at" the readout time, and a later readout that revises an earlier week marks the revision.
   - Report 5e by booking creation week (London) for attributed bookings and by service date for covers, as runbook section 5 already does. Show all landing-page bookings separately from Tuesday to Friday food-service bookings and covers; weekend and drinks bookings stay out of the food figures. Break it down by `utm_campaign` and `short_code`. Leave out any row whose `utm_source` starts with `qa`.

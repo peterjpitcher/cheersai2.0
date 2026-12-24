@@ -1,6 +1,6 @@
-# CheersAI 2.0 -- Database Schema (Live)
+# CheersAI 2.0 -- Database Schema (snapshot)
 
-**41 tables** | All RLS enabled | Queried from live Supabase
+An older snapshot, not kept up to date: it misses columns and tables added since. The live database wins. The column names production has now are in [production-columns.json](production-columns.json).
 
 ### accounts
 | Name | Type | Nullable | Default |

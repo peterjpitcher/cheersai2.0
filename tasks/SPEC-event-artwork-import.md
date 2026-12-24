@@ -1,9 +1,9 @@
 # SPEC: Import event artwork from the management app
 
 Status: **v2, decisions closed, ready to implement.**
-Supersedes v1. Revised after `tasks/DEVELOPER-REVIEW-SPEC-event-artwork-import.md` (2026-08-25).
+Supersedes v1. Revised after `tasks/archive/DEVELOPER-REVIEW-SPEC-event-artwork-import.md` (2026-08-25).
 Repos: `theAnchor/anchorManagementTools` (AMS) and `orangeJelly/cheersAI` (CheersAI).
-Delivery: two PRs, AMS first. See `tasks/PLAN-event-artwork-import.md`.
+Delivery: two PRs, AMS first. See `tasks/archive/PLAN-event-artwork-import.md`.
 
 ---
 
@@ -98,7 +98,7 @@ Two facts drive the whole design:
   (TONIGHT, THIS FRIDAY, FRIDAY 18TH SEPTEMBER), not a date, so artwork carrying
   its own date does not replace it. Event posts get the strip again regardless of
   where their media came from, and the 50 affected scheduled posts were backfilled
-  (rollback: `tasks/ROLLBACK-event-banner-backfill-2026-09-03.sql`).
+  (rollback: `tasks/archive/ROLLBACK-event-banner-backfill-2026-09-03.sql`).
 
 **Out of scope**
 

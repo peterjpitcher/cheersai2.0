@@ -58,7 +58,7 @@ No change under `src/`, no migration and no data change. `publish-queue` is unto
 - The `MEDIA_BUCKET` edge secret: `publish-queue` still reads it.
 - Historical records keep what they recorded: `HANDOFF.md`, `BACKLOG.md`, `.planning/`,
   `docs/redesign-plan/`, `docs/superpowers/`, `docs/publishing-consultant-report.md`,
-  `docs/story-publish-investigation.md`, the early design docs in `docs/`, `tasks/codex-qa-review/`
+  `docs/story-publish-investigation.md`, the early design docs in `docs/`, `tasks/archive/codex-qa-review/`
   and the older specs that mention it (`tasks/SPEC-create-flow-improvements.md`,
   `SPEC-domain-migration-cheers-orangejelly.md`, `SPEC-draft-reschedule-no-publish-job.md`,
   `SPEC-instagram-media-fetch-retry.md`, `SPEC-notification-insert-message.md`).

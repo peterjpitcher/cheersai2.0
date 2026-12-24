@@ -69,7 +69,7 @@ Provide procedures for monitoring, incident response, and routine maintenance of
 
 ## 11. Scheduled Jobs
 - **All scheduled work runs on Vercel Cron**, defined in `vercel.json` (region `lhr1`, schedules evaluated in UTC). Every route checks `CRON_SECRET` through `verifyCronAuth()`. The full route table is in `docs/agent-reference.md` section 5.
-- **Publishing**: `/api/cron/publish-scheduler` runs every minute. It invokes the Supabase `publish-queue` edge function, which sends the due `publish_jobs`. The older QStash branch in the same route would run only if `publish_jobs` had a `platform` column; production has none, so it never runs.
+- **Publishing**: `/api/cron/publish-scheduler` runs every minute. It invokes the Supabase `publish-queue` edge function, which sends the due `publish_jobs`.
 - `/api/cron/publish` is a 410 tombstone and is not in `vercel.json`. Do not schedule it.
 - **There are no Supabase-side schedules.** The live project (`nbkjciurhvkfpcpatbnt`) has neither `pg_cron` nor `pg_net` installed (checked 2026-09-26), so nothing calls the edge function on a timer:
   - `publish-queue` runs only when the scheduler above or tournament publishing (`src/app/actions/tournament.ts`) invokes it.

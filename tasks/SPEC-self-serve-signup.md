@@ -2,7 +2,7 @@
 
 Status: v2.1, 28 September 2026. Revised after an independent review (approve with changes; findings 1 to 13 folded in, map in §11); Peter answered the choices the same day (§3.1: ten decided, P2 open). Nothing in this spec is built. Stage 1 may be built now (P1); the Stage 3 build waits for Peter's approval of this spec.
 Owner: Peter Pitcher. Author: Claude.
-Parent: `tasks/SPEC-new-customer-readiness.md` (decisions D1 to D7, L1 to L8; §4.4 provisioning; §5 Stage 3), review `tasks/REVIEW-SPEC-new-customer-readiness.md` (R06, R19), live state in `tasks/PLAN-new-customer-stage2.md`.
+Parent: `tasks/SPEC-new-customer-readiness.md` (decisions D1 to D7, L1 to L8; §4.4 provisioning; §5 Stage 3), review `tasks/archive/REVIEW-SPEC-new-customer-readiness.md` (R06, R19), live state in `tasks/PLAN-new-customer-stage2.md`.
 
 ## 1. Summary
 

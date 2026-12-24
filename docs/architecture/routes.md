@@ -1,6 +1,6 @@
 ---
 generated: true
-last_updated: 2026-09-26
+last_updated: 2026-12-24
 source: session-setup
 project: cheersai-2.0
 ---
@@ -101,8 +101,6 @@ section 5 of `docs/agent-reference.md`.
 
 | Path | Method | Auth | File |
 |------|--------|------|------|
-| `/api/webhooks/qstash-publish` | POST | QStash signature | `src/app/api/webhooks/qstash-publish/route.ts` |
-| `/api/webhooks/qstash-publish/failure` | POST | QStash signature | `src/app/api/webhooks/qstash-publish/failure/route.ts` |
 | `/api/webhooks/qstash-food-materialise` | POST | QStash signature | `src/app/api/webhooks/qstash-food-materialise/route.ts` |
 | `/api/stripe/webhook` | POST | Stripe signature (`STRIPE_WEBHOOK_SECRET`); not behind the login gate | `src/app/api/stripe/webhook/route.ts` |
 
@@ -134,7 +132,7 @@ reconciles the brand's subscription (see `docs/runbooks/stripe-billing.md`).
 |------|--------|------|------|
 | `/api/internal/link-in-bio-timing` | GET | CRON_SECRET | `src/app/api/internal/link-in-bio-timing/route.ts` |
 | `/api/internal/render-banner` | POST | CRON_SECRET | `src/app/api/internal/render-banner/route.ts` |
-| `/manifest.json` | GET | None | `src/app/manifest.json/route.ts` |
+| `/manifest.webmanifest` | GET | None | `src/app/manifest.ts` |
 
 ## Middleware
 

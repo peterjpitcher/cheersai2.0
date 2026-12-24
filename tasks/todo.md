@@ -44,7 +44,7 @@ Spec: `tasks/SPEC-service-pages-homepage-style.md`; branch `feat/service-pages-h
 
 # OAuth state bound to the person who started it (2026-09-29)
 
-Spec: `tasks/SPEC-oauth-state-bound-to-user.md`; branch `fix/oauth-state-bound-to-user` (finding 9 of the #158 review).
+Spec: `tasks/archive/SPEC-oauth-state-bound-to-user.md`; branch `fix/oauth-state-bound-to-user` (finding 9 of the #158 review).
 
 - [x] Read-only check of production's oauth_states: created_by uuid, nullable, no default, no foreign key; 0 rows
 - [x] Start paths store created_by: initiateOAuthConnect (Facebook, Instagram, Change Page), startAdsOAuth, createPageChoice
@@ -61,7 +61,7 @@ Spec: `tasks/SPEC-oauth-state-bound-to-user.md`; branch `fix/oauth-state-bound-t
 
 # Homepage: a bigger logo and "made for hospitality" (2026-09-29)
 
-Spec: `tasks/SPEC-homepage-hospitality-and-logo.md`; branch `feat/homepage-hospitality-and-logo`.
+Spec: `tasks/archive/SPEC-homepage-hospitality-and-logo.md`; branch `feat/homepage-hospitality-and-logo`.
 
 - [x] Check every venue feature the page will claim against the code (claims table in the spec)
 - [x] Header logo larger on phone and desktop, crisp at 3x; tidy with both calls to action; 44px links
@@ -122,7 +122,7 @@ Spec: `tasks/SPEC-self-serve-signup.md` §4.4, §4.3 (switch gate), §4.9, §4.1
 
 # Planner post page actions (2026-09-27)
 
-Spec: `tasks/SPEC-planner-post-page-actions.md`.
+Spec: `tasks/archive/SPEC-planner-post-page-actions.md`.
 
 - [x] Confirm the eight buttons are dead in the running app (local dev server, local Supabase)
 - [x] Find the existing actions; `retryPublishJob` ruled out (cannot deliver in production)
@@ -140,7 +140,7 @@ Spec: `tasks/SPEC-planner-post-page-actions.md`.
 
 # Local rebuild matches production (2026-09-26)
 
-Spec: `tasks/SPEC-local-rebuild-matches-production.md`.
+Spec: `tasks/archive/SPEC-local-rebuild-matches-production.md`.
 
 - [x] Read-only catalogue diff of a fresh rebuild against production (`nbkjciurhvkfpcpatbnt`):
       grants, 9 tables in v1 shape on production, 1 production migration missing from the repo
@@ -194,8 +194,8 @@ Spec: `tasks/SPEC-event-venue-default.md`. PRs #73 (migration + Settings) and #7
 
 # Campaign engagement scoreboard (2026-09-22)
 
-Spec: `tasks/SPEC-campaign-engagement-scoreboard.md`
-Plan: `tasks/PLAN-campaign-engagement-scoreboard.md`
+Spec: `tasks/archive/SPEC-campaign-engagement-scoreboard.md`
+Plan: `tasks/archive/PLAN-campaign-engagement-scoreboard.md`
 
 - [x] Add and locally verify the additive engagement metric migration.
 - [x] Parse Meta reactions, comments and shares without changing booking metrics.
@@ -234,12 +234,12 @@ permanent.
 - [x] Classify Meta code 9004 as retryable in `meta-error.ts`
 - [x] Unit tests for the classifier (`tests/publish-queue-meta-error.test.ts`)
 - [x] Worker-level test for the 9004 story retry (`tests/publish-queue.test.ts`)
-- [x] Spec written: `tasks/SPEC-instagram-media-fetch-retry.md`
+- [x] Spec written: `tasks/archive/SPEC-instagram-media-fetch-retry.md`
 - [x] `npm run ci:verify` green (lint, typecheck, 1971 tests, build)
 - [x] Merge PR and deploy `publish-queue` by name (PR #45, v35, 2026-09-04 12:10 BST)
 - [x] Re-schedule the missed story (published 2026-09-04 12:55 BST, first attempt)
 
-Full record: `tasks/DONE-2026-09-04-instagram-media-fetch-retry.md`.
+Full record: `tasks/archive/DONE-2026-09-04-instagram-media-fetch-retry.md`.
 
 ## Notes
 - The manual retry button will not work for this story: the worker rejects stories
@@ -307,8 +307,8 @@ No environment values, secrets, database records or feature flag settings change
 
 # Plan: temporal date context in generation prompts, Phase 1 (2026-09-09)
 
-Spec: `tasks/SPEC-temporal-date-context-in-prompts.md`
-Review: `tasks/REVIEW-temporal-date-context-in-prompts.md`
+Spec: `tasks/archive/SPEC-temporal-date-context-in-prompts.md`
+Review: `tasks/archive/REVIEW-temporal-date-context-in-prompts.md`
 Decisions: D1 approved but deferred to Phase 2, D2 anchor only, D3 warn first, D4 delete the legacy route.
 
 Phase 1 only. No house-style change. Validation changes only ever lift a block, never add one.
@@ -393,7 +393,7 @@ Not done, deliberately: `buildInstantPostPrompt` and `postProcessGeneratedCopy` 
 
 # Plan: temporal date context, Phase 2 (2026-09-09)
 
-Natural relative wording in captions. Approved as D1 in `tasks/SPEC-temporal-date-context-in-prompts.md`, delivered as section 8 of that spec. Builds on Phase 1 (branch `fix/temporal-date-context-phase-1`, PR #56, unmerged).
+Natural relative wording in captions. Approved as D1 in `tasks/archive/SPEC-temporal-date-context-in-prompts.md`, delivered as section 8 of that spec. Builds on Phase 1 (branch `fix/temporal-date-context-phase-1`, PR #56, unmerged).
 
 - [x] Vocabulary read off the overlay label itself, so caption and image agree by construction rather than by a rule
 - [x] Fallback to the day gap for 0 to 6 days when no label maps; conservative beyond that rather than duplicating the week arithmetic a third time
@@ -437,7 +437,7 @@ Not done, deliberately: no lint rule for "relative form used without the date". 
 
 # Plan: temporal date context, Phase 3 (2026-09-09)
 
-Reschedule drift warning. Decision D3, warn first. Delivered as section 9 of `tasks/SPEC-temporal-date-context-in-prompts.md`. Stacked on Phase 2.
+Reschedule drift warning. Decision D3, warn first. Delivered as section 9 of `tasks/archive/SPEC-temporal-date-context-in-prompts.md`. Stacked on Phase 2.
 
 - [x] Establish whether a per-body provenance contract is needed. It is not: wording relative to publication never goes stale, only wording about a fixed subject can, so the check needs the brief (already on every row) and the proposed instant
 - [x] Pure evaluator `evaluateTemporalDrift`, reporting only wording the new time makes false

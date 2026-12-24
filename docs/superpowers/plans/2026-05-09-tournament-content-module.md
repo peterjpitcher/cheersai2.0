@@ -9,7 +9,7 @@
 **Tech Stack:** Next.js 16 App Router, React 19, TypeScript strict, Supabase (Postgres + Storage + RLS), Satori (SVG generation), Sharp (image compositing), Vitest, Tailwind v4, Zod (validation).
 
 **Spec:** [docs/superpowers/specs/2026-05-09-tournament-content-design.md](../specs/2026-05-09-tournament-content-design.md)
-**Adversarial review:** [tasks/codex-qa-review/2026-05-09-tournament-content-spec-adversarial-review.md](../../../tasks/codex-qa-review/2026-05-09-tournament-content-spec-adversarial-review.md)
+**Adversarial review:** [tasks/archive/codex-qa-review/2026-05-09-tournament-content-spec-adversarial-review.md](../../../tasks/archive/codex-qa-review/2026-05-09-tournament-content-spec-adversarial-review.md)
 
 ---
 

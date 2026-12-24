@@ -3,7 +3,7 @@
 **Date:** 2026-05-07
 **Author:** Brainstormed with Peter
 **Status:** Design approved (post-codex-qa-review), awaiting implementation plan
-**Adversarial review:** [tasks/codex-qa-review/2026-05-07-banner-overlay-consistency-adversarial-review.md](../../tasks/codex-qa-review/2026-05-07-banner-overlay-consistency-adversarial-review.md) — applied 10 material findings
+**Adversarial review:** [tasks/archive/codex-qa-review/2026-05-07-banner-overlay-consistency-adversarial-review.md](../../tasks/archive/codex-qa-review/2026-05-07-banner-overlay-consistency-adversarial-review.md) — applied 10 material findings
 
 ## Problem
 

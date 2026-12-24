@@ -105,3 +105,8 @@ Thumbs.db
 .superpowers/
 tasks/claude-audit-backups/
 tasks/codex-qa-review/*.log
+
+# Local exports and editor vaults: never committed
+social-copy.csv
+Obsidian/
+.planning/
