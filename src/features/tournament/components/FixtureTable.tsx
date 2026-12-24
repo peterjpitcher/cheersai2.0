@@ -119,7 +119,7 @@ export function FixtureTable({ tournament, fixtures, canGenerate, contentStatuse
           style={{ backgroundColor: 'var(--c-orange)' }}
         >
           <Plus className="h-3.5 w-3.5" />
-          Add Fixture
+          Add game
         </button>
 
         <button
@@ -212,7 +212,7 @@ export function FixtureTable({ tournament, fixtures, canGenerate, contentStatuse
         open={addOpen}
         onClose={() => setAddOpen(false)}
         onSave={handleAddFixture}
-        title="Add Fixture"
+        title="Add game"
         nextMatchNumber={nextMatchNumber}
       />
 

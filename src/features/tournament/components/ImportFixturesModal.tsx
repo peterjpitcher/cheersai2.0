@@ -182,7 +182,7 @@ export function ImportFixturesModal({ open, onClose, tournamentId, sport, existi
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Import Fixtures"
+        aria-label="Import games"
         tabIndex={-1}
         className="w-full max-w-4xl p-6 max-h-[90vh] overflow-y-auto"
         style={{
@@ -197,7 +197,7 @@ export function ImportFixturesModal({ open, onClose, tournamentId, sport, existi
             className="text-lg font-semibold"
             style={{ color: 'var(--c-ink)' }}
           >
-            Import Fixtures from CSV
+            Import games from CSV
           </h2>
           <button onClick={onClose} aria-label="Close" className="flex min-h-11 min-w-11 items-center justify-center">
             <X className="h-5 w-5" style={{ color: 'var(--c-ink-3)' }} />

@@ -194,7 +194,7 @@ describe('a save that cannot finish', () => {
 
     const result = await updateFixture('t-1', 'f-1', edit({ teamB: 'Panama', matchNumber: 2 }));
 
-    expect(result).toEqual({ success: false, error: 'A fixture with this match number already exists in this tournament.' });
+    expect(result).toEqual({ success: false, error: 'A game with this match number already exists in this tournament.' });
     expect(posts()).toHaveLength(3);
   });
 

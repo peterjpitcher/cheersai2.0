@@ -485,7 +485,7 @@ export function FixtureRow({
                         backgroundColor: 'var(--c-orange)',
                         borderRadius: 'var(--r-sm)',
                       }}
-                      title="Generate content for this fixture"
+                      title="Generate posts for this game"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
                       {fixture.contentGenerated ? 'Regenerate' : 'Generate'}
@@ -533,7 +533,7 @@ export function FixtureRow({
           onClose={() => setEditOpen(false)}
           onSave={handleEditSave}
           onSaveAndGenerate={canGenerate ? handleEditSaveAndGenerate : undefined}
-          title={`Edit Fixture #${fixture.matchNumber}`}
+          title={`Edit game #${fixture.matchNumber}`}
           initial={{
             ...fixture,
             matchNumber: fixture.matchNumber,

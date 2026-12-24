@@ -117,7 +117,7 @@ type ChangeOptions = Pick<Agreement, 'confirmed' | 'postIds'>;
 /** Only the owner's answer is taken from a request. */
 const answerOf = ({ confirmed, postIds }: ChangeOptions): Agreement => ({ confirmed, postIds });
 
-const DUPLICATE_MATCH_NUMBER = 'A fixture with this match number already exists in this tournament.';
+const DUPLICATE_MATCH_NUMBER = 'A game with this match number already exists in this tournament.';
 
 function removedNotice({ live, binned }: { live: number; binned: number }): string {
   return `${removedSummary(live, binned)}${live ? ' Generate new ones when you are ready.' : ''}`;
@@ -174,7 +174,7 @@ async function applyFixtureSave(
   const failed = (error: { code?: string }, removed = { live: 0, binned: 0 }): TournamentChangeResult => {
     const result = error.code === '23505'
       ? { success: false as const, error: DUPLICATE_MATCH_NUMBER }
-      : actionFailure(error, 'tournament action saveFixture', 'Could not save the fixture. Please try again.');
+      : actionFailure(error, 'tournament action saveFixture', 'Could not save the game. Please try again.');
     return { ...result, error: `${result.error}${alsoRemoved(removed)}` };
   };
 
@@ -425,7 +425,7 @@ export async function createFixture(
       if (error.code === '23505') {
         return { success: false, error: DUPLICATE_MATCH_NUMBER };
       }
-      return actionFailure(error, 'tournament action createFixture', 'Could not add the fixture. Please try again.');
+      return actionFailure(error, 'tournament action createFixture', 'Could not add the game. Please try again.');
     }
 
     revalidatePath(`/tournaments/${tournamentId}`);
@@ -433,7 +433,7 @@ export async function createFixture(
     return { success: true, fixtureId: data.id };
   } catch (err) {
     unstable_rethrow(err);
-    return actionFailure(err, 'tournament action createFixture', 'Could not add the fixture. Please try again.');
+    return actionFailure(err, 'tournament action createFixture', 'Could not add the game. Please try again.');
   }
 }
 
@@ -452,7 +452,7 @@ export async function deleteFixture(
     if (!tournament) return { success: false, error: 'Tournament not found' };
 
     const fixture = await getFixtureById(supabase, fixtureId, tournamentId);
-    if (!fixture) return { success: false, error: 'Fixture not found' };
+    if (!fixture) return { success: false, error: 'Game not found' };
 
     // Sent posts stay as history and unsent ones go. A rugby round-up covers the
     // whole day, so that day is then rebuilt for the games that remain.
@@ -477,7 +477,7 @@ export async function deleteFixture(
         .eq('id', fixtureId)
         .eq('tournament_id', tournamentId);
 
-      if (error) return actionFailure(error, 'tournament action deleteFixture', 'Could not delete the fixture. Please try again.');
+      if (error) return actionFailure(error, 'tournament action deleteFixture', 'Could not delete the game. Please try again.');
       return null;
     }, CHANGE_BUSY);
     if (refused) return refused;
@@ -498,7 +498,7 @@ export async function deleteFixture(
     return { success: true };
   } catch (err) {
     unstable_rethrow(err);
-    return actionFailure(err, 'tournament action deleteFixture', 'Could not delete the fixture. Please try again.');
+    return actionFailure(err, 'tournament action deleteFixture', 'Could not delete the game. Please try again.');
   }
 }
 
@@ -521,14 +521,14 @@ export async function updateFixture(
     if (!tournament) return { success: false, error: 'Tournament not found' };
 
     const fixture = await getFixtureById(supabase, fixtureId, tournamentId);
-    if (!fixture) return { success: false, error: 'Fixture not found' };
+    if (!fixture) return { success: false, error: 'Game not found' };
 
     const result = await applyFixtureSave(supabase, tournament, fixture, fixtureUpdates(parsed), parsed, answerOf(options));
     if (result.success) revalidatePath(`/tournaments/${tournamentId}`);
     return result;
   } catch (err) {
     unstable_rethrow(err);
-    return actionFailure(err, 'tournament action updateFixture', 'Could not save the fixture. Please try again.');
+    return actionFailure(err, 'tournament action updateFixture', 'Could not save the game. Please try again.');
   }
 }
 
@@ -552,7 +552,7 @@ export async function saveAndGenerateFixture(
     if (!tournament) return { success: false, error: 'Tournament not found' };
 
     const fixture = await getFixtureById(supabase, fixtureId, tournamentId);
-    if (!fixture) return { success: false, error: 'Fixture not found' };
+    if (!fixture) return { success: false, error: 'Game not found' };
 
     const { ready, missing } = await generationPreconditions(supabase, accountId, tournament);
     if (!ready) {
@@ -567,9 +567,9 @@ export async function saveAndGenerateFixture(
 
     // Re-fetch the saved fixture for generation
     const savedFixture = await getFixtureById(supabase, fixtureId, tournamentId);
-    if (!savedFixture) return stopped('Fixture not found after save');
+    if (!savedFixture) return stopped('Game not found after save');
     if (!savedFixture.showing) {
-      return stopped('Fixture must be marked as showing before content can be generated.');
+      return stopped('Mark the game as showing before generating posts.');
     }
     if (!savedFixture.teamsConfirmed) {
       return stopped('Teams must be confirmed before content can be generated.');
@@ -698,14 +698,14 @@ export async function publishNowFixture(
     if (!tournament) return { success: false, error: 'Tournament not found' };
 
     const fixture = await getFixtureById(supabase, fixtureId, tournamentId);
-    if (!fixture) return { success: false, error: 'Fixture not found' };
+    if (!fixture) return { success: false, error: 'Game not found' };
 
     // Includes the match-day round-up that lists this fixture. Tournaments are
     // Meta only: anything else is left alone.
     const unpublished = (await findContentCoveringFixture(supabase, accountId, fixtureId))
       .filter((item) => !isPublishedContentStatus(item.status) && isMetaPlatform(item.platform ?? 'facebook'));
     if (!unpublished.length) {
-      return { success: false, error: 'No unpublished content found for this fixture' };
+      return { success: false, error: 'No unpublished content found for this game' };
     }
 
     const sendable: typeof unpublished = [];
@@ -719,7 +719,7 @@ export async function publishNowFixture(
       sendable.push(item);
     }
     if (!sendable.length) {
-      return { success: false, error: 'No publishable content found for this fixture' };
+      return { success: false, error: 'No publishable content found for this game' };
     }
 
     // The shared readiness check, on every post first, so half a set never goes out.
@@ -801,7 +801,7 @@ export async function toggleFixtureShowing(
     if (!tournament) return { success: false, error: 'Tournament not found' };
 
     const fixture = await getFixtureById(supabase, fixtureId, tournamentId);
-    if (!fixture) return { success: false, error: 'Fixture not found' };
+    if (!fixture) return { success: false, error: 'Game not found' };
 
     if (tournament.sport === 'rugby_union') {
       // Hiding a game that was in a round-up rebuilds the day for the games
@@ -1080,7 +1080,7 @@ export async function importFixtures(
     if (!tournament) return { success: false, imported: 0, skipped: 0, errors: [{ row: 0, error: 'Tournament not found' }] };
 
     if (fixtures.length > 500) {
-      return { success: false, imported: 0, skipped: 0, errors: [{ row: 0, error: 'Maximum 500 fixtures per import' }] };
+      return { success: false, imported: 0, skipped: 0, errors: [{ row: 0, error: 'Maximum 500 games per import' }] };
     }
 
     const rugby = tournament.sport === 'rugby_union';
@@ -1176,7 +1176,7 @@ export async function importFixtures(
     }, CHANGE_BUSY);
   } catch (err) {
     unstable_rethrow(err);
-    return { success: false, imported: 0, skipped: 0, errors: [{ row: 0, error: actionFailure(err, 'tournament action importFixtures', 'Could not import the fixtures. Please try again.').error }] };
+    return { success: false, imported: 0, skipped: 0, errors: [{ row: 0, error: actionFailure(err, 'tournament action importFixtures', 'Could not import the games. Please try again.').error }] };
   }
 }
 

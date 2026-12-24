@@ -184,7 +184,7 @@ export function FixtureModal({
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className="w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto"
+        className="text-left w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto"
         style={{
           backgroundColor: 'var(--c-card)',
           borderRadius: 'var(--r-xl)',
@@ -464,7 +464,7 @@ export function FixtureModal({
               }}
               title={
                 !showing
-                  ? 'Mark the fixture as showing before generating'
+                  ? 'Mark the game as showing before generating'
                   : !teamsConfirmed
                     ? 'Confirm both teams before generating'
                     : undefined

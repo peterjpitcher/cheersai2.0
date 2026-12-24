@@ -111,7 +111,7 @@ export function TournamentHeader({
               !canGenerate
                 ? preconditionsMissing.length > 0
                   ? 'Fix preconditions first'
-                  : 'No eligible fixtures'
+                  : 'No games ready'
                 : `Generate content for ${eligibleCount} fixtures`
             }
           >
