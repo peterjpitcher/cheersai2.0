@@ -1,4 +1,6 @@
 import { requireAuthContext } from "@/lib/auth/server";
+import { expireLinkPage } from "./cache";
+import { PHONE_HELP, toInternationalPhone } from "./phone";
 import { normaliseStoragePath } from "@/lib/library/data";
 import { isSchemaMissingError } from "@/lib/supabase/errors";
 
@@ -177,6 +179,14 @@ function assertOwnLogo(accountId: string, logoUrl: string | null | undefined) {
   }
 }
 
+/** Saved in the international form. Refuses a number that would make a wrong link. */
+function savedPhone(value: string | null | undefined, field: string): string | null {
+  if (!value?.trim()) return null;
+  const phone = toInternationalPhone(value);
+  if (!phone) throw new LinkInBioInputError(`Check the ${field}. ${PHONE_HELP}`);
+  return phone;
+}
+
 export async function upsertLinkInBioProfile(input: UpdateLinkInBioProfileInput) {
   const { supabase, accountId } = await requireEntitledContext('create');
 
@@ -195,8 +205,8 @@ export async function upsertLinkInBioProfile(input: UpdateLinkInBioProfileInput)
   if ("logoUrl" in input) payload.logo_url = input.logoUrl ?? null;
   if ("heroMediaId" in input) payload.hero_media_id = input.heroMediaId ?? null;
   if ("theme" in input) payload.theme = input.theme ?? {};
-  if ("phoneNumber" in input) payload.phone_number = input.phoneNumber ?? null;
-  if ("whatsappNumber" in input) payload.whatsapp_number = input.whatsappNumber ?? null;
+  if ("phoneNumber" in input) payload.phone_number = savedPhone(input.phoneNumber, "phone number");
+  if ("whatsappNumber" in input) payload.whatsapp_number = savedPhone(input.whatsappNumber, "WhatsApp number");
   if ("bookingUrl" in input) payload.booking_url = input.bookingUrl ?? null;
   if ("menuUrl" in input) payload.menu_url = input.menuUrl ?? null;
   if ("parkingUrl" in input) payload.parking_url = input.parkingUrl ?? null;
@@ -220,6 +230,7 @@ export async function upsertLinkInBioProfile(input: UpdateLinkInBioProfileInput)
     throw error;
   }
 
+  expireLinkPage(accountId);
   return shapeProfile(data);
 }
 
@@ -272,6 +283,7 @@ export async function createLinkInBioTile(input: UpsertLinkInBioTileInput) {
     throw error;
   }
 
+  expireLinkPage(accountId);
   return shapeTile(data);
 }
 
@@ -312,6 +324,7 @@ export async function updateLinkInBioTile(tileId: string, input: UpsertLinkInBio
     throw error;
   }
 
+  expireLinkPage(accountId);
   return shapeTile(data);
 }
 
@@ -327,6 +340,7 @@ export async function deleteLinkInBioTile(tileId: string) {
   if (error) {
     throw error;
   }
+  expireLinkPage(accountId);
 }
 
 export async function reorderLinkInBioTiles(input: ReorderLinkInBioTilesInput) {
@@ -370,6 +384,8 @@ export async function reorderLinkInBioTiles(input: ReorderLinkInBioTilesInput) {
     ),
   );
 
+  // Some positions may have moved even if one failed.
+  expireLinkPage(accountId);
   const failed = results.find((result) => result.error);
   if (failed?.error) {
     throw failed.error;

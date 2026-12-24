@@ -257,18 +257,20 @@ describe("getPublicWebsiteEvents: when the management app fails", () => {
   it("shows no events, and logs it, when nothing has been fetched before", async () => {
     managementFails();
     expect(await namesShown(brand)).toEqual([]);
-    expect(logger.warn).toHaveBeenCalledWith(
+    expect(logger.error).toHaveBeenCalledWith(
       "management events fetch failed; showing no events",
+      undefined,
       expect.objectContaining({ accountId: brand, lastGoodAgeSeconds: null }),
     );
   });
 
-  it("logs one warning per failed fetch, however many renders shared it", async () => {
+  it("raises one alert per failed fetch, however many renders shared it", async () => {
     managementFails();
     // The metadata and the page of one request are two renders.
     expect(await Promise.all([namesShown(brand), namesShown(brand)])).toEqual([[], []]);
     expect(management.listManagementEvents).toHaveBeenCalledTimes(1);
-    expect(logger.warn).toHaveBeenCalledTimes(1);
+    const alerts = logger.error.mock.calls.filter(([message]) => message === "management events fetch failed; showing no events");
+    expect(alerts).toHaveLength(1);
   });
 
   it("goes back to the management app's list as soon as it answers again", async () => {

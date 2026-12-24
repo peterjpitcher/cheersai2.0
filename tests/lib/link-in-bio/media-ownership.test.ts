@@ -122,7 +122,7 @@ describe('saving a page', () => {
 });
 
 describe('showing a public page', () => {
-  it("signs the brand's own media", async () => {
+  it("shows the brand's own media at resized addresses, signing nothing", async () => {
     db = createLinkInBioDb({
       link_in_bio_profiles: [profileRow({ hero_media_id: ASSET_A })],
       link_in_bio_tiles: [tileRow(ASSET_A)],
@@ -130,12 +130,13 @@ describe('showing a public page', () => {
 
     const data = await getPublicLinkInBioPageData('brand-a');
 
-    expect(data?.logoMedia?.url).toContain(OWN_LOGO);
-    expect(data?.heroMedia?.url).toContain(OWN_LOGO);
-    expect(data?.tiles[0]?.media?.url).toContain(OWN_LOGO);
+    expect(data?.logoMedia?.url).toContain('pic=logo&w=400');
+    expect(data?.heroMedia?.url).toContain('pic=hero&w=720');
+    expect(data?.tiles[0]?.media?.url).toContain(`pic=tile-${TILE_A}&w=200`);
+    expect(db.signed).toEqual([]);
   });
 
-  it("never signs another brand's media, however it was stored", async () => {
+  it("never shows another brand's media, however it was stored", async () => {
     db = createLinkInBioDb({
       link_in_bio_profiles: [profileRow({ logo_url: OTHER_LOGO, hero_media_id: ASSET_B })],
       link_in_bio_tiles: [tileRow(ASSET_B)],

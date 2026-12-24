@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const revalidateTag = vi.hoisted(() => vi.fn());
+vi.mock('next/cache', () => ({ revalidateTag }));
 
 import { brandExportFile, exportBrandData, offboardBrand, purgeBrand } from '@/lib/admin/offboarding';
 
@@ -142,6 +145,7 @@ function service() {
 }
 
 beforeEach(() => {
+  revalidateTag.mockReset();
   deletedUsers.length = 0;
   failDeleteUser = null;
   db = {
@@ -271,6 +275,7 @@ describe('offboardBrand', () => {
 
   it('stops posts, deletes tokens and archives with a 30-day purge date, touching no other brand', async () => {
     const result = await offboardBrand(service() as never, BRAND, NOW);
+    expect(revalidateTag).toHaveBeenCalledWith(`link-page:${BRAND}`, { expire: 0 });
     expect(result).toEqual({ postsStopped: 1, connectionsRevoked: 1, purgeAfter: '2026-10-31T12:00:00.000Z' });
 
     expect(db.content_items.find((r) => r.id === 'post-1')?.status).toBe('draft');
@@ -326,6 +331,7 @@ describe('purgeBrand', () => {
     Object.assign(db.accounts[0], { offboarded_at: '2026-09-01T00:00:00Z', purge_after: '2026-10-01T00:00:00Z' });
 
     const result = await purgeBrand(service() as never, BRAND, NOW);
+    expect(revalidateTag).toHaveBeenCalledWith(`link-page:${BRAND}`, { expire: 0 });
 
     expect(result).toEqual({ filesDeleted: 5, loginsDeleted: 1, loginsNotDeleted: [] });
     // Clicks and page views have no foreign key to the brand; only this brand's go.

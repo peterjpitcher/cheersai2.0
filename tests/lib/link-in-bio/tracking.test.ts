@@ -12,11 +12,11 @@ vi.mock('@/lib/supabase/service', () => ({
   tryCreateServiceSupabaseClient: () => db.client,
   createServiceSupabaseClient: () => ({ rpc }),
 }));
-const requestHeaders = vi.fn(async () => new Headers({ 'x-forwarded-for': '203.0.113.7', 'x-real-ip': '203.0.113.7' }));
-vi.mock('next/headers', () => ({ headers: () => requestHeaders() }));
 
-const { trackTileClick } = await import('@/lib/link-in-bio/click-tracking');
-const { recordPageView } = await import('@/lib/link-in-bio/tracking');
+const { recordPageView, recordTap } = await import('@/lib/link-in-bio/tracking');
+
+const trackTileClick = (slug: string, id: string, referrer: string | null) =>
+  recordTap({ slug, kind: 'tile', id, referrer, ip: '203.0.113.7' });
 
 const viewPage = (slug: string) => recordPageView({ slug, referrer: null, ip: '203.0.113.7' });
 
@@ -41,14 +41,21 @@ beforeEach(() => {
 });
 
 describe('counting taps and views', () => {
-  it("counts a tap on the page's own tile and a view, with a capped referrer", async () => {
-    await trackTileClick('brand-a', TILE_A, 'r'.repeat(900));
+  it("counts a tap on the page's own tile and a view, keeping only where they came from", async () => {
+    await trackTileClick('brand-a', TILE_A, 'https://l.instagram.com/?u=secret&e=1');
     await viewPage('brand-a');
 
     expect(db.writes.map((write) => write.table)).toEqual(['link_in_bio_clicks', 'link_in_bio_page_views']);
-    expect(db.writes[0]?.row).toMatchObject({ profile_id: 'profile-a', tile_id: TILE_A });
-    expect(String(db.writes[0]?.row.referrer)).toHaveLength(500);
+    expect(db.writes[0]?.row).toMatchObject({ profile_id: 'profile-a', tile_id: TILE_A, referrer: 'l.instagram.com' });
   });
+
+  it.each(['not an address', 'android-app://com.instagram.android', 'javascript:alert(1)', '', `https://${'a.'.repeat(200)}example/`])(
+    'stores no referrer for %j',
+    async (referrer) => {
+      await recordPageView({ slug: 'brand-a', referrer, ip: '203.0.113.7' });
+      expect(db.writes[0]?.row.referrer).toBeNull();
+    },
+  );
 
   it("does not count another brand's tile on this page", async () => {
     await trackTileClick('brand-a', TILE_B, null);
@@ -81,10 +88,7 @@ describe('counting taps and views', () => {
   it.each([
     ['the limiter cannot answer', () => rpc.mockResolvedValue({ data: null, error: { message: 'down' } })],
     ['the database is down', () => db.fail('link_in_bio_profiles')],
-    ['the request cannot be read and the limiter throws', () => {
-      requestHeaders.mockRejectedValueOnce(new Error('no request'));
-      rpc.mockRejectedValue(new Error('down'));
-    }],
+    ['the limiter throws', () => rpc.mockRejectedValue(new Error('down'))],
   ])('skips the count without an error when %s', async (_when, breakIt) => {
     breakIt();
     await expect(trackTileClick('brand-a', TILE_A, null)).resolves.toBeUndefined();

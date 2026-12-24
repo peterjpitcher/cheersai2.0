@@ -106,6 +106,8 @@ export function ProfileForm({ profile, onProfileChange }: ProfileFormProps) {
       displayName: formValues.displayName || null,
       bio: formValues.bio || null,
       theme: {
+        // Settings this editor has no field for are kept.
+        ...(profile?.theme ?? {}),
         primaryColor: formValues.primaryColor,
         secondaryColor: formValues.secondaryColor,
         quickActionLayout: formValues.quickActionLayout,

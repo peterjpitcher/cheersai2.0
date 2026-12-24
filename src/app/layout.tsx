@@ -2,8 +2,6 @@ import type { Metadata } from "next";
 import "./globals.css";
 import localFont from "next/font/local";
 
-import { AppProviders } from "@/components/providers/app-providers";
-
 // IBM Plex is bundled with the app (src/app/fonts, OFL licence, from
 // @fontsource 5.3.0, latin subset) rather than fetched from Google Fonts at
 // build time: Google intermittently returned font links next/font/google could
@@ -11,6 +9,8 @@ import { AppProviders } from "@/components/providers/app-providers";
 const ibmPlexSans = localFont({
   variable: "--font-ibm-plex-sans",
   display: "swap",
+  // Not preloaded: the public link page uses the phone's own fonts.
+  preload: false,
   src: [
     { path: "./fonts/ibm-plex-sans-latin-400-normal.woff2", weight: "400", style: "normal" },
     { path: "./fonts/ibm-plex-sans-latin-500-normal.woff2", weight: "500", style: "normal" },
@@ -22,6 +22,7 @@ const ibmPlexSans = localFont({
 const ibmPlexMono = localFont({
   variable: "--font-ibm-plex-mono",
   display: "swap",
+  preload: false,
   src: [
     { path: "./fonts/ibm-plex-mono-latin-400-normal.woff2", weight: "400", style: "normal" },
     { path: "./fonts/ibm-plex-mono-latin-500-normal.woff2", weight: "500", style: "normal" },
@@ -56,7 +57,8 @@ export default function RootLayout({
         <link rel="preconnect" href={process.env.NEXT_PUBLIC_SUPABASE_URL ?? ''} />
       </head>
       <body className="antialiased font-sans">
-        <AppProviders>{children}</AppProviders>
+        {/* The signed-in app adds its providers in (app)/layout, so public pages stay light. */}
+        {children}
       </body>
     </html>
   );

@@ -33,7 +33,8 @@ export type AuthRateLimitAction =
   | 'venue_closure_attempt'
   | 'tournament_feed'
   | 'booking_key_failure'
-  | 'link_in_bio_tracking';
+  | 'link_in_bio_tracking'
+  | 'link_in_bio_picture';
 
 type LimitScope = 'email_ip' | 'email' | 'ip' | 'site' | 'user' | 'account';
 
@@ -116,6 +117,9 @@ export const AUTH_RATE_LIMIT_RULES: Record<AuthRateLimitAction, readonly LimitRu
   // Public link-in-bio taps and page views counted from one address. A visitor
   // over the limit, or a limiter that cannot answer, only means no count.
   link_in_bio_tracking: [{ scope: 'ip', limit: 60, windowSeconds: 60 }],
+  // Public page pictures made from scratch (cached copies never count). Set
+  // high: many phones can share one mobile address.
+  link_in_bio_picture: [{ scope: 'ip', limit: 600, windowSeconds: 60 }],
 };
 
 export type AuthRateLimitDecision =

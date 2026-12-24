@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+import { expireLinkPage } from '@/lib/link-in-bio/cache';
 import { countCampaignsThatCanSpend } from '@/lib/campaigns/live-spend';
 import { MEDIA_BUCKET } from '@/lib/constants';
 import { deleteMetaAdAccountTokens } from '@/lib/meta/ad-account-tokens';
@@ -148,6 +149,7 @@ export async function offboardBrand(
     .update({ archived_at: nowIso, offboarded_at: nowIso, purge_after: purgeAfter, booking_ingest_secret: null, booking_ingest_secret_hash: null })
     .eq('id', accountId);
   if (archiveError) throw new Error(`accounts update failed: ${archiveError.message}`);
+  expireLinkPage(accountId);
 
   return { postsStopped: stopped?.length ?? 0, connectionsRevoked: connectionIds.length, purgeAfter };
 }
@@ -330,6 +332,7 @@ export async function purgeBrand(
   // Every other brand table cascades from accounts.
   const { error: deleteError } = await service.from('accounts').delete().eq('id', accountId);
   if (deleteError) throw new Error(`accounts delete failed: ${deleteError.message}`);
+  expireLinkPage(accountId);
 
   // The brand is gone, so a retry cannot reach these logins: report any that
   // fail, with the reason, instead of throwing (see the runbook).

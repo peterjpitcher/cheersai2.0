@@ -149,6 +149,8 @@ export interface PublicWebsiteEvent {
   name: string;
   startsAt: string;
   status: string | null;
+  /** No places left, so a later date is offered first where there is one. */
+  soldOut?: boolean;
   categoryLabel: string | null;
   summary: string | null;
   imageUrl: string | null;

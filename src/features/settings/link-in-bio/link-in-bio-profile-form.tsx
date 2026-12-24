@@ -22,6 +22,8 @@ import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { MediaFrameImage, resolveMediaPlacement } from "@/components/media/media-frame";
 import { MediaUploadPanel } from "@/features/library/media-upload-panel";
+import { PRIMARY_ACTIONS, TAP_KIND_LABELS, type PrimaryAction } from "@/lib/link-in-bio/actions";
+import { contrastRatio } from "@/lib/link-in-bio/colours";
 import { suggestSlug } from "@/lib/link-in-bio/validation";
 
 const DEFAULT_PRIMARY = "#005131";
@@ -69,6 +71,7 @@ function getProfileFormDefaultValues(
       primaryColor: profileTheme?.primaryColor ?? DEFAULT_PRIMARY,
       secondaryColor: profileTheme?.secondaryColor ?? DEFAULT_SECONDARY,
       quickActionLayout,
+      primaryAction: PRIMARY_ACTIONS.find((action): action is PrimaryAction => action === profileTheme?.primaryAction) ?? "book",
     },
     phoneNumber: profile?.phoneNumber ?? undefined,
     whatsappNumber: profile?.whatsappNumber ?? undefined,
@@ -121,6 +124,8 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
     () => imageAssets.find((asset) => asset.storagePath === selectedLogoRef),
     [imageAssets, selectedLogoRef],
   );
+  const [primaryColour, secondaryColour] = useWatch({ control: form.control, name: ["theme.primaryColor", "theme.secondaryColor"] });
+  const coloursTooClose = contrastRatio(primaryColour ?? DEFAULT_PRIMARY, secondaryColour ?? DEFAULT_SECONDARY) < 3;
   const logoPreviewUrl = selectedLogo?.previewUrl
     ?? (typeof selectedLogoRef === "string" && /^https?:\/\//i.test(selectedLogoRef) ? selectedLogoRef : undefined);
   const selectedHero = useMemo(
@@ -343,6 +348,24 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
             {form.formState.errors.theme?.secondaryColor ? (
               <p className="text-xs" style={{ color: "var(--c-claret)" }}>{form.formState.errors.theme.secondaryColor.message}</p>
             ) : null}
+          </div>
+          {coloursTooClose ? (
+            <p className="text-xs sm:col-span-2" role="status" style={{ color: "var(--c-claret)" }}>
+              These two colours are close, so the buttons may not stand out. The text colour is chosen for you and stays readable.
+            </p>
+          ) : null}
+          <div className="space-y-2 sm:col-span-2">
+            <label htmlFor="link-page-main-button" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Main button</label>
+            <select
+              id="link-page-main-button"
+              className="min-h-11 w-full px-3 py-2 text-sm focus:outline-none"
+              style={inputStyle}
+              {...form.register("theme.primaryAction")}
+            >
+              {PRIMARY_ACTIONS.map((action) => (
+                <option key={action} value={action}>{TAP_KIND_LABELS[action]}</option>
+              ))}
+            </select>
           </div>
           <div className="space-y-2 sm:col-span-2">
             <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Quick action layout</label>

@@ -3,41 +3,8 @@
 // (textOverride set, proximity label null) on a campaign card. Previously
 // the gate required both `bannerConfig` AND `bannerLabel`, which silently
 // hid override-only banners that the planner preview happily showed.
-import { afterEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-
-// The tile tracker calls a server action; the component test does not need it.
-vi.mock('@/lib/link-in-bio/click-tracking', () => ({ trackTileClick: vi.fn() }));
-
-// Stub next/image — we only care that it renders an <img>. We deliberately
-// drop next/image-only props (`priority`, `unoptimized`, `sizes`) to avoid
-// React DOM warnings about unknown boolean attributes.
-vi.mock('next/image', () => ({
-  default: (props: Record<string, unknown>) => {
-    const { src, alt, width, height, className } = props as {
-      src: string;
-      alt: string;
-      width?: number;
-      height?: number;
-      className?: string;
-    };
-    return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={src}
-        alt={alt}
-        width={width}
-        height={height}
-        className={className}
-      />
-    );
-  },
-}));
-
-// The refresh timer fires intervals — stub it for determinism.
-vi.mock('./link-in-bio-refresh-timer', () => ({
-  LinkInBioRefreshTimer: () => null,
-}));
 
 import { LinkInBioPublicPage } from './link-in-bio-public-page';
 import type { PublicLinkInBioPageData, PublicWebsiteEvent } from '@/lib/link-in-bio/types';
@@ -115,11 +82,7 @@ describe('<LinkInBioPublicPage /> banner rendering [G1]', () => {
 
     render(<LinkInBioPublicPage data={data} />);
 
-    // BannerOverlay renders the label repeated with " · " separators so the
-    // strip overflows on both ends. Assert via the aria-label (which is the
-    // single un-repeated label) and check repetition in textContent.
-    const span = screen.getByLabelText('BANK HOLIDAY');
-    expect(span.textContent).toMatch(/BANK HOLIDAY · BANK HOLIDAY/);
+    expect(screen.getByText('BANK HOLIDAY')).toBeInTheDocument();
   });
 
   it('renders the proximity label when bannerLabel is set and override is empty', () => {
@@ -136,8 +99,8 @@ describe('<LinkInBioPublicPage /> banner rendering [G1]', () => {
 
     render(<LinkInBioPublicPage data={data} />);
 
-    const span = screen.getByLabelText('TODAY');
-    expect(span.textContent).toMatch(/TODAY · TODAY/);
+    // One label, not one on the picture and another beside it.
+    expect(screen.getAllByText('TODAY')).toHaveLength(1);
   });
 
   it('does not render a banner when bannerConfig is null', () => {
@@ -146,9 +109,10 @@ describe('<LinkInBioPublicPage /> banner rendering [G1]', () => {
       bannerLabel: null,
     });
 
-    const { container } = render(<LinkInBioPublicPage data={data} />);
+    data.campaigns[0]!.bannerLabel = 'TODAY';
+    render(<LinkInBioPublicPage data={data} />);
 
-    expect(container.querySelector('[data-banner-overlay]')).toBeNull();
+    expect(screen.queryByText('TODAY')).not.toBeInTheDocument();
   });
 
   it('renders the configured logo', () => {
@@ -162,60 +126,22 @@ describe('<LinkInBioPublicPage /> banner rendering [G1]', () => {
     render(<LinkInBioPublicPage data={data} />);
 
     expect(screen.getByAltText('Demo logo')).toHaveAttribute('src', 'https://mock.supabase.co/logo.png');
-    expect(screen.queryByRole('heading', { name: 'Demo' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Demo' })).toHaveClass('sr-only');
   });
 
-  it('lets the menu quick action span both columns by default', () => {
-    const data = buildData({
-      bannerConfig: null,
-      bannerLabel: null,
-    });
-    data.profile.phoneNumber = '01753 682707';
-    data.profile.directionsUrl = 'https://maps.example.com';
-    data.profile.whatsappNumber = '+441753682707';
+  it.each([
+    [undefined, 'grid-cols-3'],
+    ['single', 'grid-cols-1'],
+  ])('lays out the other actions for the %s setting', (quickActionLayout, columns) => {
+    const data = buildData({});
+    data.campaigns = [];
+    data.profile.theme = { quickActionLayout: quickActionLayout as 'single' | undefined };
     data.profile.bookingUrl = 'https://example.com/book';
     data.profile.menuUrl = 'https://example.com/menu';
 
     render(<LinkInBioPublicPage data={data} />);
 
-    const menuLink = screen.getByRole('link', { name: /see our menu/i });
-    expect(menuLink.parentElement).toHaveClass('grid-cols-2');
-    expect(menuLink).toHaveClass('col-span-2');
-  });
-
-  it('renders quick actions in one column when configured', () => {
-    const data = buildData({
-      bannerConfig: null,
-      bannerLabel: null,
-    });
-    data.profile.theme = { quickActionLayout: 'single' };
-    data.profile.phoneNumber = '01753 682707';
-    data.profile.menuUrl = 'https://example.com/menu';
-
-    render(<LinkInBioPublicPage data={data} />);
-
-    const menuLink = screen.getByRole('link', { name: /see our menu/i });
-    expect(menuLink.parentElement).toHaveClass('grid-cols-1');
-    expect(menuLink).not.toHaveClass('col-span-2');
-  });
-
-  it('renders story-shaped campaign media in a story frame', () => {
-    const data = buildData({
-      bannerConfig: null,
-      bannerLabel: null,
-      media: {
-        url: 'https://mock.supabase.co/story.jpg',
-        mediaType: 'image',
-        shape: 'story',
-      },
-    });
-
-    render(<LinkInBioPublicPage data={data} />);
-
-    const frame = screen.getByAltText('Spring Special').closest('[data-media-placement]');
-    expect(frame).toHaveAttribute('data-media-placement', 'story');
-    expect(frame).toHaveAttribute('data-media-size', 'fluid');
-    expect(frame).toHaveClass('aspect-[9/16]');
+    expect(screen.getByRole('link', { name: /see our menu/i }).parentElement).toHaveClass(columns);
   });
 });
 
@@ -252,7 +178,9 @@ describe('<LinkInBioPublicPage /> times on the London clock', () => {
     // <div>s (the "Event" badge and the no-picture placeholder).
     const timings = Array.from(
       container.querySelectorAll('p > svg.lucide-calendar-days, span > svg.lucide-calendar-days'),
-    ).map((icon) => icon.parentElement?.textContent?.trim() ?? '');
+    ).map((icon) => icon.parentElement?.textContent?.trim() ?? '')
+      // A row with no picture shows the same icon with no words beside it.
+      .filter(Boolean);
     cleanup();
     return timings;
   }

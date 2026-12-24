@@ -1,2 +1,3 @@
 export { LinkInBioPublicPage } from "./link-in-bio-public-page";
-export { ClickTracker } from "./click-tracker";
+export { LiveCampaigns, LiveEvents } from "./live-sections";
+export { TapCounter } from "./tap-counter";
