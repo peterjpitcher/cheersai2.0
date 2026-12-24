@@ -12,6 +12,11 @@ vi.mock('@/lib/publishing/queue', () => ({
   enqueueAndDispatch: vi.fn().mockResolvedValue({ jobId: 'job-1', dispatched: false }),
 }));
 
+// These tests are about the posts themselves; the connection check has its own.
+vi.mock('@/lib/publishing/preflight', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/publishing/preflight')>()),
+  getMetaConnectionIssues: async () => [],
+}));
 vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
 }));

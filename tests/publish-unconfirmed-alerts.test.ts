@@ -70,6 +70,11 @@ describe.each(['uncertain', 'failed'])('an unconfirmed send stored as %s', (stat
   });
 });
 
+it('shows the owner the too-late reason as it is', () => {
+  expect(publishFailureText({ error: 'The post was more than a day late, so it was not sent.', platform: 'facebook' }))
+    .toBe('The post was more than a day late, so it was not sent.');
+});
+
 it('treats an unconfirmed post as in flight, so it is not queued again', () => {
   expect(isInFlightStatus('uncertain')).toBe(true);
 });
@@ -98,6 +103,10 @@ describe('the sender being on another version', () => {
 
     db.tables.admin_audit = [{ action: 'operator_publish_queue_version_alert', created_at: minutes(16).toISOString() }];
     await expect(watchPublishQueueVersion(client, minutes(30))).resolves.toBe('already_alerted');
+
+    // The same mismatch is told once, however long it lasts.
+    await expect(watchPublishQueueVersion(client, minutes(600))).resolves.toBe('already_alerted');
+    expect(sendEmail).toHaveBeenCalledOnce();
 
     await record('new', minutes(31));
     await expect(watchPublishQueueVersion(client, minutes(90))).resolves.toBe('healthy');

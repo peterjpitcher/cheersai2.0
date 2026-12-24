@@ -55,12 +55,16 @@ describe("PublishQueueWorker — F3 label compute throw", () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        // The post is due: a feed post a day past its time is not sent.
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2026-04-29T08:00:00.000+01:00"));
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         worker = new TestWorker(config, mockSupabase as any);
         mockSupabase.rpc.mockResolvedValue({ data: { context: "test" }, error: null });
     });
 
     afterEach(() => {
+        vi.useRealTimers();
         vi.restoreAllMocks();
     });
 

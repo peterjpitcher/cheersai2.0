@@ -88,7 +88,20 @@ const slot = {
   mediaIds: ['art-1'],
 };
 
+/** Facebook and Instagram connected and working, so a batch gets past the connection check. */
+const connected = ['facebook', 'instagram'].map((provider) => ({
+  id: `conn-${provider}`,
+  account_id: 'acc-1',
+  provider,
+  status: 'active',
+  access_token: 'token',
+  token_expires_at: null,
+  expires_at: null,
+  metadata: { pageId: '1', igBusinessId: '2' },
+}));
+
 const library = {
+  social_connections: connected,
   media_assets: [{ id: 'art-1', account_id: 'acc-1', media_type: 'image', derived_variants: { story: 'derived/art-1/story.jpg' } }],
   campaigns: [
     { id: 'camp-own', account_id: 'acc-1', campaign_type: 'event' },
@@ -173,6 +186,44 @@ describe('scheduleContentBatch with an existing campaign', () => {
     expect(result.error).toBe('We could not schedule your posts, so nothing was scheduled. Please try again.');
     expect(writes.some((write) => write.table === 'content_items' && write.op === 'delete')).toBe(true);
     expect(writes.some((write) => write.table === 'campaigns' && write.op === 'delete')).toBe(false);
+  });
+});
+
+describe('scheduleContentBatch and the checks every other path makes', () => {
+  const schedule = (db: SupabaseClient, extra: Record<string, unknown> = {}) =>
+    scheduleContentBatch(db, 'acc-1', {
+      contentType: 'event',
+      brief: eventBrief,
+      selectedMediaIds: [],
+      slotCopies: [slot],
+      platforms: ['facebook'],
+      mode: 'schedule',
+      existingCampaignId: 'camp-own',
+      ...extra,
+    });
+
+  it('refuses a Facebook post when Facebook is not connected, writing nothing', async () => {
+    const { db, writes } = fakeDb({ ...library, social_connections: [] });
+
+    const result = await schedule(db);
+
+    expect(result.error).toBe('Connect Facebook before scheduling this post.');
+    expect(writes).toEqual([]);
+  });
+
+  it('times a "post now" batch by the server, not by when the words were written', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-09T08:00:00.000Z'));
+    const { db, writes } = fakeDb(library);
+
+    await schedule(db, { mode: 'queue_now', slotCopies: [{ ...slot, scheduledAt: '2026-11-01T11:00:00.000Z' }] });
+
+    const items = writes.find((write) => write.table === 'content_items' && write.op === 'insert')?.payload as Row[];
+    expect(items.every((item) => item.scheduled_for === '2026-11-09T08:00:00.000Z')).toBe(true);
+    expect(enqueueAndDispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ scheduledAt: new Date('2026-11-09T08:00:00.000Z') }),
+    );
+    vi.useRealTimers();
   });
 });
 

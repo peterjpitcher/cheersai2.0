@@ -35,6 +35,7 @@ function recordingDb({
   const from = (table: string) => {
     tables.push(table);
     let data: Row[] = table === 'media_assets' ? media : [];
+    let provider = '';
     const write = (next: Row | Row[]) => {
       const rows = Array.isArray(next) ? next : [next];
       writes.push({ table, rows });
@@ -43,6 +44,11 @@ function recordingDb({
     };
     const single = async () => {
       if (table === 'accounts') return { data: { linkedin_enabled: switchedOn, pinterest_enabled: switchedOn }, error: null };
+      // Facebook and Instagram are connected and working throughout.
+      if (table === 'social_connections' && (provider === 'facebook' || provider === 'instagram')) {
+        const row = { id: `conn-${provider}`, status: 'active', access_token: 'token', metadata: { pageId: '1', igBusinessId: '2' } };
+        return { data: row, error: null };
+      }
       if (table === 'social_connections') {
         if (connectionLookupFails) return { data: null, error: { message: 'boom' } };
         const row = { id: 'conn-1', status: connection, platform_account_id: 'org-1', metadata: { defaultBoardId: board } };
@@ -54,7 +60,10 @@ function recordingDb({
     };
     const builder = {
       select: () => builder,
-      eq: () => builder,
+      eq: (column: string, value: string) => {
+        if (column === 'provider') provider = value;
+        return builder;
+      },
       in: () => builder,
       returns: () => builder,
       delete: () => builder,
@@ -153,13 +162,15 @@ describe('a LinkedIn or Pinterest post before the brand has connected', () => {
     vi.restoreAllMocks();
   });
 
-  it('asks nothing extra for a Facebook and Instagram batch', async () => {
+  it('asks only about the two connections for a Facebook and Instagram batch', async () => {
     const { db, tables } = recordingDb({ connection: null, media: [IMAGE] });
 
     const result = await scheduleContentBatch(db, 'acc-1', batch(['facebook', 'instagram'], { mediaIds: ['image-1'] }));
 
     expect(result.success).toBe(true);
-    expect(tables).toEqual(['media_assets', 'content_items', 'content_variants', 'content_media_attachments']);
+    expect(tables).toEqual([
+      'social_connections', 'social_connections', 'media_assets', 'content_items', 'content_variants', 'content_media_attachments',
+    ]);
   });
 });
 

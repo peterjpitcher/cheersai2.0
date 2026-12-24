@@ -9,6 +9,10 @@ import {
 } from "../_shared/publish-unconfirmed.ts";
 import { legacyTournamentContentIssue } from "./tournament-freshness.ts";
 import { decryptVaultToken } from "./vault-decrypt.ts";
+import {
+    BRAND_POOL_SIZE, CLAIM_WINDOW_MS, EMAIL_TIMEOUT_MS, isTimeout, LATE_LIMIT_MS, PROBE_TIMEOUT_MS,
+    RENDER_TIMEOUT_MS, RESULT_WRITE_PAUSE_MS, STUCK_AFTER_MINUTES, timedFetch, TOO_LATE_MESSAGE,
+} from "./limits.ts";
 import { publishToFacebook } from "./providers/facebook.ts";
 import { publishToInstagram } from "./providers/instagram.ts";
 import { resolveConnectionMetadata } from "./metadata.ts";
@@ -194,15 +198,25 @@ function isProvablyRefused(graph: MetaGraphErrorDetails | null): boolean {
     return status !== null && status >= 400 && status < 500 && status !== 408 && ![-1, 1, 2].includes(graph?.code ?? 0);
 }
 
+/** What is kept on a job when Meta accepted the post and the result would not save. */
+function unsavedReference(response: ProviderPublishResult) {
+    return {
+        externalId: response.externalId,
+        publishedAt: response.publishedAt,
+        detail: "Posted, but the result could not be saved",
+    };
+}
+
 /** How far a claimed job got, kept on the job so a run that dies can be read back. */
 function sendStage(providerResponse: unknown): string | null {
     const send = (providerResponse as { send?: { stage?: unknown } } | null)?.send;
     return typeof send?.stage === "string" ? send.stage : null;
 }
 
-/** A job claimed longer ago than this has no run left working on it. */
-const STUCK_AFTER_MINUTES = 15;
 const RESULT_WRITE_ATTEMPTS = 3;
+const JOB_PAGE_SIZE = 50;
+/** A backstop, far above any real backlog. */
+const MAX_JOB_PAGES = 40;
 
 const SUPPORTED_PUBLISH_PLATFORMS = new Set<ProviderPlatform>(["facebook", "instagram"]);
 
@@ -464,7 +478,7 @@ async function resolveAndRenderBanner(params: {
 
     let renderResp: Response;
     try {
-        renderResp = await fetch(renderEndpoint.url, {
+        renderResp = await timedFetch(renderEndpoint.url, {
             method: "POST",
             headers: {
                 authorization: `Bearer ${renderEndpoint.secret}`,
@@ -476,8 +490,10 @@ async function resolveAndRenderBanner(params: {
                 label: labelToShow,
                 storyPrompt,
             }),
-        });
+        }, RENDER_TIMEOUT_MS);
     } catch (err) {
+        // Left as it is, so the job is retried rather than failed.
+        if (isTimeout(err)) throw err;
         const message = err instanceof Error ? err.message : "render endpoint unreachable";
         throw new Error(`BANNER_RENDER_FAILED: ${message}`);
     }
@@ -586,6 +602,8 @@ export function createDefaultConfig(): PublishWorkerConfig {
 export class PublishQueueWorker {
     private supabase: SupabaseClient;
     private config: PublishWorkerConfig;
+    /** Accepted posts waiting to be written down again at the end of the run. */
+    private unsaved: Array<{ jobId: string; content: ContentRow; response: ProviderPublishResult }> = [];
 
     constructor(config: PublishWorkerConfig, supabaseClient?: SupabaseClient) {
         this.config = config;
@@ -773,7 +791,7 @@ export class PublishQueueWorker {
         content: ContentRow,
         reference: Record<string, unknown>,
         claimedAt?: string,
-    ) {
+    ): Promise<boolean> {
         const nowIso = new Date().toISOString();
         const write = (status: "uncertain" | "failed") => {
             const update = this.supabase
@@ -800,9 +818,10 @@ export class PublishQueueWorker {
         }
         if (error) {
             console.error(`[publish-queue] failed to mark job ${jobId} unconfirmed`, error);
-            return;
+            return false;
         }
-        if (!data?.length) return;
+        // No row: the job has moved on, so there is nothing left to record.
+        if (!data?.length) return true;
 
         console.error(`[publish-queue] could not confirm the send for job ${jobId}`, reference);
         // "publishing" keeps the post from being edited, deleted or sent again.
@@ -817,6 +836,7 @@ export class PublishQueueWorker {
             `Publish unconfirmed on ${content.platform} (${content.placement})`,
             `<p>We could not confirm whether content (${content.id}) reached <strong>${content.platform} ${content.placement}</strong>. It will not be sent again until the owner answers on the post.</p>`,
         );
+        return true;
     }
 
     /** Moves a post on only while it is still in one of the expected states. */
@@ -832,6 +852,7 @@ export class PublishQueueWorker {
     }
 
     async processDueJobs(source = "unknown"): Promise<PublishRunResult> {
+        const startedAt = Date.now();
         // Only what is due by now is selected: nothing is sent before its planned time.
         const nowIso = new Date().toISOString();
         const warnings = [
@@ -841,7 +862,7 @@ export class PublishQueueWorker {
 
         const { data: jobs, error } = await this.supabase
             .from("publish_jobs")
-            .select("id, content_item_id, variant_id, status, next_attempt_at, attempt, placement")
+            .select("id, content_item_id, variant_id, status, next_attempt_at, attempt, placement, account_id")
             .eq("status", "queued")
             .lte("next_attempt_at", nowIso)
             .order("next_attempt_at", { ascending: true })
@@ -856,21 +877,61 @@ export class PublishQueueWorker {
             return this.finishRun(source, warnings, { processed: 0 });
         }
 
-        let processed = 0;
-        const results: NonNullable<PublishRunResult["results"]> = [];
-
-        for (const job of jobs) {
-            try {
-                await this.handleJob(job);
-                processed += 1;
-                results.push({ id: job.id, status: 'processed' });
-            } catch (err) {
-                console.error(`[publish-queue] unexpected error handling job ${job.id}`, err);
-                results.push({ id: job.id, status: 'error', error: err });
-            }
-        }
+        const results = await this.sendInLanes(jobs as PublishJobRow[], startedAt + CLAIM_WINDOW_MS);
+        await this.saveUnsavedResults();
+        const processed = results.filter((result) => result.status === "processed").length;
 
         return this.finishRun(source, warnings, { processed, results });
+    }
+
+    /**
+     * Brands send alongside each other, a few at a time; one brand's jobs go one
+     * after another, in order. Nothing is claimed after `claimUntil`.
+     */
+    private async sendInLanes(jobs: PublishJobRow[], claimUntil: number): Promise<NonNullable<PublishRunResult["results"]>> {
+        const lanes = new Map<string, PublishJobRow[]>();
+        for (const job of jobs) {
+            // Jobs with no brand id share a lane, so they never overlap.
+            const brand = (job as { account_id?: string | null }).account_id ?? "";
+            lanes.set(brand, [...(lanes.get(brand) ?? []), job]);
+        }
+
+        const waiting = [...lanes.values()];
+        const results: NonNullable<PublishRunResult["results"]> = [];
+        const sendNextLanes = async () => {
+            for (let lane = waiting.shift(); lane; lane = waiting.shift()) {
+                for (const job of lane) {
+                    if (Date.now() > claimUntil) return;
+                    try {
+                        await this.handleJob(job);
+                        results.push({ id: job.id, status: "processed" });
+                    } catch (err) {
+                        console.error(`[publish-queue] unexpected error handling job ${job.id}`, err);
+                        results.push({ id: job.id, status: "error", error: err });
+                    }
+                }
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(BRAND_POOL_SIZE, waiting.length) }, sendNextLanes));
+        return results;
+    }
+
+    /** A post Meta accepted that could not be written down earlier in this run. */
+    private async saveUnsavedResults() {
+        for (const { jobId, content, response } of this.unsaved.splice(0)) {
+            const nowIso = new Date().toISOString();
+            if (await this.markJobSucceeded(jobId, response, nowIso)) {
+                await this.markContentStatus(content.id, "posted", nowIso);
+                continue;
+            }
+            if (await this.markUnconfirmed(jobId, content, unsavedReference(response))) continue;
+            // Nothing could be written: the platform's id goes to the operator, or it is lost.
+            console.error(`[publish-queue] post accepted but never recorded`, { jobId, externalId: response.externalId });
+            await this.sendEmailNotification(
+                `Posted but not recorded on ${content.platform} (${content.placement})`,
+                `<p>${content.platform} accepted content (${content.id}) as ${response.externalId}, but job ${jobId} could not be updated. Do not send it again.</p>`,
+            );
+        }
     }
 
     /** The heartbeat means "a run succeeded", so it is written last and only for a clean run. */
@@ -901,28 +962,57 @@ export class PublishQueueWorker {
     }
 
     protected async ensureJobsForScheduledContent(windowIso: string, nowIso: string): Promise<string | void> {
-        const { data: scheduledContent, error } = await this.supabase
-            .from("content_items")
-            .select("id, account_id, platform, scheduled_for, placement")
-            .in("status", ["scheduled", "queued"])
-            .is("deleted_at", null)
-            .lte("scheduled_for", windowIso)
-            // App-sent platforms are left out here so they cannot use up the 50.
-            // A plain NOT IN would also drop rows with no platform, hence the or().
-            .or(`platform.is.null,platform.not.in.(${[...APP_SENT_PLATFORMS].join(",")})`)
-            .limit(50)
-            .returns<ScheduledContentRow[]>();
+        // Every due post is looked at, oldest first, a page at a time: ones that
+        // already have a job (held ones stay for weeks) must not hide the rest.
+        const due: ScheduledContentRow[] = [];
+        const withoutJob: ScheduledContentRow[] = [];
+        for (let page = 0; page < MAX_JOB_PAGES; page += 1) {
+            const { data, error } = await this.supabase
+                .from("content_items")
+                .select("id, account_id, platform, scheduled_for, placement")
+                .in("status", ["scheduled", "queued"])
+                .is("deleted_at", null)
+                .lte("scheduled_for", windowIso)
+                // App-sent platforms are left out here.
+                // A plain NOT IN would also drop rows with no platform, hence the or().
+                .or(`platform.is.null,platform.not.in.(${[...APP_SENT_PLATFORMS].join(",")})`)
+                .order("scheduled_for", { ascending: true })
+                .order("id", { ascending: true })
+                .range(page * JOB_PAGE_SIZE, (page + 1) * JOB_PAGE_SIZE - 1)
+                .returns<ScheduledContentRow[]>();
 
-        if (error) {
-            console.error("[publish-queue] failed to load scheduled content", error);
-            return "Could not load scheduled content";
+            if (error) {
+                console.error("[publish-queue] failed to load scheduled content", error);
+                return "Could not load scheduled content";
+            }
+            const rows = (data ?? []) as ScheduledContentRow[];
+            if (!rows.length) break;
+            due.push(...rows);
+
+            const supported = rows.filter((row) => isSupportedPublishPlatform(row.platform));
+            if (supported.length) {
+                const { data: jobs, error: jobsError } = await this.supabase
+                    .from("publish_jobs")
+                    .select("content_item_id")
+                    .in("content_item_id", supported.map((row) => row.id));
+                if (jobsError) {
+                    console.error("[publish-queue] failed to load existing publish jobs", jobsError);
+                    return "Could not load existing publish jobs";
+                }
+                const withJob = new Set(((jobs ?? []) as Array<{ content_item_id: string }>).map((job) => job.content_item_id));
+                withoutJob.push(...supported.filter((row) => !withJob.has(row.id)));
+            }
+            if (rows.length < JOB_PAGE_SIZE) break;
+            if (page === MAX_JOB_PAGES - 1) {
+                console.warn(`[publish-queue] more than ${MAX_JOB_PAGES * JOB_PAGE_SIZE} due posts; the rest were not checked for jobs`);
+            }
         }
 
-        if (!scheduledContent?.length) {
+        if (!due.length) {
             return;
         }
 
-        const unsupportedContent = scheduledContent.filter(
+        const unsupportedContent = due.filter(
             (row: ScheduledContentRow) =>
                 !isSupportedPublishPlatform(row.platform) && !APP_SENT_PLATFORMS.has(row.platform),
         );
@@ -930,27 +1020,7 @@ export class PublishQueueWorker {
             await this.resolveUnsupportedScheduledContent(unsupportedContent, nowIso);
         }
 
-        const supportedContent = scheduledContent.filter(
-            (row: ScheduledContentRow) => isSupportedPublishPlatform(row.platform),
-        );
-        if (!supportedContent.length) {
-            return;
-        }
-
-        const contentIds = supportedContent.map((row: ScheduledContentRow) => row.id);
-        const { data: existingJobsRaw, error: existingError } = await this.supabase
-            .from("publish_jobs")
-            .select("content_item_id")
-            .in("content_item_id", contentIds);
-
-        if (existingError) {
-            console.error("[publish-queue] failed to load existing publish jobs", existingError);
-            return "Could not load existing publish jobs";
-        }
-
-        const existingJobs = (existingJobsRaw ?? []) as Array<{ content_item_id: string }>;
-        const existingIds = new Set(existingJobs.map((job: { content_item_id: string }) => job.content_item_id));
-        const missingContent = supportedContent.filter((row: ScheduledContentRow) => !existingIds.has(row.id));
+        const missingContent = withoutJob;
         if (!missingContent.length) {
             return;
         }
@@ -1003,6 +1073,7 @@ export class PublishQueueWorker {
             return;
         }
 
+        let inserted = jobRows.length;
         let { error: insertError } = await this.supabase
             .from("publish_jobs")
             .insert(jobRows);
@@ -1011,11 +1082,11 @@ export class PublishQueueWorker {
         // whole batch. Add them one at a time and pass over the ones that exist.
         if (insertError && (insertError as { code?: string }).code === "23505") {
             insertError = null;
+            inserted = 0;
             for (const row of jobRows) {
                 const { error: rowError } = await this.supabase.from("publish_jobs").insert(row);
-                if (rowError && (rowError as { code?: string }).code !== "23505") {
-                    insertError = rowError;
-                }
+                if (!rowError) inserted += 1;
+                else if ((rowError as { code?: string }).code !== "23505") insertError = rowError;
             }
         }
 
@@ -1023,7 +1094,7 @@ export class PublishQueueWorker {
             console.error("[publish-queue] failed to insert missing publish jobs", insertError);
             return "Could not create missing publish jobs";
         } else {
-            console.info(`[publish-queue] inserted ${jobRows.length} missing publish jobs`);
+            console.info(`[publish-queue] inserted ${inserted} missing publish jobs`);
         }
     }
 
@@ -1115,6 +1186,16 @@ export class PublishQueueWorker {
         return true;
     }
 
+    /**
+     * A call that timed out before anything was published is tried again in
+     * seconds, stories included. False when there is no attempt left or it was
+     * not a time-out, so the caller handles it as any other failure.
+     */
+    private async retriedAfterTimeout(job: PublishJobRow, attempt: number, now: Date, error: unknown): Promise<boolean> {
+        if (!isTimeout(error) || attempt >= this.config.retries.maxAttempts) return false;
+        return this.retryUnrecordedSend(job, attempt, now, this.extractErrorMessage(error));
+    }
+
     private async sendClaimedJob(job: PublishJobRow, currentAttempt: number, now: Date) {
         const nowIso = now.toISOString();
         const content = await this.loadContent(job.content_item_id);
@@ -1143,22 +1224,20 @@ export class PublishQueueWorker {
             return;
         }
 
-        if (content.placement === "story" && content.scheduled_for) {
-            const scheduledAt = new Date(content.scheduled_for);
-            if (Number.isFinite(scheduledAt.getTime())) {
-                const minutesLate = (now.getTime() - scheduledAt.getTime()) / (60 * 1000);
-                if (minutesLate > this.config.retries.storyGraceMinutes) {
-                    await this.handleFailure({
-                        jobId: job.id,
-                        content,
-                        attempt: currentAttempt,
-                        now,
-                        message: "Story missed its scheduled window",
-                        retryable: false,
-                    });
-                    return;
-                }
-            }
+        // Measured from the post's planned time, which an owner's "send it now" moves,
+        // not from the job's: a retry or a release from hold moves only the job.
+        const lateMs = content.scheduled_for ? now.getTime() - Date.parse(content.scheduled_for) : Number.NaN;
+        const isStory = content.placement === "story";
+        if (lateMs > (isStory ? this.config.retries.storyGraceMinutes * 60 * 1000 : LATE_LIMIT_MS)) {
+            await this.handleFailure({
+                jobId: job.id,
+                content,
+                attempt: currentAttempt,
+                now,
+                message: isStory ? "Story missed its scheduled window" : TOO_LATE_MESSAGE,
+                retryable: false,
+            });
+            return;
         }
 
         await this.logDbContext('before_variant_fetch', job.id, currentAttempt);
@@ -1259,6 +1338,7 @@ export class PublishQueueWorker {
             banneredPath = await this.renderBannerPreflight(content, variant);
         } catch (bannerError) {
             if (bannerError instanceof ReadError) throw bannerError;
+            if (await this.retriedAfterTimeout(job, currentAttempt, now, bannerError)) return;
             const message = bannerError instanceof Error
                 ? bannerError.message
                 : `BANNER_RENDER_FAILED: ${this.extractErrorMessage(bannerError)}`;
@@ -1345,14 +1425,6 @@ export class PublishQueueWorker {
             const message = this.extractErrorMessage(error);
             const graphError = getMetaGraphErrorDetails(error);
             const derivativeMissing = message.includes('Story derivative not available');
-            const connectionAction = await this.resolveConnectionActionForFailure({
-                content,
-                request,
-                message,
-                graphError,
-                nowIso,
-            });
-            const retryableInstagramStoryPublishError = this.isRetryableInstagramStoryPublishError(content, message, graphError, connectionAction);
             const mediaId = error && typeof error === "object" && "mediaId" in error
                 ? (error as { mediaId?: string }).mediaId
                 : undefined;
@@ -1360,8 +1432,10 @@ export class PublishQueueWorker {
             console.error(`[publish-queue] provider publish failed for ${content.id}`, {
                 message,
                 graphError: compactMetaGraphError(graphError),
-                connectionAction,
             });
+
+            // Nothing was published, so a time-out is safe to try again.
+            if (!publishing && !notRecorded && await this.retriedAfterTimeout(job, currentAttempt, now, error)) return;
 
             if (notRecorded && currentAttempt < this.config.retries.maxAttempts) {
                 await this.retryUnrecordedSend(job, currentAttempt, now, message);
@@ -1375,6 +1449,15 @@ export class PublishQueueWorker {
                 });
                 return;
             }
+
+            const connectionAction = await this.resolveConnectionActionForFailure({
+                content,
+                request,
+                message,
+                graphError,
+                nowIso,
+            });
+            const retryableInstagramStoryPublishError = this.isRetryableInstagramStoryPublishError(content, message, graphError, connectionAction);
 
             if (derivativeMissing) {
                 if (currentAttempt <= this.config.retries.maxVariantRetries) {
@@ -1445,12 +1528,13 @@ export class PublishQueueWorker {
                 await this.markContentStatus(content.id, "posted", nowIso);
                 return;
             }
+            if (write < RESULT_WRITE_ATTEMPTS) {
+                await new Promise((resolve) => setTimeout(resolve, RESULT_WRITE_PAUSE_MS));
+            }
         }
-        await this.markUnconfirmed(job.id, content, {
-            externalId: providerResponse.externalId,
-            publishedAt: providerResponse.publishedAt,
-            detail: "Posted, but the result could not be saved",
-        });
+        if (!(await this.markUnconfirmed(job.id, content, unsavedReference(providerResponse)))) {
+            this.unsaved.push({ jobId: job.id, content, response: providerResponse });
+        }
     }
 
     private async markPublishing(jobId: string, reference: Record<string, unknown>) {
@@ -1517,22 +1601,27 @@ export class PublishQueueWorker {
             return;
         }
 
-        const response = await fetch("https://api.resend.com/emails", {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${this.config.resendApiKey}`,
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-                from: this.config.resendFrom,
-                to: [this.config.alertEmail],
-                subject,
-                html,
-            }),
-        });
+        // An alert that cannot be sent must not undo the step that raised it.
+        try {
+            const response = await timedFetch("https://api.resend.com/emails", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${this.config.resendApiKey}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    from: this.config.resendFrom,
+                    to: [this.config.alertEmail],
+                    subject,
+                    html,
+                }),
+            }, EMAIL_TIMEOUT_MS);
 
-        if (!response.ok) {
-            console.error("[publish-queue] failed to send email", await response.text());
+            if (!response.ok) {
+                console.error("[publish-queue] failed to send email", await response.text());
+            }
+        } catch (error) {
+            console.error("[publish-queue] failed to send email", this.extractErrorMessage(error));
         }
     }
 
@@ -1658,7 +1747,7 @@ export class PublishQueueWorker {
         graphError?: MetaGraphErrorDetails | null;
     }> {
         try {
-            const response = await fetch(url);
+            const response = await timedFetch(url, {}, PROBE_TIMEOUT_MS);
             const payload = await response.json().catch(() => null);
             if (response.ok) {
                 return { ok: true, healthy: false, needsAction: false };

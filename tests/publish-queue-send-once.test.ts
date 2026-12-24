@@ -51,7 +51,12 @@ class Worker extends PublishQueueWorker {
 const workerFor = (db: ReturnType<typeof world>) => new Worker(createDefaultConfig(), db.client as never);
 const jobOf = (db: ReturnType<typeof world>) => db.tables.publish_jobs![0]!;
 const postOf = (db: ReturnType<typeof world>) => db.tables.content_items![0]!;
-const run = (db: ReturnType<typeof world>) => workerFor(db).processDueJobs('test');
+/** Runs, letting the short pauses between result writes pass. */
+async function run(db: ReturnType<typeof world>) {
+  const running = workerFor(db).processDueJobs('test');
+  await vi.advanceTimersByTimeAsync(5_000);
+  return running;
+}
 const notices = (db: ReturnType<typeof world>) => (db.tables.notifications ?? []).map((row) => row.category);
 
 const posted = { platform: 'facebook', externalId: 'fb-1', payloadPreview: '', publishedAt: NOW };

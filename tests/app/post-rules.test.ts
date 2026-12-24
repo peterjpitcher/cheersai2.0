@@ -18,6 +18,11 @@ vi.mock('@/lib/tournament/queries', () => ({
   getFixturesByTournament: async () => [],
 }));
 vi.mock('@/lib/publishing/queue', () => ({ enqueueAndDispatch: enqueueMock }));
+// These tests are about the posts themselves; the connection check has its own.
+vi.mock('@/lib/publishing/preflight', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/publishing/preflight')>()),
+  getMetaConnectionIssues: async () => [],
+}));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/security/cron-auth', () => ({ verifyCronAuth: () => ({ authorised: true }) }));
 vi.mock('@/lib/supabase/service', () => ({

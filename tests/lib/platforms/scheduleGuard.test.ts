@@ -10,6 +10,11 @@ import type { Platform } from '@/types/content';
  */
 
 const enqueueAndDispatch = vi.hoisted(() => vi.fn());
+// These tests are about the posts themselves; the connection check has its own.
+vi.mock('@/lib/publishing/preflight', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/publishing/preflight')>()),
+  getMetaConnectionIssues: async () => [],
+}));
 vi.mock('@/lib/publishing/queue', () => ({ enqueueAndDispatch }));
 
 type Row = Record<string, unknown>;

@@ -11,7 +11,7 @@ import { beforePromotionWindow, promotionWindowMessage } from '@/lib/management-
 import { buildCampaignMetadata, mapCampaignType } from '@/lib/publishing/build-campaign-metadata';
 import { withPostLink } from '@/lib/content/post-links';
 import { buildPreviewData, composePublishBody, needsCopy } from '@/lib/publishing/compose-body';
-import { checkSendConnection } from '@/lib/publishing/preflight';
+import { checkSendConnection, getMetaConnectionIssues } from '@/lib/publishing/preflight';
 import { readPlatformCtaLinks } from '@/lib/publishing/copy-rules';
 import { discardUnsentJobs } from '@/lib/publishing/discard-unsent';
 import { enqueueAndDispatch } from '@/lib/publishing/queue';
@@ -275,7 +275,13 @@ export async function scheduleContentBatch(
   accountId: string,
   input: ScheduleBatchInput,
 ): Promise<ScheduleBatchResult> {
-  const { contentType, brief, selectedMediaIds, slotCopies, platforms, mode, existingCampaignId } = input;
+  const { contentType, brief, selectedMediaIds, platforms, mode, existingCampaignId } = input;
+  // "Post now" means now. A slot may carry the time the words were written,
+  // which after a day would count as too late to send, so a gone time is replaced.
+  const postingAt = new Date().toISOString();
+  const slotCopies = mode === 'queue_now'
+    ? input.slotCopies.map((slot) => (Date.parse(slot.scheduledAt) > Date.parse(postingAt) ? slot : { ...slot, scheduledAt: postingAt }))
+    : input.slotCopies;
   const invalid = validateScheduleBatch({ contentType, brief, slotCopies });
   if (invalid) return { error: invalid };
 
@@ -302,13 +308,18 @@ export async function scheduleContentBatch(
   if (sendPlatforms.includes('pinterest') && slotCopies.some((slot) => needsCopy('pinterest', slot.copy.pinterest))) {
     return { error: PIN_MESSAGES.noDescription };
   }
-  // Nor without a working connection: the sender makes no job for a brand that
-  // has none, so the post would sit "scheduled" and nobody would be told.
+  // Nor without a working connection, checked as approval and the planner check
+  // it: otherwise the first the owner hears of it is a failed post.
   const connectionProblems: string[] = [];
-  for (const platform of sendPlatforms) {
+  for (const platform of eligiblePlatforms) {
     try {
-      const { issue } = await checkSendConnection({ supabase, accountId, platform });
-      if (issue) connectionProblems.push(issue.message);
+      if (isMetaPlatform(platform)) {
+        const issues = await getMetaConnectionIssues({ supabase, accountId, platform });
+        connectionProblems.push(...issues.map((issue) => issue.message));
+      } else if (sendPlatforms.includes(platform)) {
+        const { issue } = await checkSendConnection({ supabase, accountId, platform });
+        if (issue) connectionProblems.push(issue.message);
+      }
     } catch (error) {
       logger.error('scheduleContentBatch connection check failed', toLoggableError(error), { accountId, platform });
       return { error: SCHEDULE_MESSAGES.scheduleFailed };

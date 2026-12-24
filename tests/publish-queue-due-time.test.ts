@@ -36,7 +36,7 @@ function fakeDatabase(jobs: Row[], failing?: string) {
         if (column === 'status') status = value;
         return builder;
       };
-      for (const method of ['select', 'lt', 'in', 'is', 'or', 'order', 'limit', 'returns']) {
+      for (const method of ['select', 'lt', 'in', 'is', 'or', 'order', 'limit', 'range', 'returns']) {
         builder[method] = () => builder;
       }
       builder.lte = (column: string, value: string) => {

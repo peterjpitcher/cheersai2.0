@@ -18,6 +18,7 @@
 
 import type { MetaPlatform } from '@/lib/platforms/registry';
 
+import { TOO_LATE_MESSAGE } from '../../../supabase/functions/publish-queue/limits';
 import { UNCONFIRMED_LEFT_MESSAGE, UNCONFIRMED_MESSAGE } from '../../../supabase/functions/_shared/publish-unconfirmed';
 
 export type PublishFailureKind =
@@ -290,7 +291,7 @@ export function describePublishFailure(input: PublishFailureInput): PublishFailu
 
   if (HOLD_PREFIX.test(text)) return { kind: "held", message: text };
   if (OFFBOARDED.test(text)) return { kind: "held", message: "On hold: this brand has been closed." };
-  if (OWNER_WORDING.test(text) || text === UNCONFIRMED_MESSAGE || text === UNCONFIRMED_LEFT_MESSAGE) {
+  if (OWNER_WORDING.test(text) || text === TOO_LATE_MESSAGE || text === UNCONFIRMED_MESSAGE || text === UNCONFIRMED_LEFT_MESSAGE) {
     return { kind: "owner_message", message: text };
   }
 
