@@ -1,7 +1,10 @@
+import type { Metadata } from 'next';
 import { requireAuthContext } from '@/lib/auth/server';
 import { getTournamentsByAccount } from '@/lib/tournament/queries';
 import { TournamentList } from '@/features/tournament/components/TournamentList';
 import { CreateTournamentButton } from '@/features/tournament/components/CreateTournamentButton';
+
+export const metadata: Metadata = { title: 'Tournaments | Cheers' };
 
 export default async function TournamentsPage() {
   const { supabase, accountId } = await requireAuthContext();
@@ -21,7 +24,7 @@ export default async function TournamentsPage() {
             className="mt-1 text-sm"
             style={{ color: 'var(--c-ink-3)' }}
           >
-            Manage tournament fixtures and automated social content
+            Manage tournament games and automated social content
           </p>
         </div>
         <CreateTournamentButton />

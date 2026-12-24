@@ -112,7 +112,7 @@ export function TournamentHeader({
                 ? preconditionsMissing.length > 0
                   ? 'Fix preconditions first'
                   : 'No games ready'
-                : `Generate content for ${eligibleCount} fixtures`
+                : `Generate content for ${eligibleCount} ${eligibleCount === 1 ? 'game' : 'games'}`
             }
           >
             {generating && <Loader2 className="h-4 w-4 animate-spin" />}

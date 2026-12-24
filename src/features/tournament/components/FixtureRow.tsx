@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useId, useState, useRef } from 'react';
 import { Loader2, Pencil, Trash2, Eye, Sparkles } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import type { Tournament, TournamentFixture, FixtureContentStatus } from '@/types/tournament';
@@ -19,6 +19,7 @@ import { StatusBadge } from './StatusBadge';
 import { callFailed } from '@/hooks/use-action';
 import { useConfirmedChange } from './useConfirmedChange';
 import { useToast } from '@/components/providers/toast-provider';
+import { formatUkShortDateTime } from '@/lib/utils/date';
 import { STACKED_CELL, STACKED_ROW, STACKED_WIDE_CELL } from '@/lib/campaigns/display';
 
 interface FixtureRowProps {
@@ -48,6 +49,7 @@ export function FixtureRow({
   const [previewOpen, setPreviewOpen] = useState(false);
   const teamARef = useRef<HTMLInputElement>(null);
   const toast = useToast();
+  const errorId = useId();
   // The revision the owner started editing from, so a change made meanwhile is caught.
   const [editRevision, setEditRevision] = useState(fixture.contentRevision);
 
@@ -72,19 +74,6 @@ export function FixtureRow({
     && fixture.teamsConfirmed
     && !editing
     && (contentStatus === 'ready' || contentStatus === 'blocked');
-
-  const kickOff = new Date(fixture.kickOffAt);
-  const dateStr = kickOff.toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    timeZone: 'Europe/London',
-  });
-  const timeStr = kickOff.toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-    timeZone: 'Europe/London',
-  });
 
   const roundLabel =
     fixture.groupName ??
@@ -297,14 +286,8 @@ export function FixtureRow({
         {fixture.matchNumber}
       </td>
       <td data-label="Date and time" className={`px-3 py-2 ${STACKED_CELL}`}>
-        <div className="text-xs" style={{ color: 'var(--c-ink-3)' }}>
-          {dateStr}
-        </div>
-        <div
-          className="mono font-medium"
-          style={{ color: 'var(--c-ink)' }}
-        >
-          {timeStr}
+        <div className="mono font-medium" style={{ color: 'var(--c-ink)' }}>
+          {formatUkShortDateTime(fixture.kickOffAt)}
         </div>
       </td>
       <td data-label="Team A" className={`px-3 py-2 max-md:col-span-2 ${STACKED_CELL}`}>
@@ -312,6 +295,7 @@ export function FixtureRow({
           <input
             ref={teamARef}
             aria-label="Team A"
+            aria-describedby={error ? errorId : undefined}
             type="text"
             value={teamA}
             onChange={(e) => setTeamA(e.target.value)}
@@ -337,7 +321,7 @@ export function FixtureRow({
       </td>
       <td
         className="px-3 py-2 text-center text-xs max-md:hidden"
-        style={{ color: 'var(--c-ink-4)' }}
+        style={{ color: 'var(--c-ink-3)' }}
       >
         vs
       </td>
@@ -345,6 +329,7 @@ export function FixtureRow({
         {editing ? (
           <input
             aria-label="Team B"
+            aria-describedby={error ? errorId : undefined}
             type="text"
             value={teamB}
             onChange={(e) => setTeamB(e.target.value)}
@@ -379,6 +364,7 @@ export function FixtureRow({
             aria-label={`Showing ${fixture.teamA} vs ${fixture.teamB}`}
             checked={fixture.showing}
             onChange={handleToggleShowing}
+            aria-describedby={error ? errorId : undefined}
             disabled={loading}
             className="h-5 w-5 rounded"
             style={{ borderColor: 'var(--c-line-2)' }}
@@ -525,6 +511,7 @@ export function FixtureRow({
 
           {error && (
             <span
+              id={errorId}
               role="alert"
               className="text-xs ml-1 max-md:ml-0 max-md:basis-full max-md:text-left max-md:text-sm"
               style={{ color: 'var(--c-claret)' }}

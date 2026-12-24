@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { requireAuthContext } from '@/lib/auth/server';
 import { mustRead } from '@/lib/supabase/read';
@@ -6,6 +7,8 @@ import { checkTournamentPreconditions } from '@/lib/tournament/validation';
 import { readTournamentBrand } from '@/lib/tournament/brand';
 import { TournamentHeader } from '@/features/tournament/components/TournamentHeader';
 import { FixtureTable } from '@/features/tournament/components/FixtureTable';
+
+export const metadata: Metadata = { title: 'Tournament | Cheers' };
 
 interface PageProps {
   params: Promise<{ id: string }>;

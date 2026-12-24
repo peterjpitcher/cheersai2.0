@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useId, useState, useEffect } from 'react';
 import { DateTime } from 'luxon';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { getFixtureScreeningPreview } from '@/app/actions/tournament';
 import type { FixtureScreeningFields, TournamentSport } from '@/types/tournament';
-import { X, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import type { TournamentRound } from '@/types/tournament';
 import { callFailed } from '@/hooks/use-action';
 
@@ -88,7 +89,7 @@ export function FixtureModal({
   const [hoursPreview, setHoursPreview] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
+  const id = useId();
 
   useEffect(() => {
     if (!open) return;
@@ -108,18 +109,6 @@ export function FixtureModal({
     setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !e.defaultPrevented) onClose();
-    }
-    document.addEventListener('keydown', handleKeyDown);
-    dialogRef.current?.focus();
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose]);
-
-  if (!open) return null;
 
   function buildFormData(): FixtureFormData {
     return {
@@ -177,43 +166,27 @@ export function FixtureModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3" onClick={onClose}>
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        tabIndex={-1}
-        className="text-left w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto"
-        style={{
-          backgroundColor: 'var(--c-card)',
-          borderRadius: 'var(--r-xl)',
-          boxShadow: 'var(--sh-lg)',
-        }}
-        onClick={(e) => e.stopPropagation()}
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent
+        aria-describedby={undefined}
+        className="block w-[calc(100%-1.5rem)] max-w-lg text-left"
       >
-        <div className="flex items-center justify-between mb-6">
-          <h2
-            className="text-lg font-semibold"
-            style={{ color: 'var(--c-ink)' }}
-          >
-            {title}
-          </h2>
-          <button onClick={onClose} aria-label="Close" className="flex min-h-11 min-w-11 items-center justify-center">
-            <X className="h-5 w-5" style={{ color: 'var(--c-ink-3)' }} />
-          </button>
-        </div>
+        <DialogTitle className="mb-6 pr-10 leading-snug" style={{ color: 'var(--c-ink)' }}>
+          {title}
+        </DialogTitle>
 
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label
+                htmlFor={`${id}-number`}
                 className="block text-sm font-medium mb-1"
                 style={{ color: 'var(--c-ink)' }}
               >
-                Match Number *
+                Game number *
               </label>
               <input
+                id={`${id}-number`}
                 type="number"
                 value={matchNumber}
                 onChange={(e) => setMatchNumber(parseInt(e.target.value) || 0)}
@@ -224,12 +197,14 @@ export function FixtureModal({
             </div>
             <div>
               <label
+                htmlFor={`${id}-round`}
                 className="block text-sm font-medium mb-1"
                 style={{ color: 'var(--c-ink)' }}
               >
                 Round *
               </label>
               <select
+                id={`${id}-round`}
                 value={round}
                 onChange={(e) => setRound(e.target.value as TournamentRound)}
                 className="min-h-11 w-full px-3 py-2 text-base sm:text-sm"
@@ -247,12 +222,14 @@ export function FixtureModal({
 
           <div>
             <label
+              htmlFor={`${id}-group`}
               className="block text-sm font-medium mb-1"
               style={{ color: 'var(--c-ink)' }}
             >
               Group Name
             </label>
             <input
+              id={`${id}-group`}
               type="text"
               value={groupName}
               onChange={(e) => setGroupName(e.target.value.slice(0, 20))}
@@ -266,12 +243,15 @@ export function FixtureModal({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label
+                htmlFor={`${id}-teamA`}
                 className="block text-sm font-medium mb-1"
                 style={{ color: 'var(--c-ink)' }}
               >
                 Team A *
               </label>
               <input
+                id={`${id}-teamA`}
+                required
                 type="text"
                 value={teamA}
                 onChange={(e) => setTeamA(e.target.value.slice(0, 50))}
@@ -282,12 +262,15 @@ export function FixtureModal({
             </div>
             <div>
               <label
+                htmlFor={`${id}-teamB`}
                 className="block text-sm font-medium mb-1"
                 style={{ color: 'var(--c-ink)' }}
               >
                 Team B *
               </label>
               <input
+                id={`${id}-teamB`}
+                required
                 type="text"
                 value={teamB}
                 onChange={(e) => setTeamB(e.target.value.slice(0, 50))}
@@ -301,12 +284,15 @@ export function FixtureModal({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label
+                htmlFor={`${id}-kickOff`}
                 className="block text-sm font-medium mb-1"
                 style={{ color: 'var(--c-ink)' }}
               >
                 Kick-off Date &amp; Time *
               </label>
               <input
+                id={`${id}-kickOff`}
+                required
                 type="datetime-local"
                 value={kickOffAt}
                 onChange={(e) => setKickOffAt(e.target.value)}
@@ -316,12 +302,14 @@ export function FixtureModal({
             </div>
             <div>
               <label
+                htmlFor={`${id}-city`}
                 className="block text-sm font-medium mb-1"
                 style={{ color: 'var(--c-ink)' }}
               >
                 Venue City
               </label>
               <input
+                id={`${id}-city`}
                 type="text"
                 value={venueCity}
                 onChange={(e) => setVenueCity(e.target.value.slice(0, 100))}
@@ -336,17 +324,17 @@ export function FixtureModal({
             <legend className="font-semibold">Rugby screening</legend>
             <p className="text-sm">Approve showing below to accept bookings once terrestrial coverage is verified. The exact channel, screen, commentary and planned finish can be added later.</p>
             <p className="text-sm">Opening and kitchen times remain unchanged. Earlier games show from opening with the start missed. Check each game for any conditional late-finish arrangement. Kitchen service does not extend.</p>
-            {(['importKey', 'linearChannel', 'screenLabel', 'sourceUrl'] as const).map(field => <label key={field} className="block text-sm">{{ importKey: 'Stable import key', linearChannel: 'TV channel (optional)', screenLabel: 'Screen allocation (optional)', sourceUrl: 'Fixture source URL' }[field]}<input className="min-h-11 block w-full px-3 py-2 text-base sm:text-sm" style={inputStyle} value={screening[field] ?? ''} onChange={event => setScreening(old => ({ ...old, [field]: event.target.value || null }))} /></label>)}
+            {(['importKey', 'linearChannel', 'screenLabel', 'sourceUrl'] as const).map(field => <label key={field} className="block text-sm">{{ importKey: 'Stable import key', linearChannel: 'TV channel (optional)', screenLabel: 'Screen allocation (optional)', sourceUrl: 'Game source URL' }[field]}<input className="min-h-11 block w-full px-3 py-2 text-base sm:text-sm" style={inputStyle} value={screening[field] ?? ''} onChange={event => setScreening(old => ({ ...old, [field]: event.target.value || null }))} /></label>)}
             {(['roundNumber', 'finalPosition'] as const).map(field => <label key={field} className="block text-sm">{field === 'roundNumber' ? 'Round number' : 'Final placing'}<input type="number" min="1" max="6" className="min-h-11 block w-full px-3 py-2 text-base sm:text-sm" style={inputStyle} value={screening[field] ?? ''} onChange={event => setScreening(old => ({ ...old, [field]: event.target.value ? Number(event.target.value) : null }))} /></label>)}
             <label className="block text-sm">Planned screening end (optional, London time)<input type="datetime-local" className="min-h-11 block w-full px-3 py-2 text-base sm:text-sm" style={inputStyle} value={screening.plannedEndAt ? toDatetimeLocal(screening.plannedEndAt) : ''} onChange={event => setScreening(old => ({ ...old, plannedEndAt: event.target.value ? fromDatetimeLocal(event.target.value) : null }))} /></label>
-            {(['matchState', 'screeningDecision', 'broadcastDecision', 'commentary'] as const).map(field => <label key={field} className="block text-sm">{{ matchState: 'Match state', screeningDecision: 'Detailed screen setup', broadcastDecision: 'Broadcast verification', commentary: 'Commentary (optional)' }[field]}<select className="min-h-11 block w-full px-3 py-2 text-base sm:text-sm" style={inputStyle} value={screening[field] ?? (field === 'matchState' ? 'scheduled' : 'unconfirmed')} onChange={event => {
+            {(['matchState', 'screeningDecision', 'broadcastDecision', 'commentary'] as const).map(field => <label key={field} className="block text-sm">{{ matchState: 'Game state', screeningDecision: 'Detailed screen setup', broadcastDecision: 'Broadcast verification', commentary: 'Commentary (optional)' }[field]}<select className="min-h-11 block w-full px-3 py-2 text-base sm:text-sm" style={inputStyle} value={screening[field] ?? (field === 'matchState' ? 'scheduled' : 'unconfirmed')} onChange={event => {
               const value = event.target.value;
               if (field === 'screeningDecision' && value === 'not_showing') setShowing(false);
               setScreening(old => ({ ...old, [field]: value, ...(field === 'screeningDecision' && value === 'not_showing' ? { screeningConfirmedAt: null } : {}), ...(field === 'broadcastDecision' ? { broadcastCheckedAt: value === 'confirmed' ? DateTime.utc().toISO() : null } : {}) }));
             }}>
               {(field === 'matchState' ? ['scheduled','in_progress','finished','cancelled'] : field === 'screeningDecision' ? ['unconfirmed','confirmed','not_showing'] : field === 'broadcastDecision' ? ['unconfirmed','confirmed','not_linear'] : ['unconfirmed','on','off']).map(value => <option key={value} value={value}>{field === 'screeningDecision' && value === 'confirmed' ? 'Full screen setup confirmed' : value.replaceAll('_',' ')}</option>)}
             </select></label>)}
-            <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(screening.sourceCheckedAt)} onChange={event => setScreening(old => ({ ...old, sourceCheckedAt: event.target.checked ? new Date().toISOString() : null }))} /> I have checked the fixture source</label>
+            <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(screening.sourceCheckedAt)} onChange={event => setScreening(old => ({ ...old, sourceCheckedAt: event.target.checked ? new Date().toISOString() : null }))} /> I have checked the game source</label>
             <button type="button" className="min-h-11 underline text-sm" onClick={async () => { if (!tournamentId) return; const result = await getFixtureScreeningPreview(tournamentId, buildFormData()); setHoursPreview(result.screening ? `${result.screening.openingLabel}. ${result.screening.kitchenLabel}. ${result.screening.foodPromotion.message ?? ''}` : result.error ?? 'Hours unavailable'); }}>Check current opening and food service</button>
             {hoursPreview && <p role="status" className="text-sm">{hoursPreview}</p>}
           </fieldset>}
@@ -373,7 +361,7 @@ export function FixtureModal({
                 className="rounded"
                 style={{ borderColor: 'var(--c-line-2)' }}
               />
-              {sport === 'rugby_union' ? 'Showing at venue: approve match bookings' : 'Showing at venue'}
+              {sport === 'rugby_union' ? 'Showing at venue: approve bookings for this game' : 'Showing at venue'}
             </label>}
             {(initial || sport === 'rugby_union') && (
               <label
@@ -394,12 +382,14 @@ export function FixtureModal({
 
           <div>
             <label
+              htmlFor={`${id}-note`}
               className="block text-sm font-medium mb-1"
               style={{ color: 'var(--c-ink)' }}
             >
               Showing Note
             </label>
             <input
+              id={`${id}-note`}
               type="text"
               value={showingNote}
               onChange={(e) => setShowingNote(e.target.value.slice(0, 200))}
@@ -412,12 +402,14 @@ export function FixtureModal({
 
           <div>
             <label
+              htmlFor={`${id}-url`}
               className="block text-sm font-medium mb-1"
               style={{ color: 'var(--c-ink)' }}
             >
               Booking URL
             </label>
             <input
+              id={`${id}-url`}
               type="url"
               value={bookingUrl}
               onChange={(e) => setBookingUrl(e.target.value)}
@@ -430,6 +422,8 @@ export function FixtureModal({
 
         {error && (
           <div
+            id={`${id}-error`}
+            role="alert"
             className="mt-4 p-3 text-sm"
             style={{
               borderRadius: 'var(--r-md)',
@@ -455,6 +449,7 @@ export function FixtureModal({
           {onSaveAndGenerate && (
             <button
               onClick={handleSaveAndGenerate}
+              aria-describedby={error ? `${id}-error` : undefined}
               disabled={saving || !canSaveAndGenerate}
               className="inline-flex min-h-11 items-center gap-2 px-4 py-2 text-sm font-medium disabled:opacity-50 transition-colors"
               style={{
@@ -476,6 +471,7 @@ export function FixtureModal({
           )}
           <button
             onClick={handleSave}
+            aria-describedby={error ? `${id}-error` : undefined}
             disabled={saving || !isValid}
             className="inline-flex min-h-11 items-center gap-2 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 transition-colors"
             style={{
@@ -487,7 +483,7 @@ export function FixtureModal({
             Save
           </button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

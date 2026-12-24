@@ -80,10 +80,9 @@ describe('tournament settings with immediate image uploads', () => {
     await waitFor(() => expect(input.disabled).toBe(false));
     fireEvent.change(input, { target: { files: [new File(['image'], 'rugby.png', { type: 'image/png' })] } });
     expect((screen.getByRole('button', { name: 'Save Changes' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'Close settings' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     fireEvent.keyDown(document, { key: 'Escape' });
-    fireEvent.click(screen.getByRole('dialog').parentElement!);
     expect(close).not.toHaveBeenCalled();
     complete({ ok: true, json: async () => ({ success: true }) });
     await screen.findByText('Square image saved for this tournament.');

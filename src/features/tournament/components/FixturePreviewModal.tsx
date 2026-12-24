@@ -1,7 +1,9 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import { X, Loader2 } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Loader2 } from 'lucide-react';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { formatUkShortDateTime } from '@/lib/utils/date';
 import { getFixturePreview } from '@/app/actions/tournament';
 import type { PreviewItem } from '@/app/actions/tournament';
 
@@ -50,7 +52,6 @@ export function FixturePreviewModal({
   const [items, setItems] = useState<PreviewItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -81,61 +82,18 @@ export function FixturePreviewModal({
     };
   }, [open, tournamentId, fixtureId]);
 
-  useEffect(() => {
-    if (!open) return;
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    document.addEventListener('keydown', handleKeyDown);
-    dialogRef.current?.focus();
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose]);
-
-  if (!open) return null;
-
   const feedItems = items.filter((i) => i.placement === 'feed');
   const storyItems = items.filter((i) => i.placement === 'story');
 
-  function formatScheduled(iso: string | null): string {
-    if (!iso) return 'Not scheduled';
-    const d = new Date(iso);
-    return d.toLocaleString('en-GB', {
-      timeZone: 'Europe/London',
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    });
-  }
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
-      onClick={onClose}
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Preview: ${fixtureLabel}`}
-        tabIndex={-1}
-        className="text-left w-full max-w-3xl p-6 max-h-[90vh] overflow-y-auto"
-        style={{
-          backgroundColor: 'var(--c-card)',
-          borderRadius: 'var(--r-xl)',
-          boxShadow: 'var(--sh-lg)',
-        }}
-        onClick={(e) => e.stopPropagation()}
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent
+        aria-describedby={undefined}
+        className="block w-[calc(100%-1.5rem)] max-w-3xl text-left"
       >
-        <div className="flex items-center justify-between mb-6">
-          <h2
-            className="text-lg font-semibold"
-            style={{ color: 'var(--c-ink)' }}
-          >
-            Preview: {fixtureLabel}
-          </h2>
-          <button onClick={onClose} aria-label="Close preview">
-            <X className="h-5 w-5" style={{ color: 'var(--c-ink-3)' }} />
-          </button>
-        </div>
+        <DialogTitle className="mb-6 pr-10 leading-snug" style={{ color: 'var(--c-ink)' }}>
+          Preview: {fixtureLabel}
+        </DialogTitle>
 
         {loading ? (
           <div className="flex items-center justify-center py-12">
@@ -199,7 +157,7 @@ export function FixturePreviewModal({
                       className="text-xs"
                       style={{ color: 'var(--c-ink-3)' }}
                     >
-                      {formatScheduled(item.scheduledFor)}
+                      {item.scheduledFor ? formatUkShortDateTime(item.scheduledFor) : 'Not scheduled'}
                     </p>
                     {item.captionText && (
                       <p
@@ -253,7 +211,7 @@ export function FixturePreviewModal({
                       className="text-xs"
                       style={{ color: 'var(--c-ink-3)' }}
                     >
-                      {formatScheduled(item.scheduledFor)}
+                      {item.scheduledFor ? formatUkShortDateTime(item.scheduledFor) : 'Not scheduled'}
                     </p>
                   </div>
                 ))}
@@ -265,7 +223,7 @@ export function FixturePreviewModal({
         <div className="mt-6 flex justify-end">
           <button
             onClick={onClose}
-            className="px-4 py-2 text-sm transition-colors"
+            className="min-h-11 px-4 py-2 text-sm transition-colors"
             style={{
               color: 'var(--c-ink-3)',
               borderRadius: 'var(--r-md)',
@@ -274,7 +232,7 @@ export function FixturePreviewModal({
             Close
           </button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
