@@ -2,6 +2,8 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 interface TabsContextValue {
+  /** Ties each tab to its panel. */
+  baseId: string;
   value: string;
   onValueChange?: (value: string) => void;
 }
@@ -22,24 +24,44 @@ interface TabsProps extends React.HTMLAttributes<HTMLDivElement> {
 }
 
 const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(
-  ({ className, value, onValueChange, children, ...props }, ref) => (
-    <TabsContext.Provider value={{ value, onValueChange }}>
-      <div
-        ref={ref}
-        className={cn(className)}
-        {...props}
-      >
-        {children}
-      </div>
-    </TabsContext.Provider>
-  ),
+  ({ className, value, onValueChange, children, ...props }, ref) => {
+    const baseId = React.useId();
+    return (
+      <TabsContext.Provider value={{ baseId, value, onValueChange }}>
+        <div
+          ref={ref}
+          className={cn(className)}
+          {...props}
+        >
+          {children}
+        </div>
+      </TabsContext.Provider>
+    );
+  },
 );
 Tabs.displayName = "Tabs";
 
+/** Left, Right, Home and End move between the tabs, as a screen reader user expects of a tab list. */
+function moveBetweenTabs(event: React.KeyboardEvent<HTMLDivElement>): void {
+  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]:not(:disabled)'));
+  const at = tabs.indexOf(document.activeElement as HTMLButtonElement);
+  if (at === -1) return;
+  const next = { ArrowRight: (at + 1) % tabs.length, ArrowLeft: (at - 1 + tabs.length) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  tabs[next]?.focus();
+  tabs[next]?.click();
+}
+
 const TabsList = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
-  ({ className, ...props }, ref) => (
+  ({ className, onKeyDown, ...props }, ref) => (
     <div
       ref={ref}
+      role="tablist"
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        if (!event.defaultPrevented) moveBetweenTabs(event);
+      }}
       className={cn(
         "inline-flex h-10 items-center justify-center rounded-md bg-muted p-1 text-muted-foreground",
         className,
@@ -54,7 +76,7 @@ const TabsTrigger = React.forwardRef<
   HTMLButtonElement,
   React.ButtonHTMLAttributes<HTMLButtonElement> & { value: string }
 >(({ className, value, onClick, type = "button", ...props }, ref) => {
-  const { value: activeValue, onValueChange } = useTabsContext();
+  const { baseId, value: activeValue, onValueChange } = useTabsContext();
   const isActive = activeValue === value;
 
   return (
@@ -62,6 +84,8 @@ const TabsTrigger = React.forwardRef<
       ref={ref}
       type={type}
       role="tab"
+      id={`${baseId}-tab-${value}`}
+      tabIndex={isActive ? 0 : -1}
       aria-selected={isActive}
       data-state={isActive ? "active" : "inactive"}
       className={cn(
@@ -84,13 +108,14 @@ const TabsContent = React.forwardRef<
   HTMLDivElement,
   React.HTMLAttributes<HTMLDivElement> & { value: string }
 >(({ className, value, ...props }, ref) => {
-  const { value: activeValue } = useTabsContext();
+  const { baseId, value: activeValue } = useTabsContext();
   const isActive = activeValue === value;
 
   return (
     <div
       ref={ref}
       role="tabpanel"
+      aria-labelledby={`${baseId}-tab-${value}`}
       data-state={isActive ? "active" : "inactive"}
       hidden={!isActive}
       className={cn(

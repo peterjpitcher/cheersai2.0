@@ -12,7 +12,6 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { seedOwner } from '../support/seed';
 
-test.describe.configure({ mode: 'serial' });
 
 const axeSource = readFileSync(createRequire(__filename).resolve('axe-core/axe.min.js'), 'utf8');
 

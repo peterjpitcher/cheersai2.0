@@ -80,7 +80,7 @@ export function SetupChecklist({ progress, isOwner, firstPostHelpHref = null }: 
             <li
               key={step.key}
               className="flex gap-3 rounded-lg p-3"
-              style={{ border: '1px solid var(--c-line)', opacity: complete ? 0.7 : 1 }}
+              style={{ border: '1px solid var(--c-line)', backgroundColor: complete ? 'var(--c-paper-2)' : undefined }}
             >
               <span
                 aria-hidden="true"

@@ -69,8 +69,8 @@ function LoadError({ onRetry }: { onRetry: () => void }) {
 /**
  * Analytics dashboard with 4 tabbed views:
  * 1. Overview - summary cards + engagement chart
- * 2. By Platform - platform comparison bar chart (ANLY-03)
- * 3. By Content Type - content type comparison (ANLY-03)
+ * 2. By platform - platform comparison bar chart (ANLY-03)
+ * 3. By content type - content type comparison (ANLY-03)
  * 4. Best Times - 7x24 heatmap (ANLY-04)
  *
  * Empty states handled per ANLY-06.
@@ -135,8 +135,8 @@ export function AnalyticsDashboard() {
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="h-auto flex-wrap max-md:[&_button]:min-h-11">
           <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="platform">By Platform</TabsTrigger>
-          <TabsTrigger value="content-type">By Content Type</TabsTrigger>
+          <TabsTrigger value="platform">By platform</TabsTrigger>
+          <TabsTrigger value="content-type">By content type</TabsTrigger>
           <TabsTrigger value="best-times">Best times</TabsTrigger>
         </TabsList>
 
@@ -167,7 +167,7 @@ export function AnalyticsDashboard() {
           )}
         </TabsContent>
 
-        {/* By Platform tab */}
+        {/* By platform tab */}
         <TabsContent value="platform">
           {query.isError ? (
             <LoadError onRetry={() => void query.refetch()} />
@@ -193,7 +193,7 @@ export function AnalyticsDashboard() {
           )}
         </TabsContent>
 
-        {/* By Content Type tab */}
+        {/* By content type tab */}
         <TabsContent value="content-type">
           {query.isError ? (
             <LoadError onRetry={() => void query.refetch()} />
