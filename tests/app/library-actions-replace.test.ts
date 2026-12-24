@@ -51,6 +51,7 @@ function createSupabaseMock(plan: Record<string, QueryResult[]>) {
       "is",
       "not",
       "contains",
+      "overlaps",
       "order",
       "range",
       "limit",

@@ -96,6 +96,10 @@ export function createTwoBrandDb(seed: Record<string, Row[]> = {}) {
       neq: chain((column: string, value: unknown) => filters.push((row) => read(row, column) !== value)),
       is: chain((column: string, value: unknown) => filters.push((row) => read(row, column) === value)),
       in: chain((column: string, values: unknown[]) => filters.push((row) => values.includes(read(row, column)))),
+      overlaps: chain((column: string, values: unknown[]) =>
+        filters.push((row) => ((read(row, column) as unknown[] | null) ?? []).some((entry) => values.includes(entry)))),
+      like: chain((column: string, pattern: string) =>
+        filters.push((row) => String(read(row, column) ?? '').startsWith(pattern.replace(/%$/, '')))),
       contains: chain((column: string, wanted: unknown) => filters.push((row) => holds(read(row, column), wanted))),
       not: chain(() => undefined),
       gte: chain(() => undefined),

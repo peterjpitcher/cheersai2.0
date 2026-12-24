@@ -46,6 +46,20 @@ describe('createScheduledBatch', () => {
     expect(db.tables.content_items).toEqual([]);
   });
 
+  it('says a draft deleted by hand is in Trash, not being scheduled', async () => {
+    draft()!.deleted_at = '2026-10-01T09:00:00.000Z';
+
+    expect((await createScheduledBatch(input)).error).toContain('was deleted and is in Trash');
+    expect(scheduleContentBatch).not.toHaveBeenCalled();
+  });
+
+  it('knows a long-running claim from a delete', async () => {
+    const claimedAt = '2026-10-01T09:00:00.000Z';
+    Object.assign(draft()!, { deleted_at: claimedAt, body_draft: { claimedAt } });
+
+    expect((await createScheduledBatch(input)).error).toContain('already being scheduled');
+  });
+
   it('keeps the draft out of Drafts while the posts are being made', async () => {
     scheduleContentBatch.mockImplementation(async () => {
       expect(draft()!.deleted_at).toEqual(expect.any(String));

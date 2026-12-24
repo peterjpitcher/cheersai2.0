@@ -24,6 +24,8 @@ import {
   deleteFixtureContentItems,
   matchDayKey,
   regenerateMatchDay,
+  deleteUnsentContentForFixtures,
+  removeLeftoverPictures,
 } from '@/lib/tournament/generate';
 import { redactId, tournamentDebug, tournamentDebugError } from '@/lib/tournament/debug';
 import { areBothTeamsConfirmed } from '@/lib/tournament/placeholder';
@@ -45,6 +47,9 @@ import {
 } from '@/lib/content/assert-editable';
 import { jobToRearm, rearmPublishJob } from '@/lib/content/publish-job-rearm';
 import { getPublishReadinessIssues } from '@/lib/publishing/preflight';
+
+/** The game or tournament stays, so pressing delete again can finish the job. */
+const PICTURES_LEFT = 'We could not remove all the pictures, so nothing more was deleted. Please try again.';
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -292,6 +297,10 @@ export async function deleteFixture(
       || (await findContentCoveringFixture(supabase, accountId, fixtureId)).length > 0;
     if (hasPosts) {
       await deleteFixtureContentItems(supabase, fixtureId, accountId, true /* onlyUnpublished: sent posts stay */);
+    }
+
+    if (!(await removeLeftoverPictures(supabase, accountId, tournamentId, fixtureId))) {
+      return { success: false, error: PICTURES_LEFT };
     }
 
     const { error } = await supabase
@@ -887,8 +896,10 @@ export async function deleteTournament(
 
     const fixtures = await getFixturesByTournament(supabase, tournamentId);
     // Every fixture is checked: a cleared flag can still leave posts behind.
-    for (const fixture of fixtures) {
-      await deleteFixtureContentItems(supabase, fixture.id, accountId, true /* onlyUnpublished: sent posts stay */);
+    // Sent posts stay. Then any picture an earlier, cut off run left behind.
+    await deleteUnsentContentForFixtures(supabase, fixtures.map((fixture) => fixture.id), accountId);
+    if (!(await removeLeftoverPictures(supabase, accountId, tournamentId))) {
+      return { success: false, error: PICTURES_LEFT };
     }
 
     const { error } = await supabase

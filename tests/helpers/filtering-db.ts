@@ -71,7 +71,10 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
     builder.range = (from: number, to: number) => ((start = from), (max = to - from + 1), builder);
     builder.single = builder.maybeSingle;
     builder.limit = (count: number) => ((max = count), builder);
-    builder.range = (start: number, end: number) => ((max = end - start + 1), builder);
+    builder.overlaps = (column: string, values: unknown[]) =>
+      where((row) => ((row[column] as unknown[] | undefined) ?? []).some((entry) => values.includes(entry)));
+    builder.like = (column: string, pattern: string) =>
+      where((row) => String(row[column] ?? '').startsWith(pattern.replace(/%$/, '')));
     builder.not = (column: string, operator: string, value: unknown) =>
       where((row) =>
         operator === 'is'

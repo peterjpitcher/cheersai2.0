@@ -36,6 +36,7 @@ const CONTENT_MESSAGES = {
   draftLoadFailed: 'We could not load your draft. Please try again.',
   draftChanged: 'This draft was changed somewhere else, so your changes here were not saved.',
   draftInTrash: 'Your draft is in Trash, so nothing is sent twice.',
+  draftBinned: 'This draft was deleted and is in Trash. Restore it there if you still want to schedule it.',
   draftBusy: 'This draft is already being scheduled. Check the planner in a moment.',
   scheduleUnknown: 'We could not tell whether your posts were scheduled. Check the planner before making them again: your draft is in Trash.',
   draftGone: 'This draft is no longer here. It may have been scheduled or deleted: check Drafts and Trash in the planner.',
@@ -659,7 +660,7 @@ export async function createScheduledBatch(
       .eq('status', 'draft')
       .is('platform', null)
       .is('deleted_at', null)
-      .select('id')
+      .select('id, body_draft')
       .maybeSingle();
     if (claimError) {
       logger.error('createScheduledBatch draft claim failed', toLoggableError(claimError), { accountId });
@@ -668,7 +669,7 @@ export async function createScheduledBatch(
     if (!claimed) {
       const { data: binned, error: lookupError } = await supabase
         .from('content_items')
-        .select('id')
+        .select('deleted_at, body_draft')
         .eq('id', draftContentId)
         .eq('account_id', accountId)
         .eq('status', 'draft')
@@ -676,8 +677,22 @@ export async function createScheduledBatch(
         .not('deleted_at', 'is', null)
         .maybeSingle();
       if (lookupError) logger.error('createScheduledBatch draft lookup failed', toLoggableError(lookupError), { accountId });
-      return { error: binned ? CONTENT_MESSAGES.draftBusy : 'We could not find this draft. Please start again from Create.' };
+      if (!binned) return { error: 'We could not find this draft. Please start again from Create.' };
+      // A claim marks the draft, a delete by hand does not. A moment old counts
+      // as a claim whose mark is not written yet.
+      const { deleted_at: binnedAt, body_draft: body } = binned as { deleted_at?: string; body_draft?: { claimedAt?: string } };
+      const at = Date.parse(binnedAt ?? '');
+      const beingScheduled = Date.parse(body?.claimedAt ?? '') === at || Date.now() - at < 10_000;
+      return { error: beingScheduled ? CONTENT_MESSAGES.draftBusy : CONTENT_MESSAGES.draftBinned };
     }
+    const claimedBody = (claimed as { body_draft?: Record<string, unknown> | null }).body_draft;
+    const { error: markError } = await supabase
+      .from('content_items')
+      .update({ body_draft: { ...claimedBody, claimedAt } })
+      .eq('id', draftContentId)
+      .eq('account_id', accountId)
+      .eq('deleted_at', claimedAt);
+    if (markError) logger.error('createScheduledBatch could not mark the claimed draft', toLoggableError(markError), { accountId });
 
     let scheduled: Awaited<ReturnType<typeof scheduleContentBatch>>;
     try {
