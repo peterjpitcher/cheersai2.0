@@ -1,6 +1,6 @@
 ---
 generated: true
-last_updated: 2026-09-26
+last_updated: 2026-12-24
 source: session-setup
 project: cheersai-2.0
 ---
@@ -132,7 +132,7 @@ reconciles the brand's subscription (see `docs/runbooks/stripe-billing.md`).
 |------|--------|------|------|
 | `/api/internal/link-in-bio-timing` | GET | CRON_SECRET | `src/app/api/internal/link-in-bio-timing/route.ts` |
 | `/api/internal/render-banner` | POST | CRON_SECRET | `src/app/api/internal/render-banner/route.ts` |
-| `/manifest.json` | GET | None | `src/app/manifest.json/route.ts` |
+| `/manifest.webmanifest` | GET | None | `src/app/manifest.ts` |
 
 ## Middleware
 

@@ -1,6 +1,6 @@
 ---
 generated: true
-last_updated: 2026-05-21
+last_updated: 2026-12-24
 source: session-setup
 project: cheersai-2.0
 ---
@@ -13,14 +13,14 @@ AI-powered social media management platform for hospitality venues. Owners creat
 
 | Layer | Technology |
 |-------|-----------|
-| Framework | Next.js 16.1, React 19.2, TypeScript strict |
+| Framework | Next.js 16.5, React 19.3, TypeScript strict |
 | Styling | Tailwind CSS 4, Radix UI, Framer Motion |
 | Database | Supabase PostgreSQL + RLS |
 | Auth | Supabase Auth (JWT + HTTP-only cookies) |
-| AI | OpenAI (content generation, review replies) |
+| AI | OpenAI (content generation) |
 | Email | Resend (transactional + notification) |
 | Queues | `publish_jobs` with the `publish-queue` edge function; QStash for the food campaign job |
-| Rate limiting | Upstash Redis |
+| Rate limiting | Supabase (`consume_rate_limit`) |
 | Image gen | Satori + Sharp (banner overlays) |
 | Dates | Luxon (Europe/London default) |
 | Observability | Axiom (structured logging) |
@@ -48,14 +48,13 @@ See [[relationships]] for cross-reference map.
 
 | Service | Client Location | Used By |
 |---------|----------------|---------|
-| OpenAI | `src/lib/ai/client.ts` | Content generation, review replies |
+| OpenAI | `src/lib/ai/client.ts` | Content generation |
 | Resend | `src/lib/email/resend.ts` | Failure notifications, expiring connections, token health |
 | QStash | `src/lib/qstash/client.ts` | Food campaign job + webhook verification |
-| Upstash Redis | `src/lib/auth/rate-limit.ts` | Rate limiting |
 | Sharp | `src/lib/banner/render-server.ts` | Banner image processing |
 | Satori | `src/lib/banner/render-server.ts` | HTML-to-image rendering |
 | Meta Graph API | `src/lib/meta/` | Facebook/Instagram publishing + campaigns |
-| Google Business Profile | `src/lib/gbp/` | GBP publishing, reviews, metrics |
+| Google Business Profile | `src/lib/google-posts/` | Google posts made from Facebook posts |
 | Luxon | Throughout codebase | Timezone-aware date handling |
 
 ## Related Docs

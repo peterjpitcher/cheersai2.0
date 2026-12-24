@@ -1,6 +1,6 @@
 ---
 generated: true
-last_updated: 2026-05-21
+last_updated: 2026-12-24
 source: session-setup
 project: cheersai-2.0
 ---
@@ -14,9 +14,7 @@ project: cheersai-2.0
 | Consumer | File | Purpose |
 |----------|------|---------|
 | AI content generation | `src/lib/ai/client.ts`, `src/lib/ai/generate.ts` | Core client + structured generation |
-| Create wizard streaming | `src/app/api/create/generate-stream/route.ts` | SSE content stream |
-| Review reply generation | `src/app/(app)/reviews/actions.ts` | AI-generated GBP review replies |
-| Content service | `src/lib/create/service.ts` | Content creation pipeline |
+| Create wizard | `src/app/api/create/generate/route.ts` | Writes the posts |
 
 ### Resend (Email)
 
@@ -60,7 +58,7 @@ Used across 20+ files for timezone-aware date handling. Key locations:
 
 | Consumer | File | Purpose |
 |----------|------|---------|
-| Logging | `src/lib/axiom/` | Structured logging |
+| Logging | `src/lib/logging/` | Structured logging |
 
 ## Auth Flow
 
