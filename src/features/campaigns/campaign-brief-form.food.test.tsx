@@ -166,7 +166,7 @@ describe('CampaignBriefForm — food booking', () => {
     expect(submit).toBeDisabled();
   });
 
-  it('keeps the event flow intact (event kind still uses Generate Campaign)', () => {
+  it('keeps the event flow intact (event kind still uses Generate campaign)', () => {
     render(<CampaignBriefForm />);
     // Default kind is event.
     expect(screen.getByRole('button', { name: /generate campaign/i })).toBeInTheDocument();

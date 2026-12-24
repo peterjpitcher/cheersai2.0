@@ -16,7 +16,7 @@ export function StoryFields({ form }: StoryFieldsProps): React.JSX.Element {
 
   return (
     <fieldset className="space-y-4">
-      <legend className="text-sm font-medium" style={{ color: 'var(--c-ink)' }}>Story Settings</legend>
+      <legend className="text-sm font-medium" style={{ color: 'var(--c-ink)' }}>Story settings</legend>
 
       <div
         className="rounded-lg p-3 text-sm"

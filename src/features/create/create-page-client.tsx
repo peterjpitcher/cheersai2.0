@@ -61,7 +61,7 @@ export function CreatePageClient({ initialDraftId, initialDate }: CreatePageClie
   }, [router]);
 
   return (
-    <CreateFlowContainer open={wizardOpen} onOpenChange={setWizardOpen} title="Create Content">
+    <CreateFlowContainer open={wizardOpen} onOpenChange={setWizardOpen} title="Create a post">
       <CreateWizard
         key={session.key}
         initialDraftId={session.key ? session.draft ?? undefined : initialDraftId}

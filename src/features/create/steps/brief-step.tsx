@@ -43,7 +43,7 @@ const CONTENT_TYPES: {
   { type: 'story', icon: Film, label: 'Story', description: 'Instagram/Facebook story' },
   { type: 'event', icon: CalendarDays, label: 'Event', description: 'Promote an upcoming event' },
   { type: 'promotion', icon: Tag, label: 'Promotion', description: 'Special offer or deal' },
-  { type: 'weekly_recurring', icon: Repeat, label: 'Weekly Recurring', description: 'Auto-publish weekly' },
+  { type: 'weekly_recurring', icon: Repeat, label: 'Weekly Recurring', description: 'Post automatically every week' },
 ];
 
 const TONE_OPTIONS: { value: string; label: string }[] = [

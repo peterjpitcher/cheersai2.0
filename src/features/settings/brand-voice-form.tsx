@@ -146,12 +146,13 @@ export function BrandVoiceForm({ data }: BrandVoiceFormProps) {
         <legend className="text-lg font-semibold" style={{ color: "var(--c-ink)" }}>Tone sliders</legend>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
-            <label className="block text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>
+            <label htmlFor="voice-formal-casual" className="block text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>
               Formal ↔ Casual
             </label>
             <div className="mt-3 flex items-center gap-3">
               <span className="text-xs" style={{ color: "var(--c-ink-3)" }}>Formal</span>
               <input
+              id="voice-formal-casual"
                 type="range"
                 min={0}
                 max={1}
@@ -171,12 +172,13 @@ export function BrandVoiceForm({ data }: BrandVoiceFormProps) {
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>
+            <label htmlFor="voice-serious-playful" className="block text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>
               Serious ↔ Playful
             </label>
             <div className="mt-3 flex items-center gap-3">
               <span className="text-xs" style={{ color: "var(--c-ink-3)" }}>Serious</span>
               <input
+              id="voice-serious-playful"
                 type="range"
                 min={0}
                 max={1}
@@ -202,7 +204,7 @@ export function BrandVoiceForm({ data }: BrandVoiceFormProps) {
         <legend className="text-lg font-semibold" style={{ color: "var(--c-ink)" }}>Language controls</legend>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
-            <label className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Key phrases</label>
+            <label htmlFor="voice-key-phrases" className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Key phrases</label>
             <p className="text-xs" style={{ color: "var(--c-ink-3)" }}>
               Comma separated – we&apos;ll weave these into AI prompts.
             </p>
@@ -211,6 +213,7 @@ export function BrandVoiceForm({ data }: BrandVoiceFormProps) {
               name="keyPhrases"
               render={({ field }) => (
                 <textarea
+              id="voice-key-phrases"
                   className="mt-2 min-h-[80px] w-full p-3 text-sm focus:outline-none"
                   style={{
                     ...textareaStyle,
@@ -235,13 +238,14 @@ export function BrandVoiceForm({ data }: BrandVoiceFormProps) {
             ) : null}
           </div>
           <div>
-            <label className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Topics to avoid</label>
+            <label htmlFor="voice-topics-to-avoid" className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Topics to avoid</label>
             <p className="text-xs" style={{ color: "var(--c-ink-3)" }}>Comma separated list.</p>
             <Controller
               control={form.control}
               name="bannedTopics"
               render={({ field }) => (
                 <textarea
+              id="voice-topics-to-avoid"
                   className="mt-2 min-h-[80px] w-full p-3 text-sm focus:outline-none"
                   style={{
                     ...textareaStyle,
@@ -267,7 +271,7 @@ export function BrandVoiceForm({ data }: BrandVoiceFormProps) {
           </div>
         </div>
         <div>
-          <label className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Banned phrases</label>
+          <label htmlFor="voice-banned-phrases" className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Banned phrases</label>
           <p className="text-xs" style={{ color: "var(--c-ink-3)" }}>
             Comma separated. These are removed from AI output on top of our built-in list (e.g. &ldquo;unforgettable experience&rdquo;, &ldquo;epic night&rdquo;).
           </p>
@@ -276,6 +280,7 @@ export function BrandVoiceForm({ data }: BrandVoiceFormProps) {
             name="bannedPhrases"
             render={({ field }) => (
               <textarea
+              id="voice-banned-phrases"
                 className="mt-2 min-h-[80px] w-full p-3 text-sm focus:outline-none"
                 style={{
                   ...textareaStyle,
@@ -302,12 +307,13 @@ export function BrandVoiceForm({ data }: BrandVoiceFormProps) {
         </div>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
-            <label className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Default hashtags</label>
+            <label htmlFor="voice-default-hashtags" className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Default hashtags</label>
             <Controller
               control={form.control}
               name="defaultHashtags"
               render={({ field }) => (
                 <textarea
+              id="voice-default-hashtags"
                   className="mt-2 min-h-[80px] w-full p-3 text-sm focus:outline-none"
                   style={{
                     ...textareaStyle,
@@ -332,12 +338,13 @@ export function BrandVoiceForm({ data }: BrandVoiceFormProps) {
             ) : null}
           </div>
           <div>
-            <label className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Default emojis</label>
+            <label htmlFor="voice-default-emojis" className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Default emojis</label>
             <Controller
               control={form.control}
               name="defaultEmojis"
               render={({ field }) => (
                 <textarea
+              id="voice-default-emojis"
                   className="mt-2 min-h-[80px] w-full p-3 text-sm focus:outline-none"
                   style={{
                     ...textareaStyle,
@@ -370,10 +377,11 @@ export function BrandVoiceForm({ data }: BrandVoiceFormProps) {
         </legend>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
-            <label className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>
+            <label htmlFor="voice-instagram-signature" className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>
               Instagram signature
             </label>
             <textarea
+              id="voice-instagram-signature"
               className="mt-2 min-h-[80px] w-full p-3 text-sm focus:outline-none"
               style={{
                 ...textareaStyle,
@@ -383,10 +391,11 @@ export function BrandVoiceForm({ data }: BrandVoiceFormProps) {
             />
           </div>
           <div>
-            <label className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>
+            <label htmlFor="voice-facebook-signature" className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>
               Facebook signature
             </label>
             <textarea
+              id="voice-facebook-signature"
               className="mt-2 min-h-[80px] w-full p-3 text-sm focus:outline-none"
               style={{
                 ...textareaStyle,

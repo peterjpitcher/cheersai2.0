@@ -5,6 +5,7 @@ import * as SheetPrimitive from "@radix-ui/react-dialog"
 import { cva, type VariantProps } from "class-variance-authority"
 import { X } from "lucide-react"
  
+import { keepOpenForToasts, useReturnFocus } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
  
 const Sheet = SheetPrimitive.Root
@@ -57,11 +58,18 @@ interface SheetContentProps
 const SheetContent = React.forwardRef<
   React.ElementRef<typeof SheetPrimitive.Content>,
   SheetContentProps
->(({ side = "right", className, children, ...props }, ref) => (
+>(({ side = "right", className, children, onInteractOutside, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
+  const returnFocus = useReturnFocus(onOpenAutoFocus, onCloseAutoFocus)
+  return (
   <SheetPortal>
     <SheetOverlay />
     <SheetPrimitive.Content
       ref={ref}
+      {...returnFocus}
+      onInteractOutside={(event) => {
+        keepOpenForToasts(event)
+        onInteractOutside?.(event)
+      }}
       className={cn(sheetVariants({ side }), className)}
       {...props}
     >
@@ -72,7 +80,8 @@ const SheetContent = React.forwardRef<
       </SheetPrimitive.Close>
     </SheetPrimitive.Content>
   </SheetPortal>
-))
+  )
+})
 SheetContent.displayName = SheetPrimitive.Content.displayName
  
 const SheetHeader = ({

@@ -390,7 +390,7 @@ function mapMetaErrorToUserMessage(err: unknown): string {
     return 'Meta rejected the campaign configuration — please check your ad account settings and retry.';
   }
   if (message.includes('Error validating access token') || message.includes('access token')) {
-    return 'Your Meta Ads token has expired. Please reconnect your Meta Ads account in Connections.';
+    return 'Your Meta Ads sign-in has expired. Please reconnect your Meta Ads account in Connections.';
   }
   if (message.includes('permission')) {
     return 'Your Meta Ads account does not have permission to create campaigns. Check your Business Manager access.';
@@ -823,7 +823,7 @@ async function runPublish(args: {
   if (tokenRow?.token_expires_at && new Date(tokenRow.token_expires_at) < new Date()) {
     return {
       error:
-        'Your Meta Ads token has expired. Please reconnect your Meta Ads account in Connections.',
+        'Your Meta Ads sign-in has expired. Please reconnect your Meta Ads account in Connections.',
     };
   }
 

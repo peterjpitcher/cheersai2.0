@@ -20,6 +20,7 @@ export function BottomNav() {
   const auth = useAuth();
   const [overflowOpen, setOverflowOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
 
   const closeOverflow = useCallback(() => setOverflowOpen(false), []);
 
@@ -37,19 +38,27 @@ export function BottomNav() {
     return () => document.removeEventListener('mousedown', handleClick);
   }, [overflowOpen]);
 
+  // Opening the menu moves into it, so a keyboard reaches it at once.
+  useEffect(() => {
+    if (overflowOpen) menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, [overflowOpen]);
+
   // Close on escape key
   useEffect(() => {
     if (!overflowOpen) return;
 
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOverflowOpen(false);
+      if (e.key === 'Escape') {
+        setOverflowOpen(false);
+        moreRef.current?.focus();
+      }
     }
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [overflowOpen]);
 
-  const overflowItems = getOverflowItems(auth?.features);
+  const overflowItems = getOverflowItems(auth?.features, auth?.isSuperAdmin);
 
   // Check if any overflow item is currently active
   const overflowActive = overflowItems.some((item) =>
@@ -97,7 +106,7 @@ export function BottomNav() {
                       'leading-tight',
                       active ? 'font-semibold' : 'font-medium',
                     )}
-                    style={{ fontSize: '9px' }}
+                    style={{ fontSize: '11px' }}
                   >
                     {item.label}
                   </span>
@@ -139,6 +148,7 @@ export function BottomNav() {
             return (
               <button
                 key={item.id}
+                ref={moreRef}
                 type="button"
                 aria-label="More navigation options"
                 aria-expanded={overflowOpen}
@@ -156,7 +166,7 @@ export function BottomNav() {
                     'mt-0.5 leading-tight',
                     moreActive ? 'font-semibold' : 'font-medium',
                   )}
-                  style={{ fontSize: '9px' }}
+                  style={{ fontSize: '11px' }}
                 >
                   {item.label}
                 </span>
@@ -183,7 +193,7 @@ export function BottomNav() {
                   'mt-0.5 leading-tight',
                   active ? 'font-semibold' : 'font-medium',
                 )}
-                style={{ fontSize: '9px' }}
+                style={{ fontSize: '11px' }}
               >
                 {item.label}
               </span>

@@ -10,7 +10,7 @@ import { BrandSwitcher } from '@/components/layout/brand-switcher';
 import { formatBadgeCount } from '@/components/layout/format-badge-count';
 import { NotificationBell } from '@/components/layout/notification-bell';
 import { useAuth } from '@/components/providers/auth-provider';
-import { ADMIN_NAV_ITEM, APP_NAV_ITEMS, isNavActive, visibleNavItems } from '@/config/app-nav';
+import { isNavActive, userNavItems } from '@/config/app-nav';
 import { cn } from '@/lib/utils';
 
 export { formatBadgeCount };
@@ -30,7 +30,7 @@ function TopRailSignOutButton() {
       title={pending ? 'Signing out' : 'Sign out'}
       disabled={pending}
       className={cn(
-        'flex h-8 w-8 items-center justify-center rounded-md',
+        'flex h-8 w-8 items-center justify-center rounded-md max-sm:size-11',
         'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none',
         'disabled:cursor-not-allowed disabled:opacity-60',
       )}
@@ -52,19 +52,18 @@ function TopRailSignOutButton() {
 export function TopRail({ notificationBell = <NotificationBell />, signOutAction }: TopRailProps) {
   const pathname = usePathname();
   const auth = useAuth();
-  const brandItems = visibleNavItems(APP_NAV_ITEMS, auth?.features);
-  const navItems = auth?.isSuperAdmin ? [...brandItems, ADMIN_NAV_ITEM] : brandItems;
+  const navItems = userNavItems(auth?.features, auth?.isSuperAdmin);
 
   return (
     <header
-      className="sticky top-0 z-40 flex h-[52px] items-center justify-between border-b bg-white px-5"
+      className="sticky top-0 z-40 flex h-[52px] items-center justify-between border-b bg-white px-3 sm:px-5"
       style={{ borderBottomColor: 'var(--c-line)' }}
     >
       {/* Left: Brand + Nav */}
-      <div className="flex min-w-0 items-center gap-6">
+      <div className="flex shrink-0 items-center gap-6 sm:shrink">
         {/* Brand wordmark */}
-        <Link href="/planner" className="flex shrink-0 items-center">
-          <Image src="/brand/cheers-logo-horizontal-480.png" alt="Cheers by Orange Jelly" width={105} height={36} priority />
+        <Link href="/planner" className="flex shrink-0 items-center max-sm:min-h-11">
+          <Image src="/brand/cheers-logo-horizontal-480.png" alt="Cheers by Orange Jelly" width={105} height={36} priority className="max-sm:h-auto max-sm:w-[84px]" />
         </Link>
 
         {/* Desktop nav items -- hidden on mobile */}
@@ -108,7 +107,7 @@ export function TopRail({ notificationBell = <NotificationBell />, signOutAction
       </div>
 
       {/* Right: Notifications + Venue chip */}
-      <div className="flex items-center gap-3">
+      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
         {notificationBell}
 
         {/* Active-brand switcher */}

@@ -97,7 +97,7 @@ export const PLATFORM_SEND_REASONS = {
   still_failing: 'The platform kept refusing or timing out, so we stopped trying.',
   refused: 'The platform refused this post.',
   cannot_confirm: 'We could not confirm whether the post was received. Check the page before sending it again.',
-  on_hold: "This brand's subscription does not allow publishing, so the post is on hold.",
+  on_hold: "This brand's subscription does not allow posting, so the post is on hold.",
 } as const;
 
 export type PlatformSendReason = keyof typeof PLATFORM_SEND_REASONS;

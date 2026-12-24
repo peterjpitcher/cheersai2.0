@@ -1,6 +1,9 @@
+import type { Metadata } from 'next';
 import type { ReadonlyURLSearchParams } from 'next/navigation';
 
 import { CreatePageClient } from '@/features/create/create-page-client';
+
+export const metadata: Metadata = { title: 'Create | Cheers' };
 
 type SearchParamsLike = ReadonlyURLSearchParams | Record<string, string | string[] | undefined>;
 

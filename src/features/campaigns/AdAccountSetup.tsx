@@ -10,6 +10,7 @@ import {
   startAdsOAuth,
   type AdAccountSetupStatus,
 } from "@/app/(app)/connections/actions-ads";
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useToast } from "@/components/providers/toast-provider";
 import { adsConnectErrorMessage } from "@/lib/connections/messages";
 
@@ -26,7 +27,7 @@ const STOPPED_CONFIRMATION =
   "Have you stopped every campaign in Ads Manager? CheersAI cannot pause them, so anything still running carries on spending.";
 
 const DISCONNECT_CONFIRMATION =
-  "Disconnect Meta Ads? CheersAI will delete its access to your ad account and your Conversions API token. " +
+  "CheersAI will delete its access to your ad account and your Conversions API token. " +
   "You won't be able to create or manage campaigns, and booking conversions stop reaching Meta, until you reconnect and re-enter the token.";
 
 interface AdAccountOption {
@@ -38,6 +39,7 @@ interface AdAccountOption {
 
 export function AdAccountSetup({ initialStatus, canManage }: AdAccountSetupProps) {
   const toast = useToast();
+  const { confirm, confirmDialog } = useConfirm();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPendingOAuth, startOAuthTransition] = useTransition();
@@ -129,14 +131,20 @@ export function AdAccountSetup({ initialStatus, canManage }: AdAccountSetupProps
     });
   };
 
-  const handleDisconnectClick = () => {
-    if (!window.confirm(DISCONNECT_CONFIRMATION)) return;
+  const handleDisconnectClick = async () => {
+    const agreed = await confirm({
+      title: "Disconnect Meta Ads?",
+      description: DISCONNECT_CONFIRMATION,
+      confirmLabel: "Disconnect Meta Ads",
+    });
+    if (!agreed) return;
 
     startDisconnectTransition(async () => {
       try {
         let result = await disconnectAdAccount();
         if (result.needsConfirmation) {
-          if (!window.confirm(result.error)) return;
+          const stopped = await confirm({ title: "Are your campaigns stopped?", description: result.error ?? "", confirmLabel: "Disconnect anyway" });
+          if (!stopped) return;
           result = await disconnectAdAccount({ campaignsStopped: true });
         }
         if (result.error) {
@@ -157,7 +165,7 @@ export function AdAccountSetup({ initialStatus, canManage }: AdAccountSetupProps
   const disconnectButton = canManage ? (
     <button
       type="button"
-      onClick={handleDisconnectClick}
+      onClick={() => void handleDisconnectClick()}
       disabled={isPendingDisconnect}
       className="min-h-11 shrink-0 rounded-full border px-4 py-2 text-sm font-semibold transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
       style={{ borderColor: 'var(--c-claret)', color: 'var(--c-claret)', backgroundColor: 'var(--c-card)' }}
@@ -185,7 +193,13 @@ export function AdAccountSetup({ initialStatus, canManage }: AdAccountSetupProps
       <button
         type="button"
         onClick={() => {
-          if (window.confirm(STOPPED_CONFIRMATION)) handleConnectClick(true);
+          void confirm({
+            title: "Have you stopped them?",
+            description: STOPPED_CONFIRMATION,
+            confirmLabel: "Yes, carry on",
+          }).then((yes) => {
+            if (yes) handleConnectClick(true);
+          });
         }}
         disabled={isPendingOAuth}
         className="min-h-11 shrink-0 rounded-full border px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60"
@@ -211,6 +225,8 @@ export function AdAccountSetup({ initialStatus, canManage }: AdAccountSetupProps
     const ownerNext = canManage ? next : needsReconnect || tokenExpiringSoon ? "Ask an owner to reconnect Meta Ads." : "Your ad account is selected.";
     const warn = needsReconnect || tokenExpiringSoon;
     return (
+      <>
+      {confirmDialog}
       <div
         className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-start sm:justify-between"
         style={{
@@ -233,6 +249,7 @@ export function AdAccountSetup({ initialStatus, canManage }: AdAccountSetupProps
           {disconnectButton}
         </div>
       </div>
+      </>
     );
   }
 
@@ -248,6 +265,7 @@ export function AdAccountSetup({ initialStatus, canManage }: AdAccountSetupProps
   if (isConnected) {
     return (
       <div className="space-y-3">
+        {confirmDialog}
         <p className="text-sm" style={{ color: 'var(--c-ink-3)' }}>
           Choose which ad account to use for campaigns:
         </p>
@@ -315,6 +333,7 @@ export function AdAccountSetup({ initialStatus, canManage }: AdAccountSetupProps
   // Not connected: show the connect button
   return (
     <div className="flex flex-col gap-2 sm:flex-row">
+      {confirmDialog}
       {stoppedButton}
       {connectButton("Connect Meta Ads")}
     </div>

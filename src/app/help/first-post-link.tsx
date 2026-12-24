@@ -16,7 +16,7 @@ export async function FirstPostHelpLink(): Promise<React.JSX.Element | null> {
   if (!href) return null;
   return (
     <Link href={href} className={HELP_LINK}>
-      How to publish your first post
+      How to make your first post
     </Link>
   );
 }

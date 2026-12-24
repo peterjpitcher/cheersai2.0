@@ -62,7 +62,7 @@ export function PostPerformanceCard({
       icon: MousePointerClick,
     },
     {
-      label: 'Posts published',
+      label: 'Posts posted',
       value: formatNumber(postCount),
       icon: FileText,
     },

@@ -10,7 +10,7 @@ import {
 } from '@/lib/signup/digest';
 import type { SignupFunnelCounts } from '@/lib/signup/funnel';
 import type { SelfServeSignupSwitch } from '@/lib/signup/switch';
-import { formatUkDateTime, formatUkLongDate } from '@/lib/utils/date';
+import { formatUkLongDateTime, formatUkLongDate } from '@/lib/utils/date';
 
 // ---------------------------------------------------------------------------
 // Admin Sign-ups card (tasks/SPEC-self-serve-signup.md §4.9, §4.10, P10).
@@ -30,7 +30,7 @@ const FUNNEL_STEPS: Array<{ key: keyof SignupFunnelCounts; label: string }> = [
   { key: 'venueCreated', label: 'Set up a venue' },
   { key: 'checkoutConfirmed', label: 'Started a plan (Checkout)' },
   { key: 'channelConnected', label: 'Connected Facebook or Instagram' },
-  { key: 'firstPost', label: 'Published a first post' },
+  { key: 'firstPost', label: 'Posted a first post' },
 ];
 
 function longDate(value: string): string {
@@ -38,7 +38,7 @@ function longDate(value: string): string {
 }
 
 function dateTime(value: string): string {
-  return formatUkDateTime(value) || 'unknown time';
+  return formatUkLongDateTime(value) || 'unknown time';
 }
 
 function daysAgo(days: number): string {

@@ -98,7 +98,7 @@ export function EngagementChart({ data, loading }: EngagementChartProps) {
           dataKey="engagementRate"
           radius={[4, 4, 0, 0]}
           fill="#1B4DB1"
-          name="Engagement Rate"
+          name="Engagement rate"
         />
       </BarChart>
     </ResponsiveContainer>

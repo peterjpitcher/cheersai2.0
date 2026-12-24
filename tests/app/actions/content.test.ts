@@ -1208,7 +1208,7 @@ describe('createScheduledBatch', () => {
     expect(supabaseMock.calls.find((call) => call.method === 'upsert')).toBeUndefined();
   });
 
-  it('rejects a story slot whose image has no story derivative', async () => {
+  it('rejects a story slot whose image has no story size', async () => {
     supabaseMock.enqueueResult({ data: { id: 'draft-1' }, error: null });
     supabaseMock.enqueueResult({ data: [{ id: 'media-1' }], error: null });
     supabaseMock.enqueueResult({
@@ -1381,7 +1381,7 @@ describe('createScheduledBatch', () => {
     expect(enqueueAndDispatch).not.toHaveBeenCalled();
   });
 
-  it('rejects a mixed batch whose first asset has no story derivative', async () => {
+  it('rejects a mixed batch whose first asset has no story size', async () => {
     pinClockBeforeOfferEnds();
     supabaseMock.enqueueResult({ data: { id: 'draft-1' }, error: null }); // draft lookup
     supabaseMock.enqueueResult({ data: [{ id: 'media-1' }], error: null }); // ownership

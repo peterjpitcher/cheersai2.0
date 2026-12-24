@@ -89,11 +89,11 @@ describe('SetupChecklist', () => {
     const hidden = renderToStaticMarkup(<SetupChecklist progress={todo} isOwner />);
     expect(hidden).not.toContain('/help/first-post');
     expect(renderToStaticMarkup(<SetupChecklist progress={todo} isOwner firstPostHelpHref={null} />)).not.toContain(
-      'How to publish your first post',
+      'How to make your first post',
     );
 
     const shown = renderToStaticMarkup(<SetupChecklist progress={todo} isOwner={false} firstPostHelpHref="/help/first-post" />);
     expect(shown).toContain('href="/help/first-post"');
-    expect(shown).toContain('How to publish your first post');
+    expect(shown).toContain('How to make your first post');
   });
 });

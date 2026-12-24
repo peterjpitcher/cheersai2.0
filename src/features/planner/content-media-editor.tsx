@@ -133,7 +133,7 @@ export function PlannerContentMediaEditor({
         return;
       }
       if (asset && !asset.derivedVariants?.story) {
-        setError("Story derivative still processing. Try again once ready.");
+        setError("Your story image is still being prepared. Try again in a moment.");
         return;
       }
     }
@@ -191,7 +191,7 @@ export function PlannerContentMediaEditor({
         selected={selection}
         onChange={handleSelectionChange}
         label="Attachments"
-        description="Select the assets this post should publish with."
+        description="Choose the pictures this post should go out with."
         onLibraryUpdate={handleLibraryUpdate}
         emptyHint="Upload media to your Library and attach it here."
         placement={placement}
@@ -199,10 +199,10 @@ export function PlannerContentMediaEditor({
       />
       <p className="text-xs text-muted-foreground">
         {isStory
-          ? "Stories publish a single 9:16 image. We’ll use the story derivative automatically."
+          ? "A story is one tall (9:16) image. We use the story size automatically."
           : singleImage
             ? "Facebook and Instagram posts carry one image."
-            : "Posts require at least one attachment before publishing."}
+            : "Posts require at least one attachment before it can be posted."}
       </p>
       {error ? <p className="text-xs text-rose-500">{error}</p> : null}
       <div

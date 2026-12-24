@@ -1,8 +1,11 @@
+import type { Metadata } from 'next';
 import { Suspense } from 'react';
 
 import { HiddenMediaPanel } from '@/features/library/hidden-media-panel';
 import { MediaAssetGrid } from '@/features/library/media-asset-grid';
 import { Skeleton } from '@/components/ui/skeleton';
+
+export const metadata: Metadata = { title: 'Library | Cheers' };
 
 export default function LibraryPage() {
   return (

@@ -19,7 +19,7 @@ export function LinkInBioSettingsSection({ profile, tiles, mediaAssets, stats }:
   return (
     <section className="space-y-8">
       <header className="space-y-2">
-        <h3 className="text-2xl font-semibold" style={{ color: "var(--c-ink)" }}>Link in bio</h3>
+        <h2 className="text-2xl font-semibold" style={{ color: "var(--c-ink)" }}>Link in bio</h2>
         <p className="text-sm" style={{ color: "var(--c-ink-3)" }}>
           Control the public page guests land on from Instagram. Configure colours, logo, CTAs, evergreen tiles, and hero media.
         </p>

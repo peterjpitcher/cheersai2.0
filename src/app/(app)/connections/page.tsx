@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 
@@ -18,6 +19,8 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { PanelError } from "@/components/layout/route-states";
 import { createLogger } from "@/lib/logging";
 import { toLoggableError } from "@/lib/logging/to-error";
+
+export const metadata: Metadata = { title: 'Connections | Cheers' };
 
 const logger = createLogger("connections");
 
@@ -59,7 +62,7 @@ export default async function ConnectionsPage() {
 
         <section className="space-y-4">
           <div className="space-y-1">
-            <h3 className="text-lg font-semibold" style={{ color: "var(--c-ink)" }}>Connected accounts</h3>
+            <h2 className="text-lg font-semibold" style={{ color: "var(--c-ink)" }}>Connected accounts</h2>
             <p className="text-sm" style={{ color: "var(--c-ink-3)" }}>We email you when one needs reconnecting.</p>
           </div>
           <ConnectionCards canManage={isOwner(ctx)}>
@@ -81,7 +84,7 @@ export default async function ConnectionsPage() {
         {adAccountStatus ? (
           <section className="space-y-4">
             <div className="space-y-1">
-              <h3 className="text-lg font-semibold" style={{ color: "var(--c-ink)" }}>Meta Ads (Campaigns)</h3>
+              <h2 className="text-lg font-semibold" style={{ color: "var(--c-ink)" }}>Meta Ads (Campaigns)</h2>
               <p className="text-sm" style={{ color: "var(--c-ink-3)" }}>Connect your Meta Ads account to create and manage paid campaigns.</p>
             </div>
             <Suspense fallback={null}>

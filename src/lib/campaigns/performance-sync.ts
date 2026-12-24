@@ -96,7 +96,7 @@ export async function syncMetaCampaignPerformance(
     throw new OwnerError('Meta Ads account not connected. Please reconnect in Connections.');
   }
   if (adAccount.token_expires_at && new Date(adAccount.token_expires_at) < new Date()) {
-    throw new OwnerError('Your Meta Ads token has expired. Please reconnect your Meta Ads account in Connections.');
+    throw new OwnerError('Your Meta Ads sign-in has expired. Please reconnect your Meta Ads account in Connections.');
   }
 
   const dateRange = insightsDateRange(campaign.start_date, campaign.end_date);

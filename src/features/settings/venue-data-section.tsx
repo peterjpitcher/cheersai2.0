@@ -7,7 +7,7 @@ import { requestVenueClosure } from "@/app/(app)/settings/venue-data-actions";
 import { requestExportDownload, saveDownload } from "@/lib/export/download-request";
 import { CONTACT } from "@/lib/legal/company";
 import { CLOSURE_STEPS, OWNER_DATA_MESSAGES, OWNER_EXPORT_PATH, OWNER_EXPORTS_PER_DAY } from "@/lib/settings/owner-data";
-import { formatUkDateTime } from "@/lib/utils/date";
+import { formatUkShortDateTime } from "@/lib/utils/date";
 
 /**
  * Settings, "Your data and closing this venue" (tasks/SPEC-self-serve-signup.md,
@@ -60,7 +60,7 @@ function ClosureSteps(): ReactElement {
 }
 
 function sentMessage(state: Extract<ClosureState, { step: "sent" }>): string {
-  const when = formatUkDateTime(state.requestedAt);
+  const when = formatUkShortDateTime(state.requestedAt);
   if (state.alreadyRequested) {
     return `An owner of this venue asked us to close it${when ? ` on ${when}` : ""}. We have that request, so we have not sent another email. To change your mind, email ${CONTACT.email}.`;
   }
@@ -116,16 +116,16 @@ export function VenueDataSection({ accountId }: VenueDataSectionProps): ReactEle
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <h3 className="text-xl font-semibold" style={{ color: "var(--c-ink)" }}>
+        <h2 className="text-xl font-semibold" style={{ color: "var(--c-ink)" }}>
           Your data and closing this venue
-        </h3>
+        </h2>
         <Muted>Only owners see this.</Muted>
       </div>
 
       <div className="space-y-3">
-        <h4 className="text-base font-semibold" style={{ color: "var(--c-ink)" }}>
+        <h3 className="text-base font-semibold" style={{ color: "var(--c-ink)" }}>
           Download my data
-        </h4>
+        </h3>
         <Muted>
           A file with your posts and schedule, brand settings, link-in-bio page and links to download your photos and
           videos. The photo and video links work for 7 days. It has no passwords or connection keys. You can download it{" "}
@@ -138,9 +138,9 @@ export function VenueDataSection({ accountId }: VenueDataSectionProps): ReactEle
       </div>
 
       <div className="space-y-3 border-t pt-6" style={{ borderColor: "var(--c-line)" }}>
-        <h4 className="text-base font-semibold" style={{ color: "var(--c-ink)" }}>
+        <h3 className="text-base font-semibold" style={{ color: "var(--c-ink)" }}>
           Close this venue
-        </h4>
+        </h3>
         {closure.step === "idle" ? (
           <>
             <Muted>

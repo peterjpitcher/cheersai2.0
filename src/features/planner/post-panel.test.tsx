@@ -82,12 +82,12 @@ afterEach(() => {
 });
 
 describe("post drawer actions", () => {
-  it("links to the full page and can publish now", async () => {
+  it("links to the full page and can post now", async () => {
     mocks.publishNow.mockResolvedValue({ error: "Connect Facebook first." });
     await drawer(content());
 
     expect(screen.getByRole("link", { name: "Open full page" })).toHaveAttribute("href", "/planner/content-1");
-    fireEvent.click(screen.getByRole("button", { name: "Publish now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post now" }));
 
     await waitFor(() => expect(mocks.publishNow).toHaveBeenCalledWith({ contentId: "content-1" }));
   });
@@ -110,7 +110,7 @@ describe("post drawer actions", () => {
   });
 
   it.each([
-    ["Publish now", "scheduled", () => mocks.publishNow],
+    ["Post now", "scheduled", () => mocks.publishNow],
     ["Review & approve", "draft", () => mocks.approve],
   ] as const)("reads the post again when %s is refused", async (name, status, action) => {
     action().mockResolvedValue({ error: "This post is being sent right now." });
@@ -135,7 +135,7 @@ describe("post drawer actions", () => {
   it.each(["publishing", "posted"] as const)("offers no way to edit or send a %s post again", async (status) => {
     await drawer(content({ status }));
 
-    for (const name of ["Publish now", "Try again now", "Edit caption", "Edit time", "Edit media", "Review & approve"]) {
+    for (const name of ["Post now", "Try again now", "Edit caption", "Edit time", "Edit media", "Review & approve"]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
   });

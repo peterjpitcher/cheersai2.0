@@ -52,7 +52,7 @@ export function AuthCard({ title, description, children, aside, wide = false }: 
   );
 
   return (
-    <div className="relative isolate flex min-h-svh flex-col overflow-hidden bg-ink">
+    <div data-touch className="relative isolate flex min-h-svh flex-col overflow-hidden bg-ink">
       <div aria-hidden="true" className="site-grid pointer-events-none absolute inset-0 -z-10" />
       {/* With a panel the card sits right, where the homepage's glow is; alone it is centred, and so is its glow. */}
       <div

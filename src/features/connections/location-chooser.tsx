@@ -145,7 +145,7 @@ export function LocationChooser({ state }: LocationChooserProps): ReactElement {
         >
           {isPending ? "Connecting…" : "Connect this location"}
         </button>
-        <Link href="/connections" className="text-sm font-medium underline" style={{ color: "var(--c-ink-2)" }}>
+        <Link href="/connections" className="inline-flex min-h-11 items-center text-sm font-medium underline" style={{ color: "var(--c-ink-2)" }}>
           Cancel
         </Link>
       </div>
@@ -183,7 +183,7 @@ function Refusal({ message, focusOnMount = false }: RefusalProps) {
       >
         {message}
       </div>
-      <Link href="/connections" className="text-sm font-medium underline" style={{ color: "var(--c-ink-2)" }}>
+      <Link href="/connections" className="inline-flex min-h-11 items-center text-sm font-medium underline" style={{ color: "var(--c-ink-2)" }}>
         Back to Connections
       </Link>
     </div>

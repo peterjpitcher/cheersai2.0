@@ -38,7 +38,7 @@ import { needsReconnecting, publishFailureText } from "@/lib/publishing/failure-
 import { canTransition } from "@/lib/publishing/state-machine";
 import { extractCampaignTiming } from "@/lib/scheduling/campaign-timing";
 import { getProximityLabel } from "@/lib/scheduling/proximity-label";
-import { formatUkDateTime } from "@/lib/utils/date";
+import { formatUkShortDateTime } from "@/lib/utils/date";
 
 import { UNCONFIRMED_LEFT_MESSAGE } from "../../../supabase/functions/_shared/publish-unconfirmed";
 import { TOO_LATE_MESSAGE } from "../../../supabase/functions/publish-queue/limits";
@@ -46,7 +46,7 @@ import { TOO_LATE_MESSAGE } from "../../../supabase/functions/publish-queue/limi
 const EDITABLE_STATUSES = new Set<PlannerContentDetail["status"]>(["draft", "scheduled", "queued", "failed"]);
 
 const UNSAVED_PUBLISH_WARNING =
-  "Your changes to the caption are not saved. Publishing now sends the saved caption, without them.";
+  "Your changes to the caption are not saved. Posting now sends the saved caption, without them.";
 
 export interface PostPanelProps {
   detail: PlannerContentDetail;
@@ -211,7 +211,7 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
                   : `${detail.platform ? platformName : "The platform"} couldn't accept this post.`}
           </h2>
           <p className="text-[15px] text-[var(--c-ink-2)]">
-            {failureText ?? "Something went wrong when we tried to publish. Try publishing again."}
+            {failureText ?? "Something went wrong when we tried to post. Try posting again."}
           </p>
         </div>
       </div>
@@ -247,7 +247,7 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
         )}
       </div>
       {detail.lastAttemptedAt && (
-        <p className="text-xs text-[var(--c-ink-3)]">Last tried {formatUkDateTime(detail.lastAttemptedAt)}</p>
+        <p className="text-xs text-[var(--c-ink-3)]">Last tried {formatUkShortDateTime(detail.lastAttemptedAt)}</p>
       )}
     </section>
   ) : null;
@@ -292,7 +292,7 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
 
       <div className="space-y-2 p-3">
         <div className="flex items-center justify-between gap-3">
-          <h4 className="eyebrow text-[var(--c-ink-3)]">Media ({detail.media.length})</h4>
+          <h3 className="eyebrow text-[var(--c-ink-3)]">Media ({detail.media.length})</h3>
           {isEditable ? (
             <PlannerMediaSwapButton
               contentId={detail.id}
@@ -352,7 +352,7 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
 
       <div className="space-y-2 border-t border-[var(--c-line)] p-3">
         <div className="flex items-center justify-between gap-2">
-          <h4 className="eyebrow text-[var(--c-ink-3)]">Copy</h4>
+          <h3 className="eyebrow text-[var(--c-ink-3)]">Copy</h3>
           {canEditCopy && !draft && (
             <Button
               type="button"
@@ -369,7 +369,7 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
           )}
         </div>
         {isStory ? (
-          <p className="text-sm italic text-[var(--c-ink-3)]">Stories publish without captions.</p>
+          <p className="text-sm italic text-[var(--c-ink-3)]">Stories are posted without captions.</p>
         ) : draft ? (
           <div className="space-y-2">
             <textarea
@@ -531,7 +531,7 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
       </div>
       {approve ? <div className="flex justify-end">{approve}</div> : null}
       {/* Each part above saves its own edits, so there is no page-level save.
-          Publishing and posted posts cannot be cancelled, so they get no footer. */}
+          Posts being sent or already posted cannot be cancelled, so they get no footer. */}
       {isEditable && (
         <footer className="flex flex-wrap items-center justify-between gap-2 pb-8">
           <CancelPostButton contentId={detail.id} />

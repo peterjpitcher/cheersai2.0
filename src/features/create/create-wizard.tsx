@@ -1018,7 +1018,7 @@ export function CreateWizard({ initialDraftId, initialDate, accountId, onClose, 
                     finishedRef.current = false;
                     void save(buildDraftState());
                   } else {
-                    toast.success('Content queued for publishing');
+                    toast.success('Queued to be posted');
                     if ('notice' in result && result.notice) toast.info(result.notice);
                     onClose();
                   }

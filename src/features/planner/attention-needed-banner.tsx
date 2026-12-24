@@ -62,7 +62,7 @@ export function AttentionNeededBanner({ accountId, initialCount }: AttentionNeed
           className="text-[13px] leading-tight mt-0.5"
           style={{ color: 'var(--c-ink-2)' }}
         >
-          {count === null ? 'Refresh the page to try again.' : 'Review and fix failed posts to keep your publishing on track.'}
+          {count === null ? 'Refresh the page to try again.' : 'Review and fix failed posts to keep your posting on track.'}
         </p>
       </div>
 

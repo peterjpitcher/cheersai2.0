@@ -1,5 +1,6 @@
 'use client';
 
+import { formatUkLongDateTime } from '@/lib/utils/date';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
@@ -90,7 +91,7 @@ function DrawerBody({ detail, onChanged }: { detail: GooglePostDetail; onChanged
           <PlatformDot platform="google" size={22} />
           <h3 className="text-base font-semibold">{title}</h3>
         </div>
-        <p className="text-sm text-[var(--c-ink-2)]">{when ? when.toFormat('cccc d LLLL yyyy, HH:mm') : 'No time set'}</p>
+        <p className="text-sm text-[var(--c-ink-2)]">{when ? formatUkLongDateTime(when) : 'No time set'}</p>
       </div>
 
       {imageUrl ? (

@@ -6,7 +6,7 @@ import type { ComponentType, SVGProps } from "react";
 
 import { DismissNotificationButton } from "@/features/planner/dismiss-notification-button";
 import { useRealtimeFeed } from "@/hooks/use-realtime-feed";
-import { formatUkDateTime } from "@/lib/utils/date";
+import { formatUkShortDateTime } from "@/lib/utils/date";
 import { connectionFailureText, publishFailureText } from "@/lib/publishing/failure-messages";
 import type { FeedEvent, FeedEventType } from "@/types/notifications";
 
@@ -111,7 +111,7 @@ export function PlannerActivityFeed({ accountId, initialEvents }: PlannerActivit
         }}
       >
         <p className="font-semibold" style={{ color: "var(--c-ink)" }}>You&apos;re all caught up.</p>
-        <p className="mt-1" style={{ color: "var(--c-ink-3)" }}>We&apos;ll surface new publishing updates here as they arrive.</p>
+        <p className="mt-1" style={{ color: "var(--c-ink-3)" }}>We&apos;ll surface new posting updates here as they arrive.</p>
       </article>
     );
   } else {
@@ -180,7 +180,7 @@ export function resolvePresenter(given: PlannerActivityItem): Presenter {
         Icon: CheckCircle2,
         iconBg: "var(--c-status-posted-fg)",
         iconFg: "#FFFFFF",
-        badge: "Publish success",
+        badge: "Posted",
         message: item.message,
         action: buildContentAction(item.metadata, "View post"),
       };
@@ -190,7 +190,7 @@ export function resolvePresenter(given: PlannerActivityItem): Presenter {
         Icon: CheckCircle2,
         iconBg: "var(--c-status-posted-fg)",
         iconFg: "#FFFFFF",
-        badge: "Story published",
+        badge: "Story posted",
         message: item.message,
         action: buildContentAction(item.metadata, "View story"),
       };
@@ -198,7 +198,7 @@ export function resolvePresenter(given: PlannerActivityItem): Presenter {
       const metadata = (item.metadata ?? {}) as Record<string, unknown>;
       const detailParts: string[] = [];
       if (typeof metadata.nextAttemptAt === "string") {
-        detailParts.push(`Next attempt ${formatUkDateTime(metadata.nextAttemptAt)}`);
+        detailParts.push(`Next attempt ${formatUkShortDateTime(metadata.nextAttemptAt)}`);
       }
       if (Number.isFinite(Number(metadata.attempt))) {
         detailParts.push(`Attempt ${Number(metadata.attempt)}`);
@@ -222,7 +222,7 @@ export function resolvePresenter(given: PlannerActivityItem): Presenter {
       const metadata = (item.metadata ?? {}) as Record<string, unknown>;
       const detailParts: string[] = [];
       if (typeof metadata.nextAttemptAt === "string") {
-        detailParts.push(`Next attempt ${formatUkDateTime(metadata.nextAttemptAt)}`);
+        detailParts.push(`Next attempt ${formatUkShortDateTime(metadata.nextAttemptAt)}`);
       }
       if (Number.isFinite(Number(metadata.attempt))) {
         detailParts.push(`Attempt ${Number(metadata.attempt)}`);
@@ -257,7 +257,7 @@ export function resolvePresenter(given: PlannerActivityItem): Presenter {
         Icon: AlertTriangle,
         iconBg: "var(--c-claret)",
         iconFg: "#FFFFFF",
-        badge: "Publish failed",
+        badge: "Posting failed",
         message: item.message,
         details: detailParts.join(" · ") || undefined,
         action: buildContentAction(metadata, "Review post"),
@@ -289,7 +289,7 @@ export function resolvePresenter(given: PlannerActivityItem): Presenter {
       const reason = typeof metadata.reason === "string" ? metadata.reason : undefined;
       const detail =
         reason === "unsupported_media_type"
-          ? "Video derivatives are skipped until video processing lands."
+          ? "Video sizes are not made yet."
           : undefined;
       const assetId = typeof metadata.assetId === "string" ? metadata.assetId : undefined;
       return {
@@ -297,7 +297,7 @@ export function resolvePresenter(given: PlannerActivityItem): Presenter {
         Icon: AlertTriangle,
         iconBg: "var(--c-orange)",
         iconFg: "#FFFFFF",
-        badge: "Media derivatives",
+        badge: "Picture sizes",
         message: item.message,
         details: detail,
         action: { href: assetId ? `/library?asset=${assetId}` : "/library", label: "Review media" },
@@ -312,7 +312,7 @@ export function resolvePresenter(given: PlannerActivityItem): Presenter {
         Icon: AlertTriangle,
         iconBg: "var(--c-claret)",
         iconFg: "#FFFFFF",
-        badge: "Media derivatives failed",
+        badge: "Picture sizes failed",
         message: item.message,
         details: error,
         action: { href: assetId ? `/library?asset=${assetId}` : "/library", label: "Retry processing" },
@@ -453,7 +453,7 @@ export function ActivityCard({
             <p className="text-[14px] font-medium" style={{ color: "var(--c-ink)" }}>{presenter.badge}</p>
             <p className="text-[13px]" style={{ color: "var(--c-ink-2)" }}>{presenter.message}</p>
             {presenter.details ? <p className="text-xs" style={{ color: "var(--c-ink-3)" }}>{presenter.details}</p> : null}
-            <p className="mono text-xs" style={{ color: "var(--c-ink-3)" }}>{formatUkDateTime(item.timestamp)}</p>
+            <p className="mono text-xs" style={{ color: "var(--c-ink-3)" }}>{formatUkShortDateTime(item.timestamp)}</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2 sm:flex-col sm:items-end">

@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -26,6 +27,8 @@ import { formatCount, formatPercentage } from '@/lib/campaigns/figures';
 import { describeSpend, formatPounds } from '@/lib/campaigns/spend';
 import { campaignHasFinished, isOnAtMeta } from '@/lib/campaigns/dashboard';
 import { getCampaignOptimisationActions, getCampaignWithTree } from '../actions';
+
+export const metadata: Metadata = { title: 'Campaign | Cheers' };
 
 interface CampaignDetailPageProps {
   params: Promise<{ id: string }>;

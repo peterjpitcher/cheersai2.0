@@ -188,9 +188,10 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
     <form onSubmit={onSubmit} className="space-y-6">
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="space-y-2">
-          <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Slug</label>
-          <p className="text-xs" style={{ color: "var(--c-ink-3)" }}>Used in the public URL: {PUBLIC_URL_ORIGIN}/l/&lt;slug&gt;.</p>
+          <label htmlFor="link-page-slug" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Web address ending</label>
+          <p className="text-xs" style={{ color: "var(--c-ink-3)" }}>Used in the public URL: {PUBLIC_URL_ORIGIN}/l/ followed by this.</p>
           <input
+              id="link-page-slug"
             className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
             style={inputStyle}
             placeholder="your-venue"
@@ -201,8 +202,9 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
           ) : null}
         </div>
         <div className="space-y-2">
-          <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Display name</label>
+          <label htmlFor="link-page-display-name" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Display name</label>
           <input
+              id="link-page-display-name"
             className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
             style={inputStyle}
             placeholder="Your venue name"
@@ -210,8 +212,9 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
           />
         </div>
         <div className="lg:col-span-2 space-y-2">
-          <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Bio</label>
+          <label htmlFor="link-page-bio" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Bio</label>
           <textarea
+              id="link-page-bio"
             rows={3}
             className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
             style={inputStyle}
@@ -339,8 +342,9 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
-            <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Primary colour</label>
+            <label htmlFor="link-page-primary-colour" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Primary colour</label>
             <input
+              id="link-page-primary-colour"
               type="color"
               className="h-12 w-full cursor-pointer"
               style={colorInputStyle}
@@ -352,8 +356,9 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
             ) : null}
           </div>
           <div className="space-y-2">
-            <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Secondary colour</label>
+            <label htmlFor="link-page-secondary-colour" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Secondary colour</label>
             <input
+              id="link-page-secondary-colour"
               type="color"
               className="h-12 w-full cursor-pointer"
               style={colorInputStyle}
@@ -401,8 +406,9 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
             </div>
           </div>
           <div className="space-y-2">
-            <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Phone (Call us)</label>
+            <label htmlFor="link-page-phone-call-us" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Phone (Call us)</label>
             <input
+              id="link-page-phone-call-us"
               className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
               style={inputStyle}
               placeholder="01223 123456"
@@ -413,8 +419,9 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
             ) : null}
           </div>
           <div className="space-y-2">
-            <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>WhatsApp</label>
+            <label htmlFor="link-page-whatsapp" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>WhatsApp</label>
             <input
+              id="link-page-whatsapp"
               className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
               style={inputStyle}
               placeholder="+44 7712 345678"
@@ -425,8 +432,9 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
             ) : null}
           </div>
           <div className="space-y-2">
-            <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Book a table URL</label>
+            <label htmlFor="link-page-book-a-table-url" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Book a table URL</label>
             <input
+              id="link-page-book-a-table-url"
               className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
               style={inputStyle}
               placeholder="https://"
@@ -437,8 +445,9 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
             ) : null}
           </div>
           <div className="space-y-2">
-            <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Menu URL</label>
+            <label htmlFor="link-page-menu-url" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Menu URL</label>
             <input
+              id="link-page-menu-url"
               className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
               style={inputStyle}
               placeholder="https://"
@@ -449,8 +458,9 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
             ) : null}
           </div>
           <div className="space-y-2">
-            <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Book parking URL</label>
+            <label htmlFor="link-page-book-parking-url" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Book parking URL</label>
             <input
+              id="link-page-book-parking-url"
               className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
               style={inputStyle}
               placeholder="https://"
@@ -461,9 +471,10 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
             ) : null}
           </div>
           <div className="space-y-2">
-            <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Find us URL</label>
+            <label htmlFor="link-page-find-us-url" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Find us URL</label>
             <p className="text-xs" style={{ color: "var(--c-ink-3)" }}>Paste a Google Maps directions link so guests can navigate straight to you.</p>
             <input
+              id="link-page-find-us-url"
               className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
               style={inputStyle}
               placeholder="https://maps.google.com/?q=Your+Venue"
@@ -474,8 +485,9 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
             ) : null}
           </div>
           <div className="space-y-2">
-            <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Facebook URL</label>
+            <label htmlFor="link-page-facebook-url" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Facebook URL</label>
             <input
+              id="link-page-facebook-url"
               className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
               style={inputStyle}
               placeholder="https://facebook.com/"
@@ -486,8 +498,9 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
             ) : null}
           </div>
           <div className="space-y-2">
-            <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Instagram URL</label>
+            <label htmlFor="link-page-instagram-url" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Instagram URL</label>
             <input
+              id="link-page-instagram-url"
               className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
               style={inputStyle}
               placeholder="https://instagram.com/"
@@ -498,8 +511,9 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
             ) : null}
           </div>
           <div className="space-y-2">
-            <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Website URL</label>
+            <label htmlFor="link-page-website-url" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Website URL</label>
             <input
+              id="link-page-website-url"
               className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
               style={inputStyle}
               placeholder="https://www.yourvenue.co.uk"

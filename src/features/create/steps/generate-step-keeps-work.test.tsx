@@ -68,7 +68,7 @@ function Harness({ brief = BRIEF, count, initial = [] }: { brief?: Record<string
 }
 
 const open = (day: number) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`${day} Jan, 09:00`) }));
-const preview = () => screen.getByLabelText('Final publish preview') as HTMLTextAreaElement;
+const preview = () => screen.getByLabelText('Final preview') as HTMLTextAreaElement;
 
 describe('<GenerateStep /> writing posts', () => {
   it('writes six posts at once, not one after another', async () => {

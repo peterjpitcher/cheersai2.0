@@ -7,7 +7,7 @@ import { requireAuthContext } from '@/lib/auth/server';
 import { cardState } from '@/lib/connections/card-state';
 import { readLastPosted } from '@/lib/connections/last-posted';
 import { getLinkedInConnectionSummary } from '@/lib/connections/linkedin-data';
-import { formatUkDate } from '@/lib/utils/date';
+import { formatUkLongDate } from '@/lib/utils/date';
 
 /** The LinkedIn card. Renders nothing for a brand without LinkedIn switched on. */
 export async function LinkedInConnectionCard({ canManage }: { canManage: boolean }): Promise<ReactElement | null> {
@@ -17,7 +17,7 @@ export async function LinkedInConnectionCard({ canManage }: { canManage: boolean
 
   const notes: string[] = [];
   if (summary.hasAccessToken && !summary.hasRefreshToken && summary.tokenExpiresAt) {
-    notes.push(`Reconnect by ${formatUkDate(new Date(summary.tokenExpiresAt))}.`);
+    notes.push(`Reconnect by ${formatUkLongDate(new Date(summary.tokenExpiresAt))}.`);
   }
 
   return (

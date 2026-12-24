@@ -44,7 +44,7 @@ const STEPS: Step[] = [
   },
   {
     key: 'firstPost',
-    title: 'Publish your first post',
+    title: 'Make your first post',
     detail: 'Create a post and schedule it. This ticks off once Facebook or Instagram confirms it went out.',
     href: '/create',
   },
@@ -110,7 +110,7 @@ export function SetupChecklist({ progress, isOwner, firstPostHelpHref = null }: 
                       className="inline-flex items-center font-medium underline-offset-4 hover:underline max-md:min-h-11"
                       style={{ color: 'var(--c-orange)' }}
                     >
-                      How to publish your first post
+                      How to make your first post
                     </Link>
                   </p>
                 ) : null}

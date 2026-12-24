@@ -162,3 +162,13 @@ export function formatUkShortDate(input: Date | string): string {
   const thisYear = dt.year === DateTime.now().setZone(DEFAULT_TIMEZONE).year;
   return dt.toFormat(thisYear ? "ccc d LLL" : "ccc d LLL yyyy");
 }
+
+/**
+ * "Friday 5 January 2027, 18:00" on the Europe/London calendar: the form for
+ * the page about one thing. Lists use formatUkShortDateTime. A DateTime keeps
+ * the zone it is already in (the brand's). Returns "" for an invalid date.
+ */
+export function formatUkLongDateTime(input: DateTime | Date | string): string {
+  const dt = (DateTime.isDateTime(input) ? input : toLondonDateTime(input)).setLocale("en-GB");
+  return dt.isValid ? dt.toFormat("cccc d LLLL yyyy, HH:mm") : "";
+}

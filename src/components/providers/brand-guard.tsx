@@ -1,5 +1,6 @@
 "use client";
 
+import * as Dialog from "@radix-ui/react-dialog";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -185,22 +186,31 @@ export function BrandGuard({ accountId }: { accountId: string | null }) {
   }, []);
 
   if (outOfDate) {
+    // Blocks the page until it is reloaded, so Escape and pressing away do nothing.
     return (
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-label="Reload needed"
-        className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4"
-      >
-        <div className="w-full max-w-sm space-y-4 rounded-[var(--r-xl)] p-5" style={{ background: "var(--c-card)" }}>
-          <p className="text-base" style={{ color: "var(--c-ink)" }}>
-            {BRAND_SWITCHED_MESSAGE}
-          </p>
-          <Button type="button" variant="primary" className="min-h-11 w-full" onClick={() => window.location.reload()}>
-            Reload the page
-          </Button>
-        </div>
-      </div>
+      <Dialog.Root open>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-[140] bg-black/60" />
+          <Dialog.Content
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Reload needed"
+            aria-describedby={undefined}
+            onEscapeKeyDown={(event) => event.preventDefault()}
+            onInteractOutside={(event) => event.preventDefault()}
+            className="fixed left-1/2 top-1/2 z-[140] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 space-y-4 rounded-[var(--r-xl)] p-5"
+            style={{ background: "var(--c-card)" }}
+          >
+            <Dialog.Title className="sr-only">Reload needed</Dialog.Title>
+            <p className="text-base" style={{ color: "var(--c-ink)" }}>
+              {BRAND_SWITCHED_MESSAGE}
+            </p>
+            <Button type="button" variant="primary" className="min-h-11 w-full" onClick={() => window.location.reload()}>
+              Reload the page
+            </Button>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     );
   }
 

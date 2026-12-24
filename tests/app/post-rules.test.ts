@@ -638,7 +638,7 @@ describe('a post as the composer writes it', () => {
     ['a Facebook post with a link and five hashtags', 'facebook' as const, undefined],
     ['a Facebook post with its own link from the management app', 'facebook' as const, SLOT_LINK],
     ['an Instagram post with link in bio and five hashtags', 'instagram' as const, undefined],
-  ])('keeps %s scheduled through delete and undo, approve, re-time and publish now', async (_label, platform, slotLink) => {
+  ])('keeps %s scheduled through delete and undo, approve, re-time and post now', async (_label, platform, slotLink) => {
     const contentId = await scheduleComposed(platform, slotLink);
     const made = (): Row => db.tables.content_items.find((item) => item.id === contentId)!;
     const planner = await actions();
@@ -874,7 +874,7 @@ describe('the publish job', () => {
     expect(result).toEqual({ error: 'That time has already passed. Choose a future time.' });
   });
 
-  it('does not let Publish now on a fixture take a job the sender has taken', async () => {
+  it('does not let Post now on a fixture take a job the sender has taken', async () => {
     seed({ status: 'scheduled', prompt_context: { source: 'tournament', tournament_fixture_id: 'fixture-1' } });
     db.tables.publish_jobs = [job('job-1', 'queued')];
     db.beforeWrite = (table) => {

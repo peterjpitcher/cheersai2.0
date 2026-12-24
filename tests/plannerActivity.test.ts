@@ -69,7 +69,7 @@ describe("resolvePresenter", () => {
       metadata: { attempt: 2, error: metaText, contentId: "content-123", platform: "facebook", placement: "feed" },
     });
 
-    expect(presenter.badge).toBe("Publish failed");
+    expect(presenter.badge).toBe("Posting failed");
     expect(presenter.tone.fg).toBe("var(--c-claret)");
     expect(presenter.details).toContain("Attempt 2");
     expect(presenter.details).toContain("Facebook is limiting how often we can post for you just now.");
@@ -142,9 +142,9 @@ describe("resolvePresenter", () => {
       metadata: { assetId: "asset-1", reason: "unsupported_media_type" },
     });
 
-    expect(presenter.badge).toBe("Media derivatives");
+    expect(presenter.badge).toBe("Picture sizes");
     expect(presenter.action).toEqual({ href: "/library?asset=asset-1", label: "Review media" });
-    expect(presenter.details).toContain("Video derivatives are skipped");
+    expect(presenter.details).toContain("Video sizes are not made yet");
   });
 
   it("presents media derivative failures with retry guidance", () => {
@@ -155,7 +155,7 @@ describe("resolvePresenter", () => {
       metadata: { assetId: "asset-2", error: "FFmpeg crashed" },
     });
 
-    expect(presenter.badge).toBe("Media derivatives failed");
+    expect(presenter.badge).toBe("Picture sizes failed");
     expect(presenter.details).toContain("FFmpeg crashed");
     expect(presenter.action).toEqual({ href: "/library?asset=asset-2", label: "Retry processing" });
   });

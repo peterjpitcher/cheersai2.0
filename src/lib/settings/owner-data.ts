@@ -35,9 +35,9 @@ export const CLOSURE_STEPS: readonly string[] = [
   `We email you from ${CONTACT.email} to check that the request came from you.`,
   'We cancel your Cheers subscription, straight away or at the end of the period you have paid for, as we agree with you. If you run paid Meta ads through Cheers, we pause them.',
   'If you want a copy of your data, download it before we close the venue. We can also send you one.',
-  'We close the venue: scheduled posts go back to drafts and are not published, we delete the Facebook, Instagram and other connection keys we hold, and your team can no longer see the venue.',
+  'We close the venue: scheduled posts go back to drafts and are not posted, we delete the Facebook, Instagram and other connection keys we hold, and your team can no longer see the venue.',
   `We keep the venue's data for ${CLOSED_VENUE_KEPT_DAYS} days after closing it, then permanently delete its posts, photos and videos, settings and link-in-bio page, and any Cheers login used only for this venue.`,
-  'Posts already published stay on your Facebook Page and Instagram account. You can delete them there.',
+  'Posts already posted stay on your Facebook Page and Instagram account. You can delete them there.',
 ];
 
 export const OWNER_DATA_MESSAGES = {

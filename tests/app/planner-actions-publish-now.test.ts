@@ -179,11 +179,11 @@ describe("publishPlannerContentNow", () => {
   });
 
   it.each([
-    ["draft", "Approve this draft before publishing it."],
+    ["draft", "Approve this draft before posting it."],
     ["queued", "This post is already queued to go out."],
-    ["publishing", "This post is being published now."],
-    ["posted", "This post has already been published."],
-    ["review", "Approve this post before publishing it."],
+    ["publishing", "This post is being posted now."],
+    ["posted", "This post has already been posted."],
+    ["review", "Approve this post before posting it."],
   ])("refuses a %s post, as the state machine does not allow it to move to queued", async (status, message) => {
     const { result, supabase } = await publishNow(planFor(status));
 
@@ -291,7 +291,7 @@ describe("publishPlannerContentNow never sends a post twice", () => {
 
   it.each([
     ["in_progress", "This post is being sent right now. Wait a minute, then check the planner."],
-    ["succeeded", "This post has already been published."],
+    ["succeeded", "This post has already been posted."],
   ])("refuses a scheduled post whose job is %s, and writes nothing", async (jobStatus, message) => {
     const plan: Record<string, QueryResult[]> = planFor("scheduled");
     plan.publish_jobs = [{ data: [{ id: "job-1", status: jobStatus }], error: null }];
@@ -360,7 +360,7 @@ describe("a send the owner chose to leave", () => {
     return { ...(await import("@/app/(app)/planner/actions")), supabase };
   }
 
-  it("is not sent again by Publish now until the owner has said so", async () => {
+  it("is not sent again by Post now until the owner has said so", async () => {
     const { result, supabase } = await publishNow(leftPlan());
 
     expect(result).toMatchObject({ needsResendConfirm: true, error: expect.any(String) });

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/providers/toast-provider';
 import { updateCampaignBudget } from '@/app/(app)/campaigns/[id]/lifecycle-actions';
 import { describeSpend, type SpendTerms } from '@/lib/campaigns/spend';
@@ -19,6 +20,7 @@ const INPUT_STYLE = { borderRadius: 'var(--r-md)', border: '1px solid var(--c-li
 
 export function BudgetEditor({ campaignId, terms, campaignKind, canChangeEndDate }: BudgetEditorProps) {
   const toast = useToast();
+  const { confirm, confirmDialog } = useConfirm();
   const router = useRouter();
   const [amount, setAmount] = useState(String(terms.budgetAmount));
   const [endDate, setEndDate] = useState(terms.endDate ?? '');
@@ -27,7 +29,13 @@ export function BudgetEditor({ campaignId, terms, campaignKind, canChangeEndDate
   async function save(event: React.FormEvent) {
     event.preventDefault();
     const next = { ...terms, budgetAmount: Number(amount), endDate: canChangeEndDate ? endDate || null : terms.endDate };
-    if (!window.confirm(`The campaign will spend ${describeSpend(next, campaignKind)}\n\nSave this change?`)) return;
+    const agreed = await confirm({
+      title: 'Save this budget change?',
+      description: `The campaign will spend ${describeSpend(next, campaignKind)}`,
+      confirmLabel: 'Save and spend',
+      tone: 'primary',
+    });
+    if (!agreed) return;
 
     setSaving(true);
     try {
@@ -43,6 +51,8 @@ export function BudgetEditor({ campaignId, terms, campaignKind, canChangeEndDate
   }
 
   return (
+    <>
+    {confirmDialog}
     <form
       onSubmit={save}
       className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-end"
@@ -84,5 +94,6 @@ export function BudgetEditor({ campaignId, terms, campaignKind, canChangeEndDate
         {saving ? 'Saving…' : 'Save change'}
       </button>
     </form>
+    </>
   );
 }

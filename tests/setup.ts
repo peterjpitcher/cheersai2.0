@@ -32,6 +32,7 @@ vi.mock('framer-motion', () => ({
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   motion: new Proxy({}, { get: (_, __) => (props: Record<string, unknown>) => props['children'] ?? null }),
   AnimatePresence: ({ children }: { children: unknown }) => children,
+  MotionConfig: ({ children }: { children: unknown }) => children,
   useAnimation: () => ({ start: vi.fn(), stop: vi.fn(), set: vi.fn() }),
   useMotionValue: (initial: number) => ({ get: () => initial, set: vi.fn() }),
   useTransform: () => ({ get: () => 0 }),

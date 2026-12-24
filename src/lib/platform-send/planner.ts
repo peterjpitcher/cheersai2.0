@@ -10,7 +10,7 @@ import { listPlatformSendJobsForContent } from '@/lib/platform-send/data';
 import type { PlatformSendJob } from '@/lib/platform-send/model';
 
 export const SEND_REFUSALS = {
-  sent: 'This post has already been published.',
+  sent: 'This post has already been posted.',
   sending: 'This post is being sent right now. Wait a minute, then check the planner.',
   uncertain: 'We could not confirm whether this post went out. Check the page, then use Retry on the post if it is not there.',
 } as const;

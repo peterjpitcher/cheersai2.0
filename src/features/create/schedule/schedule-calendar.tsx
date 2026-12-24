@@ -269,7 +269,7 @@ export function ScheduleCalendar({
     <section className="space-y-4">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h4 className="text-lg font-semibold" style={{ color: 'var(--c-ink)' }}>Schedule preview</h4>
+          <h3 className="text-lg font-semibold" style={{ color: 'var(--c-ink)' }}>Schedule preview</h3>
           <p className="text-xs" style={{ color: 'var(--c-ink-3)' }}>
             Click suggested slots to add them. Existing posts appear with platform/status chips so you can avoid clashes.
           </p>

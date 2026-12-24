@@ -22,6 +22,7 @@ import {
   setSuperAdmin,
 } from '@/app/(app)/admin/actions';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { formatUkLongDate } from '@/lib/utils/date';
 import { SignupsCardLoader } from '@/features/admin/signups-card-loader';
 import { FEATURE_LABELS, type BrandFeature } from '@/lib/auth/brand-features';
 import type { BrandRole } from '@/lib/auth/types';
@@ -89,8 +90,8 @@ function CreateBrandForm() {
     <div className={CARD} style={CARD_STYLE}>
       <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--c-ink)' }}>Create brand</h2>
       <div className="grid gap-2 sm:grid-cols-2">
-        <input className={INPUT} style={CARD_STYLE} placeholder="Brand name" value={name} onChange={(e) => setName(e.target.value)} />
-        <input className={INPUT} style={CARD_STYLE} placeholder="Contact email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <input className={INPUT} style={CARD_STYLE} aria-label="Brand name" placeholder="Brand name" value={name} onChange={(e) => setName(e.target.value)} />
+        <input className={INPUT} style={CARD_STYLE} aria-label="Contact email" placeholder="Contact email" value={email} onChange={(e) => setEmail(e.target.value)} />
       </div>
       <button
         type="button"
@@ -137,7 +138,7 @@ function InviteForm({ brands }: { brands: AdminBrand[] }) {
   return (
     <div className={CARD} style={CARD_STYLE}>
       <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--c-ink)' }}>Invite new user</h2>
-      <input className={INPUT} style={CARD_STYLE} placeholder="Email address" value={email} onChange={(e) => setEmail(e.target.value)} />
+      <input className={INPUT} style={CARD_STYLE} aria-label="Email address" placeholder="Email address" value={email} onChange={(e) => setEmail(e.target.value)} />
       <fieldset className="mt-2">
         <legend className="mb-1 text-xs" style={{ color: 'var(--c-ink-3)' }}>Grant access to</legend>
         <div className="flex flex-wrap gap-2">
@@ -187,20 +188,23 @@ const BILLING_STATE_LABELS: Record<string, string> = {
   archived: 'Archived',
 };
 
-function formatUkDate(iso: string | null): string {
-  if (!iso) return '';
-  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/London' }).format(new Date(iso));
-}
-
 function BillingCard({ brands }: { brands: AdminBrand[] }) {
   const router = useRouter();
   const { pending: isPending, run: start } = useAdminAction();
+  const { confirm, confirmDialog } = useConfirm();
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
   const active = brands.filter((b) => !b.archivedAt);
 
-  function change(brand: AdminBrand, value: string) {
+  async function change(brand: AdminBrand, value: string) {
     const override = value === 'comped' || value === 'suspended' ? value : null;
-    if (override === 'suspended' && !window.confirm(`Suspend ${brand.name ?? 'this brand'}? Its posts will be held while billing enforcement is on.`)) return;
+    if (override === 'suspended') {
+      const agreed = await confirm({
+        title: `Suspend ${brand.name ?? 'this brand'}?`,
+        description: 'Its posts will be held while billing enforcement is on.',
+        confirmLabel: 'Suspend',
+      });
+      if (!agreed) return;
+    }
     start(async () => {
       setMsg({});
       const r = await setBillingOverride(brand.accountId, override);
@@ -255,7 +259,7 @@ function BillingCard({ brands }: { brands: AdminBrand[] }) {
                 <td className='py-2 pr-3 text-sm' style={{ color: 'var(--c-ink)' }}>{BILLING_STATE_LABELS[b.billing.state] ?? b.billing.state}</td>
                 <td className='py-2 pr-3 text-xs' style={{ color: 'var(--c-ink-2)' }}>
                   {b.billing.subscription
-                    ? `${b.billing.subscription.plan}, ${b.billing.subscription.status}${b.billing.subscription.currentPeriodEnd ? `, ${b.billing.subscription.cancelAtPeriodEnd ? 'ends' : 'renews'} ${formatUkDate(b.billing.subscription.currentPeriodEnd)}` : ''}`
+                    ? `${b.billing.subscription.plan}, ${b.billing.subscription.status}${b.billing.subscription.currentPeriodEnd ? `, ${b.billing.subscription.cancelAtPeriodEnd ? 'ends' : 'renews'} ${formatUkLongDate(b.billing.subscription.currentPeriodEnd ?? '')}` : ''}`
                     : 'No subscription'}
                 </td>
                 <td className='py-2 pr-3 text-sm' style={{ color: 'var(--c-ink)' }}>{b.billing.heldPosts}</td>
@@ -290,6 +294,7 @@ function BillingCard({ brands }: { brands: AdminBrand[] }) {
         </table>
       </div>
       <Feedback {...msg} />
+      {confirmDialog}
     </div>
   );
 }
@@ -297,6 +302,7 @@ function BillingCard({ brands }: { brands: AdminBrand[] }) {
 function OffboardingCard({ brands }: { brands: AdminBrand[] }) {
   const router = useRouter();
   const { pending: isPending, run: start } = useAdminAction();
+  const { confirm, confirmDialog } = useConfirm();
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
   const [accountId, setAccountId] = useState('');
   const [typedName, setTypedName] = useState('');
@@ -325,7 +331,7 @@ function OffboardingCard({ brands }: { brands: AdminBrand[] }) {
       const r = await offboardBrandAction(brand.accountId, typedName);
       if (r.success) {
         setTypedName('');
-        setMsg({ ok: `${brand.name ?? 'Brand'} offboarded. Its data can be deleted after ${formatUkDate(r.purgeAfter ?? null)}.` });
+        setMsg({ ok: `${brand.name ?? 'Brand'} offboarded. Its data can be deleted after ${formatUkLongDate(r.purgeAfter ?? '')}.` });
       } else {
         setMsg({ error: r.error });
         router.refresh();
@@ -333,9 +339,14 @@ function OffboardingCard({ brands }: { brands: AdminBrand[] }) {
     });
   }
 
-  function purge() {
+  async function purge() {
     if (!brand) return;
-    if (!window.confirm(`Permanently delete all data for ${brand.name ?? 'this brand'}? This cannot be undone.`)) return;
+    const agreed = await confirm({
+      title: `Permanently delete all data for ${brand.name ?? 'this brand'}?`,
+      description: 'This cannot be undone.',
+      confirmLabel: 'Delete data',
+    });
+    if (!agreed) return;
     start(async () => {
       setMsg({});
       const r = await purgeBrandAction(brand.accountId, typedName);
@@ -372,7 +383,7 @@ function OffboardingCard({ brands }: { brands: AdminBrand[] }) {
           <option value="">Choose a brand…</option>
           {brands.map((b) => (
             <option key={b.accountId} value={b.accountId}>
-              {(b.name ?? 'Brand') + (b.offboardedAt ? ` (offboarded, delete after ${formatUkDate(b.purgeAfter)})` : '')}
+              {(b.name ?? 'Brand') + (b.offboardedAt ? ` (offboarded, delete after ${formatUkLongDate(b.purgeAfter ?? '')})` : '')}
             </option>
           ))}
         </select>
@@ -410,6 +421,7 @@ function OffboardingCard({ brands }: { brands: AdminBrand[] }) {
         </button>
       </div>
       <Feedback {...msg} />
+      {confirmDialog}
     </div>
   );
 }
@@ -479,6 +491,7 @@ function BrandFeaturesCard({ brands }: { brands: AdminBrand[] }) {
 function BookingKeysCard({ brands, ingestEndpoint }: { brands: AdminBrand[]; ingestEndpoint: string }) {
   const router = useRouter();
   const { pending: isPending, run: start } = useAdminAction();
+  const { confirm, confirmDialog } = useConfirm();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<{ accountId: string; key: string } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -486,12 +499,14 @@ function BookingKeysCard({ brands, ingestEndpoint }: { brands: AdminBrand[]; ing
 
   const active = brands.filter((b) => !b.archivedAt);
 
-  function generate(accountId: string, isRotate: boolean) {
-    if (
-      isRotate &&
-      !window.confirm('Rotate the key? The current key stops working immediately, until the brand updates their booking site.')
-    ) {
-      return;
+  async function generate(accountId: string, isRotate: boolean) {
+    if (isRotate) {
+      const agreed = await confirm({
+        title: 'Rotate the key?',
+        description: 'The current key stops working immediately, until the brand updates their booking site.',
+        confirmLabel: 'Rotate key',
+      });
+      if (!agreed) return;
     }
     setBusyId(accountId);
     start(async () => {
@@ -508,10 +523,13 @@ function BookingKeysCard({ brands, ingestEndpoint }: { brands: AdminBrand[]; ing
     });
   }
 
-  function disable(accountId: string) {
-    if (!window.confirm('Disable booking ingestion for this brand? Incoming bookings will be rejected until you generate a new key.')) {
-      return;
-    }
+  async function disable(accountId: string) {
+    const agreed = await confirm({
+      title: 'Disable booking ingestion for this brand?',
+      description: 'Incoming bookings will be rejected until you generate a new key.',
+      confirmLabel: 'Disable',
+    });
+    if (!agreed) return;
     setBusyId(accountId);
     start(async () => {
       setMsg({});
@@ -610,6 +628,7 @@ function BookingKeysCard({ brands, ingestEndpoint }: { brands: AdminBrand[]; ing
         </table>
       </div>
       <Feedback {...msg} />
+      {confirmDialog}
     </div>
   );
 }

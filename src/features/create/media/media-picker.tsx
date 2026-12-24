@@ -1,6 +1,6 @@
 'use client';
 
-import { GripVertical, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, GripVertical, X } from 'lucide-react';
 import Image from 'next/image';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 
@@ -159,6 +159,15 @@ export function MediaPicker({
     setDragOverIndex(null);
   }, [dragIndex, dragOverIndex, selectedMediaIds, onMediaChange]);
 
+  /** Reordering without a drag, for a phone or a keyboard. */
+  const handleMove = (index: number, step: -1 | 1) => {
+    const reordered = [...selectedMediaIds];
+    const from = reordered.indexOf(selectedItems[index].id);
+    const to = reordered.indexOf(selectedItems[index + step].id);
+    [reordered[from], reordered[to]] = [reordered[to], reordered[from]];
+    onMediaChange(reordered);
+  };
+
   return (
     <div className="space-y-4">
       {/* Selected media thumbnail strip */}
@@ -169,7 +178,7 @@ export function MediaPicker({
               ? '1 selected'
               : singleImage
                 ? `${selectedItems.length} selected. Choose a single image.`
-                : `${selectedItems.length} selected -- drag to reorder`}
+                : `${selectedItems.length} selected. Drag, or use the arrows, to reorder.`}
           </p>
           <div className="flex flex-wrap gap-2">
             {selectedItems.map((item, index) => (
@@ -203,13 +212,35 @@ export function MediaPicker({
                     </div>
                   )}
                 </div>
+                {selectedItems.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleMove(index, -1)}
+                      disabled={index === 0}
+                      className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-accent disabled:opacity-30"
+                      aria-label={`Move ${item.fileName} earlier`}
+                    >
+                      <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleMove(index, 1)}
+                      disabled={index === selectedItems.length - 1}
+                      className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-accent disabled:opacity-30"
+                      aria-label={`Move ${item.fileName} later`}
+                    >
+                      <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => handleRemove(item.id)}
-                  className="absolute -right-1 -top-1 rounded-full bg-destructive p-0.5 text-destructive-foreground opacity-0 shadow transition group-hover:opacity-100"
+                  className="flex h-11 w-11 items-center justify-center rounded-md text-destructive hover:bg-accent"
                   aria-label={`Remove ${item.fileName}`}
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
             ))}

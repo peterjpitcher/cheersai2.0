@@ -28,7 +28,7 @@ export function OrganisationChooser({ state }: { state: LinkedInOrganisationChoo
         >
           {message}
         </p>
-        <Link href="/connections" className="text-sm font-medium underline" style={{ color: 'var(--c-ink-2)' }}>
+        <Link href="/connections" className="inline-flex min-h-11 items-center text-sm font-medium underline" style={{ color: 'var(--c-ink-2)' }}>
           Back to Connections
         </Link>
       </div>
@@ -102,7 +102,7 @@ export function OrganisationChooser({ state }: { state: LinkedInOrganisationChoo
         >
           {isPending ? 'Connecting…' : 'Connect this page'}
         </button>
-        <Link href="/connections" className="text-sm font-medium underline" style={{ color: 'var(--c-ink-2)' }}>
+        <Link href="/connections" className="inline-flex min-h-11 items-center text-sm font-medium underline" style={{ color: 'var(--c-ink-2)' }}>
           Cancel
         </Link>
       </div>

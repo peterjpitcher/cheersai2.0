@@ -59,7 +59,7 @@ describe('SignupsCard', () => {
       'Set up a venue',
       'Started a plan (Checkout)',
       'Connected Facebook or Instagram',
-      'Published a first post',
+      'Posted a first post',
     ]) {
       expect(html).toContain(label);
     }
@@ -68,8 +68,8 @@ describe('SignupsCard', () => {
     expect(html).toContain('>95<');
 
     // Read at 10:30 BST (09:30 UTC).
-    expect(html).toContain('28/09/2026, 10:30:00');
-    expect(html).toContain('<strong>provisioning</strong>: 2 times, last at 27/09/2026, 22:00:00 (UK time)');
+    expect(html).toContain('Monday 28 September 2026, 10:30');
+    expect(html).toContain('<strong>provisioning</strong>: 2 times, last at Sunday 27 September 2026, 22:00 (UK time)');
     expect(html).toContain('8d7f3a1e-0000-4000-8000-000000000001');
     expect(html).toContain('confirmed 26 September 2026, 2 days ago');
     expect(html).toContain('<strong>No Checkout Arms</strong>: venue set up 24 September 2026, 4 days ago');
@@ -96,7 +96,7 @@ describe('SignupsCard', () => {
       />,
     );
 
-    expect(html).toContain('26/10/2026, 08:00:00'); // GMT again
+    expect(html).toContain('Monday 26 October 2026, 08:00'); // GMT again
     expect(html).toContain('confirmed 24 October 2026, 2 days ago');
   });
 

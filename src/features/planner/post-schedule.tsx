@@ -108,7 +108,7 @@ export function PostSchedule({ contentId, scheduledFor, canEdit, timezone, chann
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <h4 className="eyebrow text-[var(--c-ink-3)]">Time</h4>
+        <h3 className="eyebrow text-[var(--c-ink-3)]">Time</h3>
         {canEdit && !editing && (
           <Button type="button" variant="ghost" size="sm" className="max-md:min-h-11" icon={Pencil} aria-label="Edit time" onClick={open}>
             Edit

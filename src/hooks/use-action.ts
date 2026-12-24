@@ -2,8 +2,8 @@
 
 import { unstable_rethrow } from 'next/navigation';
 import { useCallback, useRef, useState } from 'react';
-import { toast } from 'sonner';
 
+import { appToast } from '@/components/providers/toast-provider';
 import { reportBrowserError } from '@/lib/sentry/browser';
 
 export const UNCONFIRMED_MESSAGE = 'We could not confirm that. Refresh the page to check before trying again.';
@@ -16,7 +16,7 @@ export const UNCONFIRMED_MESSAGE = 'We could not confirm that. Refresh the page 
 export function callFailed(error: unknown, fallback: string = UNCONFIRMED_MESSAGE): string {
   unstable_rethrow(error);
   reportBrowserError(error);
-  toast.error(fallback);
+  appToast.error(fallback);
   return fallback;
 }
 

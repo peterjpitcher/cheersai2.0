@@ -56,6 +56,9 @@
   --platform-li: #0A5B9E;    --platform-li-bg: #DCEBF7;
   --platform-pin: #B5121B;   --platform-pin-bg: #FBE0E2;
 
+  /* ── Phone navigation: the bar the page and messages keep clear of ── */
+  --bottom-nav-h: 44px;
+
   /* ── Radius tokens ── */
   --r-xs: 3px;  --r-sm: 4px;   --r-md: 6px;
   --r-lg: 8px;  --r-xl: 12px;  --r-2xl: 16px;
@@ -109,6 +112,26 @@
   /* Glass Effects */
   --glass-border: rgba(255, 255, 255, 0.18);
   --glass-bg: rgba(255, 255, 255, 0.72);
+}
+
+/*
+ * The signed-in app: darker orange and grey, so that text passes WCAG AA
+ * (4.5:1) on white and on every light surface. Set on body so that dialogs,
+ * drawers and messages are covered. The public pages keep the values above:
+ * their orange sits on the dark band, where a darker one would fail.
+ * src/app/contrast.test.ts checks the ratios.
+ */
+body:has([data-touch]) {
+  --c-orange: #B25000;
+  --c-orange-hi: #9A3C07;
+  --c-orange-lo: #7C2D12;
+  --c-ink-3: #545D70;
+  --c-ink-4: #636C7F;
+  /* The aliases are worked out where they are set, so they are set again here. */
+  --primary: var(--c-orange);
+  --ring: var(--c-orange);
+  --accent-foreground: var(--c-orange);
+  --muted-foreground: var(--c-ink-3);
 }
 
 @theme inline {
@@ -362,4 +385,61 @@ button:not(:disabled),
   outline: 2px solid var(--ring);
   outline-offset: 2px;
   border-radius: 4px;
+}
+
+/*
+ * Phones (below Tailwind's sm). Inside the signed-in app and the sign-in cards,
+ * marked with data-touch, every control is at least 44px, and typed text is
+ * 16px so iOS does not zoom in on focus. Scoped through body so that dialogs
+ * and drawers, which render outside the shell, are covered too. The public link
+ * in bio page carries no marker and is untouched.
+ */
+@layer base {
+  @media (max-width: 39.99rem) {
+    body:has([data-touch]) :where(
+      button:not([role="switch"]),
+      [role="button"],
+      select,
+      textarea,
+      summary,
+      input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"], [type="file"])
+    ) {
+      min-height: 44px;
+    }
+
+    body:has([data-touch]) :where(button:not([role="switch"]), [role="button"]) {
+      min-width: 44px;
+    }
+
+    /* A tick box or radio is tapped through its label. */
+    body:has([data-touch]) :where(label:has(input[type="checkbox"], input[type="radio"])) {
+      min-height: 44px;
+    }
+
+    /* A taller area to drag, with the track drawn as thin as before. */
+    body:has([data-touch]) :where(input[type="range"]) {
+      min-height: 44px;
+      padding-block: 20px;
+      background-clip: content-box !important;
+    }
+  }
+}
+
+/* Unlayered, so that it beats the text size utilities on the field itself. */
+@media (max-width: 39.99rem) {
+  body:has([data-touch]) :where(input, select, textarea) {
+    font-size: 16px;
+  }
+}
+
+/* Reduced motion: CSS animations and transitions settle at once. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { createPortal } from 'react-dom';
 import { DateTime } from 'luxon';
 import {
   AlertTriangle,
@@ -35,6 +34,7 @@ import { GENERATION_BATCH_SIZE, selectNextGenerationBatch } from '@/features/cre
 import { defaultSlotMedia } from '@/features/create/steps/slot-media';
 import { SLOT_JOB_LABELS } from '@/lib/ai/slot-jobs';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/components/providers/toast-provider';
 import type { ContentBrief } from '@/features/create/schemas/content-schemas';
 import type {
@@ -149,7 +149,7 @@ function evaluateStoryReadiness(mediaIds: string[], assets: MediaAssetSummary[])
     return { ready: false, message: 'Add an image before scheduling this story.' };
   }
   if (mediaIds.length > 1) {
-    return { ready: false, message: 'A story publishes a single image. Remove the extra media.' };
+    return { ready: false, message: 'A story is a single image. Remove the extra media.' };
   }
 
   const [asset] = assets;
@@ -923,7 +923,7 @@ export function GenerateStep({
           <CalendarClock className="size-8 text-primary" aria-hidden="true" />
         </div>
         <div className="space-y-1">
-          <h3 className="text-lg font-semibold text-foreground">Preparing story schedule</h3>
+          <h2 className="text-lg font-semibold text-foreground">Preparing story schedule</h2>
         </div>
         <div className="flex gap-2 mt-4">
           {renderSaveDraftButton('sm')}
@@ -939,7 +939,7 @@ export function GenerateStep({
           <Sparkles className="size-8 text-primary" aria-hidden="true" />
         </div>
         <div className="space-y-1">
-          <h3 className="text-lg font-semibold text-foreground">Ready to generate</h3>
+          <h2 className="text-lg font-semibold text-foreground">Ready to generate</h2>
           <p className="text-sm text-muted-foreground max-w-md">
             {totalCount === 1
               ? `Click Generate to create AI-powered content for ${platforms.map((p) => PLATFORM_LABELS[p]).join(', ')}.`
@@ -950,7 +950,7 @@ export function GenerateStep({
         <Button type="button" className="max-md:min-h-11" onClick={handleGenerateNext} disabled={!contentId || isLibraryLoading}>
           <Sparkles className="size-4 mr-1.5" aria-hidden="true" />
           {totalCount <= 1
-            ? 'Generate Content'
+            ? 'Generate content'
             : totalCount > GENERATION_BATCH_SIZE
               ? `Generate first ${GENERATION_BATCH_SIZE} of ${totalCount}`
               : `Generate All (${totalCount})`}
@@ -973,9 +973,9 @@ export function GenerateStep({
     <div className="space-y-4">
       {/* Header with progress */}
       <div className="flex items-center justify-between">
-        <h3 className="text-lg font-semibold text-foreground">
-          {isStorySchedule ? 'Story Schedule' : 'Generated Content'}
-        </h3>
+        <h2 className="text-lg font-semibold text-foreground">
+          {isStorySchedule ? 'Story schedule' : 'Your posts'}
+        </h2>
         <span className="text-sm text-muted-foreground" role="status">
           {writingCount > 0 ? `Writing ${writingCount}, ` : ''}{readyCount} of {totalCount} {isStorySchedule ? 'story slot' : 'post'}{totalCount === 1 ? '' : 's'} ready
         </span>
@@ -1024,7 +1024,7 @@ export function GenerateStep({
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <p>
             No {platformsWithoutCopy.map((platform) => PLATFORM_LABELS[platform]).join(' or ')} copy yet for at least one
-            approved post. Press Regenerate All to write it.
+            approved post. Press Regenerate all to write it.
           </p>
         </div>
       )}
@@ -1044,7 +1044,7 @@ export function GenerateStep({
         </div>
       )}
 
-      {/* Regenerate All button */}
+      {/* Regenerate all button */}
       {hasAnyGenerated && !isStorySchedule && (
         <div className="flex justify-end">
           <Button
@@ -1060,7 +1060,7 @@ export function GenerateStep({
             ) : (
               <RotateCcw className="size-3.5 mr-1.5" aria-hidden="true" />
             )}
-            Regenerate All
+            Regenerate all
           </Button>
         </div>
       )}
@@ -1170,7 +1170,7 @@ export function GenerateStep({
 
                   {/* Date/time */}
                   <span className="text-sm font-medium text-foreground">
-                    {slot.key === POST_NOW_SLOT_KEY ? 'Publish Now' : formatSlotHeader(slot)}
+                    {slot.key === POST_NOW_SLOT_KEY ? 'Post now' : formatSlotHeader(slot)}
                   </span>
 
                   {/* Label badge */}
@@ -1467,7 +1467,7 @@ export function GenerateStep({
                                     className="text-xs font-medium text-muted-foreground"
                                     htmlFor={`publish-preview-${slot.key}-${platform}`}
                                   >
-                                    Final publish preview
+                                    Final preview
                                   </label>
                                   <textarea
                                     id={`publish-preview-${slot.key}-${platform}`}
@@ -1754,50 +1754,18 @@ function SlotMediaModal({
   onMediaChange,
   onClose,
   singleImage,
-}: SlotMediaModalProps): React.JSX.Element | null {
-  useEffect(() => {
-    const handleKeydown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', handleKeydown);
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', handleKeydown);
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [onClose]);
-
-  if (typeof document === 'undefined') return null;
-
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto p-4 sm:items-center"
-      role="dialog"
-      aria-modal="true"
-    >
-      <button
-        type="button"
-        onClick={onClose}
-        aria-label="Close media picker"
-        className="absolute inset-0 z-0 bg-foreground/50 backdrop-blur-sm"
-      />
-      <div className="relative z-10 my-6 w-full max-w-2xl overflow-hidden rounded-lg bg-card shadow-2xl ring-1 ring-border">
-        <header className="flex items-start justify-between gap-4 border-b border-border px-6 py-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Media for this post</p>
-            <h2 className="text-lg font-semibold text-foreground">{title}</h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-full border border-border p-1.5 max-md:flex max-md:size-11 max-md:items-center max-md:justify-center text-muted-foreground transition hover:text-foreground"
-            aria-label="Close media picker"
-          >
-            <X className="size-4" aria-hidden="true" />
-          </button>
+}: SlotMediaModalProps): React.JSX.Element {
+  return (
+    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DialogContent
+        aria-describedby={undefined}
+        className="z-[100] w-[calc(100%-1rem)] max-w-2xl gap-0 overflow-hidden p-0"
+      >
+        <header className="border-b border-border px-6 py-4 pr-14">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Media for this post</p>
+          <DialogTitle className="text-lg font-semibold text-foreground">{title}</DialogTitle>
         </header>
-        <div className="max-h-[80vh] overflow-y-auto p-6">
+        <div className="max-h-[65dvh] overflow-y-auto p-6">
           <MediaPicker
             accountId={accountId}
             campaignName={campaignName}
@@ -1811,8 +1779,7 @@ function SlotMediaModal({
         <footer className="flex justify-end gap-2 border-t border-border px-6 py-4">
           <Button type="button" className="max-md:min-h-11" onClick={onClose}>Done</Button>
         </footer>
-      </div>
-    </div>,
-    document.body,
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -16,7 +16,7 @@ import { beforePromotionWindow, promotionWindowMessage, storedPromotionWindow } 
 import { validateBannerText } from "@/lib/banner/text";
 import { listMediaAssets } from "@/lib/library/data";
 import { isSchemaMissingError } from "@/lib/supabase/errors";
-import { formatUkDateTime, formatUkShortDateTime } from "@/lib/utils/date";
+import { formatUkShortDateTime } from "@/lib/utils/date";
 import { requireEntitledContext } from "@/lib/billing/entitlement-server";
 import { createLogger } from "@/lib/logging";
 import { toLoggableError } from "@/lib/logging/to-error";
@@ -133,13 +133,13 @@ const RESEND_REFUSAL =
   "This post may already be out. Check the page first: sending it again will post it twice.";
 
 const PUBLISH_NOW_REFUSALS: Partial<Record<string, string>> = {
-  draft: "Approve this draft before publishing it.",
-  review: "Approve this post before publishing it.",
+  draft: "Approve this draft before posting it.",
+  review: "Approve this post before posting it.",
   approved: "This post is already set to go out at its scheduled time.",
   queued: "This post is already queued to go out.",
-  publishing: "This post is being published now.",
-  published: "This post has already been published.",
-  posted: "This post has already been published.",
+  publishing: "This post is being posted now.",
+  published: "This post has already been posted.",
+  posted: "This post has already been posted.",
 };
 
 const POST_GONE = "That post could not be found. Refresh the planner and try again.";
@@ -487,8 +487,8 @@ async function announceApproval(
       // The owner did this themselves, so it is history and not something new to read.
       read_at: new Date().toISOString(),
       message: scheduledIso
-        ? `Draft approved and scheduled for ${formatUkDateTime(scheduledIso)}`
-        : "Draft approved and queued to publish",
+        ? `Draft approved and scheduled for ${formatUkShortDateTime(scheduledIso)}`
+        : "Draft approved and queued to be posted",
       metadata: {
         contentId,
         scheduledFor: scheduledIso,
@@ -985,7 +985,7 @@ export async function updatePlannerContentMedia(payload: unknown) {
 
     const storyVariant = asset.derived_variants?.story;
     if (typeof storyVariant !== "string" || !storyVariant.length) {
-      return { error: "Selected media is still processing story derivatives. Try again once ready." } as const;
+      return { error: "The story image is still being prepared. Try again in a moment." } as const;
     }
   }
 
@@ -1743,7 +1743,7 @@ export async function updatePlannerContentSchedule(payload: unknown) {
       return { error: underWay } as const;
     }
     if (existingJobs.some((job) => SENT_JOB_STATUSES.includes(job.status))) {
-      return { error: "This post has already been published." } as const;
+      return { error: "This post has already been posted." } as const;
     }
     // A draft only moves, so it is asked about when it is approved.
     if (!confirmResend && content.status !== "draft" && existingJobs.some(isLeftUnconfirmedJob)) {
@@ -1915,7 +1915,7 @@ export async function publishPlannerContentNow(
 
   // An unrecognised status has no transitions, so it is refused too.
   if (!canTransition(content.status as ContentStatus, "queued")) {
-    return { error: PUBLISH_NOW_REFUSALS[content.status] ?? "This post cannot be published now." } as const;
+    return { error: PUBLISH_NOW_REFUSALS[content.status] ?? "This post cannot be posted now." } as const;
   }
 
   const { data: accountRow, error: accountError } = await supabase

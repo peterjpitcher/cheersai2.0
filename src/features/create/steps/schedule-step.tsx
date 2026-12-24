@@ -60,7 +60,7 @@ interface ScheduleStepProps {
  * Step 2: Schedule.
  *
  * Uses ScheduleCalendar with content-type-aware suggestions, slot management,
- * and existing planner item display. Shows "Post Now" / "Schedule" toggle for
+ * and existing planner item display. Shows "Post now" / "Schedule" toggle for
  * instant posts; other content types always show the calendar.
  */
 export function ScheduleStep({
@@ -341,17 +341,17 @@ export function ScheduleStep({
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <h3 className="text-lg font-semibold text-foreground">Schedule</h3>
+        <h2 className="text-lg font-semibold text-foreground">Schedule</h2>
         <p className="text-sm text-muted-foreground">
-          Choose when to publish your content.
+          Choose when your post goes out.
         </p>
       </div>
 
-      {/* Publish mode toggle for instant posts */}
+      {/* When to post toggle for instant posts */}
       {contentBrief.contentType === 'instant_post' && (
         <div className="space-y-3">
-          <Label>When to publish</Label>
-          <div className="flex gap-4" role="radiogroup" aria-label="Publish mode">
+          <Label>When to post</Label>
+          <div className="flex gap-4" role="radiogroup" aria-label="When to post">
             <label
               className={`flex cursor-pointer items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-medium transition-colors ${
                 publishMode === 'now'
@@ -369,7 +369,7 @@ export function ScheduleStep({
                 }}
                 className="sr-only"
               />
-              Post Now
+              Post now
             </label>
             <label
               className={`flex cursor-pointer items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-medium transition-colors ${
@@ -391,10 +391,10 @@ export function ScheduleStep({
         </div>
       )}
 
-      {/* Post Now confirmation message */}
+      {/* Post now confirmation message */}
       {contentBrief.contentType === 'instant_post' && publishMode === 'now' && (
         <p className="text-sm text-muted-foreground">
-          Your post will be queued for immediate publishing.
+          This will post straight away.
         </p>
       )}
 

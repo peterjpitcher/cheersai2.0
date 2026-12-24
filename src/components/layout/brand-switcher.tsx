@@ -21,12 +21,12 @@ function initials(name: string): string {
 }
 
 const PILL_CLASS =
-  'flex items-center gap-2 rounded-full py-1 pl-1 pr-3 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none';
+  'flex min-w-0 items-center gap-2 rounded-full py-1 pl-1 pr-3 max-sm:min-h-11 max-sm:pl-3 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none';
 
 function Avatar({ label }: { label: string }) {
   return (
     <div
-      className="flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium"
+      className="hidden h-6 w-6 items-center sm:flex justify-center rounded-full text-xs font-medium"
       style={{ background: 'var(--c-paper-2)', color: 'var(--c-ink-2)' }}
       aria-hidden="true"
     >
@@ -51,6 +51,7 @@ export function BrandSwitcher() {
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const brands = useMemo(() => auth?.brands ?? [], [auth]);
   const activeId = auth?.activeAccountId ?? null;
@@ -65,7 +66,10 @@ export function BrandSwitcher() {
   useEffect(() => {
     if (!open) return;
     function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     }
     function onClick(event: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
@@ -89,7 +93,7 @@ export function BrandSwitcher() {
     return (
       <div className={PILL_CLASS} style={{ border: '1px solid var(--c-line)' }}>
         <Avatar label={activeLabel} />
-        <span className="hidden text-sm font-medium sm:inline" style={{ color: 'var(--c-ink)' }}>
+        <span className="min-w-0 max-w-[40vw] truncate text-sm font-medium sm:max-w-none" style={{ color: 'var(--c-ink)' }}>
           {activeLabel}
         </span>
       </div>
@@ -122,7 +126,7 @@ export function BrandSwitcher() {
   }
 
   return (
-    <div className="relative" ref={containerRef}>
+    <div className="relative min-w-0" ref={containerRef}>
       {switchError ? (
         <p
           role="alert"
@@ -133,6 +137,7 @@ export function BrandSwitcher() {
         </p>
       ) : null}
       <button
+        ref={triggerRef}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -146,7 +151,7 @@ export function BrandSwitcher() {
         style={{ border: '1px solid var(--c-line)' }}
       >
         <Avatar label={activeLabel} />
-        <span className="hidden text-sm font-medium sm:inline" style={{ color: 'var(--c-ink)' }}>
+        <span className="min-w-0 max-w-[40vw] truncate text-sm font-medium sm:max-w-none" style={{ color: 'var(--c-ink)' }}>
           {activeLabel}
         </span>
         <ChevronDown size={14} style={{ color: 'var(--c-ink-3)' }} aria-hidden="true" />

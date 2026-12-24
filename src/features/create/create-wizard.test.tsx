@@ -133,7 +133,7 @@ async function goToSchedule(): Promise<void> {
 const staleBanner = (): HTMLElement | null =>
   screen.queryByText('Your brief or media has changed since these were written');
 
-describe('<CreateWizard /> instant post, Post Now', () => {
+describe('<CreateWizard /> instant post, Post now', () => {
   it.each([
     ['LinkedIn only', ['linkedin']],
     ['Facebook and Instagram', ['facebook', 'instagram']],
@@ -143,7 +143,7 @@ describe('<CreateWizard /> instant post, Post Now', () => {
 
     await goToSchedule();
     next();
-    fireEvent.click(await screen.findByRole('button', { name: 'Generate Content' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate content' }));
     fireEvent.click(await screen.findByRole('button', { name: /Approve this post/ }));
 
     expect(staleBanner()).toBeNull();
@@ -179,7 +179,7 @@ describe('<CreateWizard /> instant post, Schedule', () => {
     await goToSchedule();
     fireEvent.click(screen.getByRole('button', { name: 'Pick a date' }));
     next();
-    fireEvent.click(await screen.findByRole('button', { name: 'Generate Content' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate content' }));
     fireEvent.click(await screen.findByRole('button', { name: /Approve this post/ }));
     fireEvent.click(screen.getByRole('button', { name: /Schedule approved \(1\)/ }));
 
@@ -291,7 +291,7 @@ describe('<CreateWizard /> Save as Draft', () => {
     next();
     fireEvent.click(await screen.findByRole('button', { name: 'Pick a date' }));
     next();
-    fireEvent.click(await screen.findByRole('button', { name: 'Generate Content' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate content' }));
     await screen.findByRole('button', { name: /Approve this post/ });
 
     draftSave.mockResolvedValue({ error: 'We could not save your draft. Please try again.' });
@@ -338,7 +338,7 @@ describe('<CreateWizard /> when saving or scheduling fails', () => {
     next();
     fireEvent.click(await screen.findByRole('button', { name: 'Pick a date' }));
     next();
-    fireEvent.click(await screen.findByRole('button', { name: 'Generate Content' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate content' }));
     fireEvent.click(await screen.findByRole('button', { name: /Approve this post/ }));
     draftSave.mockClear();
 
@@ -368,7 +368,7 @@ describe('<CreateWizard /> when scheduling does not answer', () => {
     await screen.findByText(/Step 3 of 4/);
     fireEvent.click(await screen.findByRole('button', { name: 'Pick a date' }));
     next();
-    fireEvent.click(await screen.findByRole('button', { name: 'Generate Content' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate content' }));
     fireEvent.click(await screen.findByRole('button', { name: /Approve this post/ }));
 
     fireEvent.click(screen.getByRole('button', { name: /Schedule approved \(1\)/ }));

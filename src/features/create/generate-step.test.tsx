@@ -155,7 +155,7 @@ describe("<GenerateStep />", () => {
     expect(screen.queryByText("Hashtags")).not.toBeInTheDocument();
     expect(screen.queryByText("CTA")).not.toBeInTheDocument();
 
-    const previews = screen.getAllByLabelText("Final publish preview") as HTMLTextAreaElement[];
+    const previews = screen.getAllByLabelText("Final preview") as HTMLTextAreaElement[];
     expect(previews).toHaveLength(2);
     expect(previews[0].value).toContain("Book now: https://example.com/fb");
 
@@ -326,7 +326,7 @@ describe("<GenerateStep />", () => {
     await waitFor(() => expect(generateContent).toHaveBeenCalled());
   });
 
-  it("preserves an explicit per-slot media choice across Regenerate All", async () => {
+  it("preserves an explicit per-slot media choice across Regenerate all", async () => {
     mockGenerateSuccess();
     const onSlotCopiesChange = vi.fn();
     const existing: SlotGeneratedCopy[] = [
@@ -1083,7 +1083,7 @@ describe("<GenerateStep />", () => {
       />,
     );
 
-    // A slot already has a (pending) copy, so the button is Regenerate All.
+    // A slot already has a (pending) copy, so the button is Regenerate all.
     fireEvent.click(screen.getByRole("button", { name: /regenerate all/i }));
     await waitFor(() => expect(screen.getAllByText(/^Job:/)).toHaveLength(3));
 

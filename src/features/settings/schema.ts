@@ -147,7 +147,7 @@ export const linkInBioProfileFormSchema = z.object({
   slug: z
     .string()
     .min(3, "Enter at least 3 characters")
-    .max(64, "Keep the slug under 64 characters")
+    .max(64, "Keep the web address ending under 64 characters")
     .regex(slugPattern, "Use lowercase letters, numbers, and hyphens"),
   displayName: z.union([z.string().trim().max(120), z.literal("")]).transform((value) => (value ? value : undefined)).optional(),
   bio: z.union([z.string().trim().max(280), z.literal("")]).transform((value) => (value ? value : undefined)).optional(),

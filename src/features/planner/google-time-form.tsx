@@ -1,5 +1,6 @@
 "use client";
 
+import { formatUkLongDateTime } from '@/lib/utils/date';
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
@@ -89,7 +90,7 @@ export function GoogleTimeForm({
   if (!canMove) {
     return (
       <p className="text-sm text-[var(--c-ink-2)]">
-        {current ? current.toFormat("cccc d LLLL yyyy, HH:mm") : "No time set."}
+        {current ? formatUkLongDateTime(current) : "No time set."}
       </p>
     );
   }

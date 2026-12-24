@@ -567,7 +567,7 @@ async function loadMetaCredentials(
     throw new Error('Meta Ads account not connected.');
   }
   if (adAccount.token_expires_at && new Date(adAccount.token_expires_at) < new Date()) {
-    throw new Error('Your Meta Ads token has expired. Please reconnect your Meta Ads account.');
+    throw new Error('Your Meta Ads sign-in has expired. Please reconnect your Meta Ads account.');
   }
 
   const { data: fbConnection, error: fbError } = await supabase

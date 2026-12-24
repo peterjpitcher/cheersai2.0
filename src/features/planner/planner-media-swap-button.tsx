@@ -6,6 +6,7 @@ import { Pencil, X } from "lucide-react";
 
 import { loadPlannerMediaLibrary } from "@/app/(app)/planner/actions";
 import { Button, type ButtonProps } from "@/components/ui/button";
+import { keepOpenForToasts, useReturnFocus } from "@/components/ui/dialog";
 import { PlannerContentMediaEditor } from "@/features/planner/content-media-editor";
 import type { MediaAssetSummary } from "@/lib/library/data";
 import type { PlannerContentDetail } from "@/lib/planner/data";
@@ -55,6 +56,7 @@ export function PlannerMediaSwapButton({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadPending, startLoadTransition] = useTransition();
+  const returnFocus = useReturnFocus();
   const attachedAssetIds = useMemo(() => initialMedia.map((media) => media.id), [initialMedia]);
 
   useEffect(() => {
@@ -117,7 +119,7 @@ export function PlannerMediaSwapButton({
         variant={buttonVariant}
         size={buttonSize}
         onClick={openEditor}
-        disabled={disabled || isLoading || isLoadPending}
+        disabled={disabled}
         className={className}
         icon={Pencil}
         aria-label={ariaLabel ?? buttonLabel}
@@ -134,6 +136,8 @@ export function PlannerMediaSwapButton({
             className="fixed inset-0 z-[100] flex items-start justify-center overflow-hidden p-4 max-md:p-2"
             aria-modal="true"
             aria-describedby={undefined}
+            onInteractOutside={keepOpenForToasts}
+            {...returnFocus}
           >
             <button
               type="button"
