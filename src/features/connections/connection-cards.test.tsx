@@ -4,21 +4,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup } from "@testing-library/react";
 
-import { formatUkDate } from "@/lib/utils/date";
+import { formatUkShortDateTime } from "@/lib/utils/date";
 
 /**
- * Tests for TokenExpiryLabel rendering inside ConnectionCards.
+ * What the Facebook and Instagram cards show.
  *
- * We test the TokenExpiryLabel logic indirectly by mocking listConnectionSummaries
- * and rendering the full ConnectionCards server component.
+ * listConnectionSummaries is mocked and the whole server component rendered.
  * Because ConnectionCards is async (server component), we await its return value.
  */
 
 // Mock child components that aren't relevant to token expiry display
-vi.mock("@/features/connections/connection-metadata-form", () => ({
-  ConnectionMetadataForm: () => <div data-testid="metadata-form" />,
-}));
-
 vi.mock("@/features/connections/connection-oauth-button", () => ({
   ConnectionOAuthButton: () => <div data-testid="oauth-button" />,
 }));
@@ -59,7 +54,7 @@ function makeConnection(overrides: Record<string, unknown> = {}) {
   };
 }
 
-describe("ConnectionCards — token expiry display", () => {
+describe("ConnectionCards: what each card says", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -68,75 +63,54 @@ describe("ConnectionCards — token expiry display", () => {
     cleanup();
   });
 
-  it('renders "Does not expire" for Facebook with null expiry', async () => {
+  it("says who is connected, when it last posted and what to do, with no token or id talk", async () => {
     mockListConnectionSummaries.mockResolvedValue([
-      makeConnection({ provider: "facebook", expiresAt: undefined }),
+      makeConnection({ provider: "facebook", displayName: "The Anchor", lastPublishedAt: "2026-12-20T17:00:00.000Z" }),
     ]);
 
-    const element = await ConnectionCards({ canDisconnect: true });
-    render(element);
+    const { container } = render(await ConnectionCards({ canManage: true }));
 
-    expect(screen.getByText("Does not expire")).toBeDefined();
+    expect(screen.getByText("Connected")).toBeDefined();
+    expect(screen.getByText("The Anchor")).toBeDefined();
+    expect(screen.getByText(formatUkShortDateTime("2026-12-20T17:00:00.000Z"))).toBeDefined();
+    expect(screen.getByText("Nothing to do.")).toBeDefined();
+    expect(container.textContent).not.toMatch(/token|Graph|\bID\b/i);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it('renders "Does not expire" for Instagram with null expiry', async () => {
+  it("says Not connected, not needs action, when nothing is stored", async () => {
     mockListConnectionSummaries.mockResolvedValue([
-      makeConnection({ provider: "instagram", expiresAt: undefined }),
+      makeConnection({ provider: "facebook", hasAccessToken: false, status: "needs_action" }),
     ]);
 
-    const element = await ConnectionCards({ canDisconnect: true });
-    render(element);
+    render(await ConnectionCards({ canManage: true }));
 
-    expect(screen.getByText("Does not expire")).toBeDefined();
+    expect(screen.getByText("Not connected")).toBeDefined();
+    expect(screen.getByText("Connect to start posting.")).toBeDefined();
   });
 
-  it('renders "Expired — reconnect required" for past expiry date', async () => {
-    const pastDate = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    mockListConnectionSummaries.mockResolvedValue([
-      makeConnection({ provider: "instagram", expiresAt: pastDate }),
-    ]);
+  it.each([
+    ["needs_action", "Reconnect needed", "Reconnect so posts can go out again."],
+    ["expiring", "Reconnect soon", "Reconnect soon so posts keep going out."],
+  ])("shows %s in plain words", async (status, label, next) => {
+    mockListConnectionSummaries.mockResolvedValue([makeConnection({ provider: "facebook", status })]);
 
-    const element = await ConnectionCards({ canDisconnect: true });
-    render(element);
+    render(await ConnectionCards({ canManage: true }));
 
-    expect(screen.getByText("Expired — reconnect required")).toBeDefined();
+    expect(screen.getByText(label)).toBeDefined();
+    expect(screen.getByText(next)).toBeDefined();
   });
 
-  it("renders expiry date with warning styling when within 7 days", async () => {
-    const soon = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
-    const soonIso = soon.toISOString();
-    // The same helper the card uses, so the expectation follows the real format (UK, London).
-    const formatted = formatUkDate(soon);
-
+  it("gives a member no buttons, and says who can act", async () => {
     mockListConnectionSummaries.mockResolvedValue([
-      makeConnection({ provider: "instagram", expiresAt: soonIso }),
+      makeConnection({ provider: "facebook", hasAccessToken: false, status: "needs_action" }),
     ]);
 
-    const element = await ConnectionCards({ canDisconnect: true });
-    render(element);
+    render(await ConnectionCards({ canManage: false }));
 
-    const label = screen.getByText(`Expires ${formatted}`);
-    expect(label).toBeDefined();
-    expect(label.className).toContain("text-amber-600");
-  });
-
-  it("renders plain expiry date when more than 7 days away", async () => {
-    const future = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-    const futureIso = future.toISOString();
-    const formatted = formatUkDate(future);
-
-    mockListConnectionSummaries.mockResolvedValue([
-      makeConnection({ provider: "instagram", expiresAt: futureIso }),
-    ]);
-
-    const element = await ConnectionCards({ canDisconnect: true });
-    render(element);
-
-    const label = screen.getByText(formatted);
-    expect(label).toBeDefined();
-    // Should NOT have warning styling
-    expect(label.className).not.toContain("text-amber-600");
-    expect(label.className).not.toContain("text-rose-600");
+    expect(screen.queryByTestId("oauth-button")).toBeNull();
+    expect(screen.getByText("Ask an owner to connect this.")).toBeDefined();
   });
 });
 
@@ -155,7 +129,7 @@ describe("ConnectionCards: disconnect control", () => {
       makeConnection({ provider: "instagram", hasAccessToken: false, status: "needs_action" }),
     ]);
 
-    const element = await ConnectionCards({ canDisconnect: true });
+    const element = await ConnectionCards({ canManage: true });
     render(element);
 
     expect(screen.queryByTestId("disconnect-button-facebook")).not.toBeNull();
@@ -167,7 +141,7 @@ describe("ConnectionCards: disconnect control", () => {
       makeConnection({ provider: "facebook", hasAccessToken: true }),
     ]);
 
-    const element = await ConnectionCards({ canDisconnect: false });
+    const element = await ConnectionCards({ canManage: false });
     render(element);
 
     expect(screen.queryByTestId("disconnect-button-facebook")).toBeNull();
@@ -191,7 +165,7 @@ describe("ConnectionCards: Change Page", () => {
       makeConnection({ provider: "instagram", hasAccessToken: true }),
     ]);
 
-    render(await ConnectionCards({ canDisconnect: true, canChangePage: true }));
+    render(await ConnectionCards({ canManage: true }));
 
     expect(screen.queryByTestId("change-page-facebook")).not.toBeNull();
     expect(screen.queryByTestId("change-page-instagram")).toBeNull();
@@ -204,7 +178,7 @@ describe("ConnectionCards: Change Page", () => {
       makeConnection({ provider: "instagram", hasAccessToken: true }),
     ]);
 
-    render(await ConnectionCards({ canDisconnect: true, canChangePage: true }));
+    render(await ConnectionCards({ canManage: true }));
 
     expect(screen.queryByTestId("change-page-facebook")).toBeNull();
     expect(screen.queryByTestId("change-page-instagram")).not.toBeNull();
@@ -214,7 +188,7 @@ describe("ConnectionCards: Change Page", () => {
   it("never offers Change Page to a member", async () => {
     mockListConnectionSummaries.mockResolvedValue([makeConnection({ provider: "facebook", hasAccessToken: true })]);
 
-    render(await ConnectionCards({ canDisconnect: false }));
+    render(await ConnectionCards({ canManage: false }));
 
     expect(screen.queryByTestId("change-page-facebook")).toBeNull();
   });

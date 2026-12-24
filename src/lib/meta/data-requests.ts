@@ -50,6 +50,7 @@ export async function revokeMetaUserData(
         access_token: null,
         refresh_token: null,
         token_expires_at: null,
+        expires_at: null,
         meta_user_id: null,
         updated_at: new Date().toISOString(),
       })

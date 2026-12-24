@@ -28,6 +28,7 @@
     "ops:google-versions-existing-schedule": "tsx scripts/ops/google-versions-existing-schedule.ts",
     "ops:invoke": "tsx scripts/ops/invoke-function.ts",
     "ops:link-auth-user": "tsx scripts/ops/link-auth-user.ts",
+    "ops:rotate-vault-key": "tsx scripts/ops/rotate-vault-key.ts",
     "ops:regenerate-rugby-posts": "tsx scripts/ops/regenerate-rugby-posts.ts",
     "ops:calendar-fill": "tsx scripts/ops/calendar-fill.ts",
     "ops:booking-line-backfill": "tsx scripts/ops/booking-line-backfill.ts",

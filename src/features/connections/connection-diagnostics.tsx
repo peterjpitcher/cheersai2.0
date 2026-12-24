@@ -24,7 +24,7 @@ export async function ConnectionDiagnostics() {
       <header className="space-y-1">
         <h3 className="text-lg font-semibold">Connection diagnostics</h3>
         <p className="text-sm" style={{ color: "color-mix(in srgb, var(--c-status-posted-fg) 70%, transparent)" }}>
-          Inspect stored tokens, expiry, and metadata when troubleshooting publish failures. Secret values are truncated for safety.
+          Inspect stored tokens, expiry, and metadata when troubleshooting publish failures. Token values are never shown.
         </p>
       </header>
       <div className="overflow-x-auto">

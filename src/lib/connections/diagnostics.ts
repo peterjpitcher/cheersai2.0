@@ -19,12 +19,11 @@ export interface ConnectionDiagnostic {
 }
 
 type ConnectionRow = {
+  id: string;
   provider: MetaPlatform | "gbp" | "linkedin" | "pinterest";
   status: string | null;
   display_name: string | null;
-  access_token: string | null;
-  refresh_token: string | null;
-  expires_at: string | null;
+  token_expires_at: string | null;
   last_synced_at: string | null;
   updated_at: string | null;
   metadata: Record<string, unknown> | null;
@@ -43,7 +42,7 @@ export async function listConnectionDiagnostics(): Promise<ConnectionDiagnostic[
     const { data, error } = await supabase
       .from("social_connections")
       .select(
-        "provider, status, display_name, access_token, refresh_token, expires_at, last_synced_at, updated_at, metadata",
+        "id, provider, status, display_name, token_expires_at, last_synced_at, updated_at, metadata",
       )
       .eq("account_id", accountId)
       .order("provider")
@@ -64,13 +63,26 @@ export async function listConnectionDiagnostics(): Promise<ConnectionDiagnostic[
         (row.provider !== "pinterest" || activeBrandHasPinterest(ctx)),
     );
 
+    // Only whether a token is held: nothing of the token itself is read.
+    const stored = new Set<string>();
+    if (rows.length) {
+      const { data: vaultRows, error: vaultError } = await supabase
+        .from("token_vault")
+        .select("social_connection_id, token_type")
+        .in("social_connection_id", rows.map((row) => row.id));
+      if (vaultError) throw vaultError;
+      for (const entry of (vaultRows ?? []) as Array<{ social_connection_id: string; token_type: string }>) {
+        stored.add(`${entry.social_connection_id}/${entry.token_type}`);
+      }
+    }
+
     return rows.map((row) => ({
       provider: row.provider,
       status: normaliseStatus(row.status),
       displayName: row.display_name,
-      accessTokenPreview: maskSecret(row.access_token),
-      refreshTokenPreview: maskSecret(row.refresh_token),
-      expiresAt: row.expires_at,
+      accessTokenPreview: stored.has(`${row.id}/access`) ? "Stored" : null,
+      refreshTokenPreview: stored.has(`${row.id}/refresh`) ? "Stored" : null,
+      expiresAt: row.token_expires_at,
       lastSyncedAt: row.last_synced_at,
       updatedAt: row.updated_at,
       metadata: row.metadata ?? null,
@@ -88,14 +100,4 @@ function normaliseStatus(status: string | null | undefined): ConnectionDiagnosti
     return status;
   }
   return "needs_action";
-}
-
-function maskSecret(secret: string | null | undefined) {
-  if (!secret) return null;
-  const trimmed = secret.trim();
-  if (!trimmed) return null;
-  if (trimmed.length <= 8) {
-    return `${trimmed.slice(0, 2)}…${trimmed.slice(-2)}`;
-  }
-  return `${trimmed.slice(0, 4)}…${trimmed.slice(-4)}`;
 }

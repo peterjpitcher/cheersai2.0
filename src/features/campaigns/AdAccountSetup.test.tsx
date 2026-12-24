@@ -12,13 +12,14 @@ const replaceMock = vi.hoisted(() => vi.fn());
 const refreshMock = vi.hoisted(() => vi.fn());
 const toastErrorMock = vi.hoisted(() => vi.fn());
 const toastSuccessMock = vi.hoisted(() => vi.fn());
+const url = vi.hoisted(() => ({ query: "ads_step=select_account" }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
     replace: replaceMock,
     refresh: refreshMock,
   }),
-  useSearchParams: () => new URLSearchParams("ads_step=select_account"),
+  useSearchParams: () => new URLSearchParams(url.query),
 }));
 
 vi.mock("@/app/(app)/connections/actions-ads", () => ({
@@ -42,6 +43,7 @@ const baseStatus: AdAccountSetupStatus = {
   connected: true,
   setupComplete: false,
   tokenExpiringSoon: false,
+  needsReconnect: false,
   metaPixelId: null,
   conversionEventName: "Purchase",
   conversionOptimisationEnabled: true,
@@ -86,7 +88,7 @@ describe("AdAccountSetup", () => {
         }),
     );
 
-    render(<AdAccountSetup initialStatus={baseStatus} canDisconnect={false} />);
+    render(<AdAccountSetup initialStatus={baseStatus} canManage />);
 
     await screen.findByText("The Anchor");
     await screen.findByText("Barons Paid Media");
@@ -127,16 +129,16 @@ describe("AdAccountSetup: disconnect", () => {
   });
 
   it("offers Disconnect to owners only", () => {
-    const { unmount } = render(<AdAccountSetup initialStatus={connectedStatus} canDisconnect={false} />);
+    const { unmount } = render(<AdAccountSetup initialStatus={connectedStatus} canManage={false} />);
     expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
     unmount();
 
-    render(<AdAccountSetup initialStatus={connectedStatus} canDisconnect />);
+    render(<AdAccountSetup initialStatus={connectedStatus} canManage />);
     expect(screen.getByRole("button", { name: "Disconnect" })).toBeTruthy();
   });
 
   it("offers Disconnect while an owner is still choosing an ad account", async () => {
-    render(<AdAccountSetup initialStatus={baseStatus} canDisconnect />);
+    render(<AdAccountSetup initialStatus={baseStatus} canManage />);
 
     await screen.findByText("No ad accounts found on this Meta connection.");
     expect(screen.getByRole("button", { name: "Disconnect" })).toBeTruthy();
@@ -144,7 +146,7 @@ describe("AdAccountSetup: disconnect", () => {
 
   it("does nothing when the owner cancels the confirmation", () => {
     confirmSpy.mockReturnValue(false);
-    render(<AdAccountSetup initialStatus={connectedStatus} canDisconnect />);
+    render(<AdAccountSetup initialStatus={connectedStatus} canManage />);
 
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
 
@@ -154,7 +156,7 @@ describe("AdAccountSetup: disconnect", () => {
 
   it("disconnects and returns to the clean connections route", async () => {
     disconnectAdAccountMock.mockResolvedValue({ success: true });
-    render(<AdAccountSetup initialStatus={connectedStatus} canDisconnect />);
+    render(<AdAccountSetup initialStatus={connectedStatus} canManage />);
 
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
 
@@ -167,7 +169,7 @@ describe("AdAccountSetup: disconnect", () => {
   it("shows the refusal when campaigns are still running", async () => {
     const refusal = "Pause your running campaigns in Campaigns first, so spend cannot carry on after CheersAI loses access.";
     disconnectAdAccountMock.mockResolvedValue({ error: refusal });
-    render(<AdAccountSetup initialStatus={connectedStatus} canDisconnect />);
+    render(<AdAccountSetup initialStatus={connectedStatus} canManage />);
 
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
 
@@ -180,7 +182,7 @@ describe("AdAccountSetup: disconnect", () => {
 
   it("shows the failure in plain words, not the thrown text, when the server action throws", async () => {
     disconnectAdAccountMock.mockRejectedValue(new Error("network down"));
-    render(<AdAccountSetup initialStatus={connectedStatus} canDisconnect />);
+    render(<AdAccountSetup initialStatus={connectedStatus} canManage />);
 
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
 
@@ -188,5 +190,68 @@ describe("AdAccountSetup: disconnect", () => {
       expect(toastErrorMock).toHaveBeenCalledWith("Could not disconnect Meta Ads", { description: "Please try again." }),
     );
     expect(replaceMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("AdAccountSetup: reconnecting", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  const setUp = { ...baseStatus, setupComplete: true };
+
+  it("always offers an owner Reconnect once set up", () => {
+    render(<AdAccountSetup initialStatus={setUp} canManage />);
+    expect(screen.getByRole("button", { name: "Reconnect" })).toBeTruthy();
+  });
+
+  it("says a dead sign-in needs reconnecting", () => {
+    render(<AdAccountSetup initialStatus={{ ...setUp, connected: false, needsReconnect: true }} canManage />);
+    expect(screen.getByText("Meta Ads: reconnect needed")).toBeTruthy();
+  });
+
+  it("gives a member no buttons", () => {
+    fetchAdAccountsMock.mockResolvedValue({ success: true, accounts: [] });
+    render(<AdAccountSetup initialStatus={{ ...setUp, needsReconnect: true }} canManage={false} />);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByText("Ask an owner to reconnect Meta Ads.")).toBeTruthy();
+  });
+});
+
+
+describe("AdAccountSetup: campaigns the app can no longer reach", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.restoreAllMocks();
+    url.query = "ads_step=select_account";
+  });
+
+  const setUp = { ...baseStatus, setupComplete: true };
+
+  it("lets an owner confirm they are stopped, then signs in again saying so", async () => {
+    url.query = "ads_error=confirm_stopped";
+    startAdsOAuthMock.mockResolvedValue({ url: "#meta" });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<AdAccountSetup initialStatus={setUp} canManage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "I have stopped them, carry on" }));
+
+    await waitFor(() => expect(startAdsOAuthMock).toHaveBeenCalledWith({ campaignsStopped: true }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Ads Manager"));
+  });
+
+  it("disconnects only after the same confirmation", async () => {
+    disconnectAdAccountMock
+      .mockResolvedValueOnce({ needsConfirmation: true, error: "Stop them in Ads Manager first." })
+      .mockResolvedValueOnce({ success: true });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<AdAccountSetup initialStatus={setUp} canManage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+
+    await waitFor(() => expect(disconnectAdAccountMock).toHaveBeenLastCalledWith({ campaignsStopped: true }));
+    expect(confirm).toHaveBeenLastCalledWith("Stop them in Ads Manager first.");
   });
 });

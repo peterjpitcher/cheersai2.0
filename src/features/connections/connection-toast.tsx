@@ -46,14 +46,14 @@ export function ConnectionHealthToast({ summaries }: ConnectionHealthToastProps)
     unhealthy.slice(0, 3).forEach(conn => {
       const label = PLATFORM_LABELS[conn.provider] ?? conn.provider;
       const title = conn.health === 'red'
-        ? `${label} connection expired`
-        : `${label} token expires soon`;
+        ? `${label} needs reconnecting`
+        : `Reconnect ${label} soon`;
 
       toast.push(title, {
         tone: 'error',
         description: conn.health === 'red'
-          ? 'Reconnect now to avoid publishing failures'
-          : 'Reconnect soon to keep publishing working',
+          ? 'Posts to it will not go out until it is reconnected.'
+          : 'Reconnect soon so posts keep going out.',
         durationMs: 8000,
         action: {
           label: 'Reconnect',

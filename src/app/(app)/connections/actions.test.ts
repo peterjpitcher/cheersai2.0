@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { redirect } from 'next/navigation';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { CONNECT_FINISH_MESSAGES } from '@/lib/connections/messages';
 import type { ManagedPage } from '@/lib/connections/page-selection';
 import { InMemoryConnectionsDb } from '../../../../tests/helpers/in-memory-connections-db';
 
@@ -28,13 +29,16 @@ vi.mock('@/lib/connections/oauth', async (importOriginal) => ({
   buildOAuthRedirectUrl: (...args: unknown[]) => mockBuildOAuthRedirectUrl(...args),
 }));
 
-// Meta is never called: the login and the Page list are stubbed, the rest is real.
+// Meta is never called: the login, the Page list and the token check are stubbed, the rest is real.
 const mockExchangeCodeForUserToken = vi.fn();
 const mockFetchManagedPages = vi.fn();
+const mockReadPageTokenExpiry = vi.fn<(token: unknown) => Promise<string | null>>(async () => null);
 vi.mock('@/lib/connections/token-exchange', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/connections/token-exchange')>()),
   exchangeCodeForUserToken: (...args: unknown[]) => mockExchangeCodeForUserToken(...args),
   fetchManagedPages: (...args: unknown[]) => mockFetchManagedPages(...args),
+  readPageTokenExpiry: (token: unknown) => mockReadPageTokenExpiry(token),
+  canPublishToInstagram: async () => true,
 }));
 
 const mockStoreEncryptedToken = vi.fn();
@@ -332,7 +336,8 @@ describe('completeOAuthConnect', () => {
       platform_account_name: 'Page 1',
       display_name: 'Page 1',
       metadata: { pageId: '1' },
-      token_expires_at: auth.expiresAt,
+      // The user token's 60 days are not the Page token's: nothing is stored.
+      token_expires_at: null,
       meta_user_id: 'meta-user-1',
       // Never a plaintext token column.
       access_token: null,
@@ -347,6 +352,44 @@ describe('completeOAuthConnect', () => {
     expect(mockStoreEncryptedToken).toHaveBeenCalledWith(row?.id, 'access', 'page-token-1');
     expect(db.rows('oauth_states')[0].used_at).not.toBeNull();
     expect(db.rejected).toEqual([]);
+  });
+
+  it.each([
+    ['facebook', page('1', { tasks: ['ADVERTISE'] }), CONNECT_FINISH_MESSAGES.noFacebookPostPermission],
+    ['instagram', withInstagram('1', { tasks: ['ADVERTISE'] }), CONNECT_FINISH_MESSAGES.noInstagramPostPermission],
+  ] as const)('connects nothing when the only %s Page cannot be posted to', async (provider, only, message) => {
+    seedState({ provider });
+    mockFetchManagedPages.mockResolvedValue([only]);
+
+    const result = await completeOAuthConnect(provider, 'code', 'valid-state');
+
+    expect(result).toEqual({ success: false, error: message });
+    expect(db.rows('social_connections')).toHaveLength(0);
+    expect(mockStoreEncryptedToken).not.toHaveBeenCalled();
+  });
+
+  it('refreshes a connected Instagram on the same Page from the Facebook sign-in', async () => {
+    seedState();
+    seedConnection('facebook', { pageId: '1' });
+    seedConnection('instagram', { pageId: '1', igBusinessId: 'ig-1' });
+    mockExchangeCodeForUserToken.mockResolvedValue({ ...auth, grantedScopes: ['instagram_basic', 'instagram_content_publish'] });
+    mockFetchManagedPages.mockResolvedValue([withInstagram('1')]);
+
+    const result = await completeOAuthConnect('facebook', 'code', 'valid-state');
+
+    expect(result).toEqual({ success: true });
+    expect(mockStoreEncryptedToken).toHaveBeenCalledWith('instagram-conn', 'access', 'page-token-1');
+  });
+
+  it('refuses someone who is only a member of the brand that started it', async () => {
+    seedState();
+    mockRequireAuthContext.mockResolvedValue(authContext({ role: 'member' }));
+
+    const result = await completeOAuthConnect('facebook', 'code', 'valid-state');
+
+    expect(result).toEqual({ success: false, error: CONNECT_FINISH_MESSAGES.notOwner });
+    expect(db.rows('oauth_states')[0].used_at).toBeNull();
+    expect(mockExchangeCodeForUserToken).not.toHaveBeenCalled();
   });
 
   it('reconnects the stored Page with no chooser when several Pages come back (every reconnect today)', async () => {
@@ -983,7 +1026,36 @@ describe('owner-only connections (decision D4)', () => {
     await expect(disconnectProvider('facebook')).rejects.toThrow('Only an owner of this brand can do that.');
     await expect(initiateOAuthConnect('facebook')).rejects.toThrow('Only an owner of this brand can do that.');
     await expect(initiateOAuthConnect('facebook', { changePage: true })).rejects.toThrow('Only an owner of this brand can do that.');
-    await expect(completeOAuthConnect('facebook', 'code', 'state')).rejects.toThrow('Only an owner of this brand can do that.');
     expect(mockFrom).not.toHaveBeenCalled();
+  });
+});
+
+describe('status is earned by signing in', () => {
+  it('offers no way to mark a connection Active by typing an id', async () => {
+    expect(Object.keys(await import('./actions'))).not.toContain('updateConnectionMetadata');
+  });
+});
+
+describe('switching brand while Facebook is open', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useInMemoryDb();
+  });
+
+  it('connects nothing and says why, even for an owner of both brands', async () => {
+    mockRequireAuthContext.mockResolvedValue(
+      authContext({ accountId: OTHER_ACCOUNT, brands: [{ accountId: OTHER_ACCOUNT, role: 'owner' }, { accountId: ACCOUNT, role: 'owner' }] }),
+    );
+    seedState();
+
+    const result = await completeOAuthConnect('facebook', 'code', 'valid-state');
+
+    expect(result).toEqual({
+      success: false,
+      error: 'You switched brand while Facebook was open, so nothing was changed. Switch back to the brand you started with and click Connect again.',
+    });
+    expect(mockExchangeCodeForUserToken).not.toHaveBeenCalled();
+    expect(db.rows('social_connections')).toHaveLength(0);
+    expect(db.rows('oauth_states')[0].used_at).toBeNull();
   });
 });

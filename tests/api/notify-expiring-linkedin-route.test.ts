@@ -22,6 +22,7 @@ vi.mock('@/lib/supabase/service', () => ({
       const rows = (): unknown[] => {
         state.asked.push(`${table}:${columns}`);
         if (table === 'social_connections') return state.connections;
+        if (table === 'meta_ad_accounts') return [];
         if (table === 'token_vault') return state.refreshStored ? [{ social_connection_id: 'c1' }] : [];
         if (table === 'accounts') return state.switchedOn ? [{ id: 'a1' }] : [];
         return [];
@@ -34,6 +35,8 @@ vi.mock('@/lib/supabase/service', () => ({
         eq: () => builder,
         neq: () => builder,
         or: () => builder,
+        gt: () => builder,
+        lt: () => builder,
         in: () => builder,
         returns: () => builder,
         maybeSingle: async () => ({ data: null, error: null }),
@@ -75,7 +78,7 @@ afterEach(() => vi.useRealTimers());
 describe('LinkedIn expiry warnings', () => {
   it('warns when the refresh token runs out within 7 days, though the access token does not', async () => {
     state.connections = [linkedIn(40, 5)];
-    expect(await run()).toEqual(['LinkedIn token expires in 5 days']);
+    expect(await run()).toEqual(['LinkedIn: reconnect within 5 days']);
   });
 
   it.each([
@@ -89,7 +92,7 @@ describe('LinkedIn expiry warnings', () => {
 
   it('warns on the access token when the refresh token has already run out', async () => {
     state.connections = [linkedIn(3, -1)];
-    expect(await run()).toEqual(['LinkedIn token expires in 3 days']);
+    expect(await run()).toEqual(['LinkedIn: reconnect within 3 days']);
   });
 
   it('stays quiet for a brand with LinkedIn switched off', async () => {
@@ -100,7 +103,8 @@ describe('LinkedIn expiry warnings', () => {
 
   it('asks nothing extra when there is no LinkedIn connection', async () => {
     state.connections = [{ ...linkedIn(3, null), provider: 'facebook' }];
-    expect(await run()).toEqual(['Facebook Page token expires in 3 days']);
-    expect(state.asked).toHaveLength(1);
+    expect(await run()).toEqual(['Facebook Page: reconnect within 3 days']);
+    // The connections and the Meta Ads expiry dates, and nothing else.
+    expect(state.asked).toHaveLength(2);
   });
 });

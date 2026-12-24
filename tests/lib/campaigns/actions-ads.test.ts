@@ -51,7 +51,7 @@ vi.mock("@/lib/supabase/service", () => ({
     from: (table: string) => {
       const next = fromQueue.shift();
       if (!next) {
-        throw new Error(`Unexpected from("${table}") call — queue is empty`);
+        throw new Error(`Unexpected from("${table}") call: queue is empty`);
       }
       if (next.table !== table) {
         throw new Error(`Expected from("${next.table}") but received from("${table}")`);
@@ -207,6 +207,7 @@ describe("selectAdAccount", () => {
     expect(result).toEqual({ success: true });
     expect(fetchSpy).toHaveBeenCalledWith(
       "https://graph.facebook.com/v24.0/act_123456789?fields=id%2Ccurrency%2Ctimezone_name&access_token=valid-token-abc",
+      { signal: expect.any(AbortSignal) },
     );
     expect(upsertBuilder.upsert).toHaveBeenCalledWith(
       {
@@ -224,6 +225,25 @@ describe("selectAdAccount", () => {
     expect(fromQueue).toHaveLength(0);
 
     fetchSpy.mockRestore();
+  });
+
+  it("does not save an ad account Facebook will not open", async () => {
+    useStoredTokens("valid-token-abc");
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetchSpy = vi.spyOn(global, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { message: "No access", code: 100 } }), { status: 400 }),
+    );
+
+    const { selectAdAccount } = await import("@/app/(app)/connections/actions-ads");
+    const result = await selectAdAccount("act_123456789");
+
+    expect(result).toEqual({
+      error: "Facebook would not open that ad account, so it was not saved. Please try again, or reconnect Meta Ads.",
+    });
+    // Nothing was written: no table was asked for.
+    expect(fromQueue).toHaveLength(0);
+    fetchSpy.mockRestore();
+    consoleErrorSpy.mockRestore();
   });
 
   it("fails with plain words, logging the token store's error, instead of acting on a missing token", async () => {
@@ -277,6 +297,7 @@ describe("selectAdAccount", () => {
     expect(result).toEqual({ success: true });
     expect(fetchSpy).toHaveBeenCalledWith(
       "https://graph.facebook.com/v24.0/act_123456789?fields=id%2Ccurrency%2Ctimezone_name&access_token=valid-token-abc",
+      { signal: expect.any(AbortSignal) },
     );
     expect(upsertBuilder.upsert).toHaveBeenCalledWith(
       expect.objectContaining({ meta_account_id: "act_123456789" }),

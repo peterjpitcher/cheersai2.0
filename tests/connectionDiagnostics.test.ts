@@ -38,6 +38,7 @@ function seedBaseEnv(overrides: Record<string, string | undefined> = {}) {
 }
 
 const queryBuilder: Record<string, unknown> = {};
+const vaultRows = vi.fn(async () => ({ data: [{ social_connection_id: "c1", token_type: "access" }], error: null }));
 
 Object.assign(queryBuilder, {
   select: vi.fn(() => queryBuilder),
@@ -46,7 +47,9 @@ Object.assign(queryBuilder, {
   returns: (...args: unknown[]) => returnsMock(...args),
 });
 
-const fromMock = vi.fn(() => queryBuilder);
+const fromMock = vi.fn((table?: string) =>
+  table === "token_vault" ? { select: () => ({ in: () => vaultRows() }) } : queryBuilder,
+);
 
 vi.mock("@/lib/auth/server", () => ({
   requireAuthContext: requireAuthContextMock,
@@ -78,17 +81,16 @@ describe("listConnectionDiagnostics", () => {
     fromMock.mockClear();
   });
 
-  it("masks secrets and normalises status", async () => {
+  it("says only whether a token is held, and reads the live expiry column", async () => {
     const nowIso = new Date().toISOString();
     returnsMock.mockResolvedValue({
       data: [
         {
+          id: "c1",
           provider: "facebook",
           status: "unknown",
           display_name: "Cheers Page",
-          access_token: "abcd1234efgh5678",
-          refresh_token: "short",
-          expires_at: nowIso,
+          token_expires_at: nowIso,
           last_synced_at: null,
           updated_at: nowIso,
           metadata: { pageId: "123" },
@@ -106,8 +108,8 @@ describe("listConnectionDiagnostics", () => {
         provider: "facebook",
         status: "needs_action",
         displayName: "Cheers Page",
-        accessTokenPreview: "abcd…5678",
-        refreshTokenPreview: "sh…rt",
+        accessTokenPreview: "Stored",
+        refreshTokenPreview: null,
         expiresAt: nowIso,
         lastSyncedAt: null,
         updatedAt: nowIso,

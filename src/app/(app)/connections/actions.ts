@@ -6,18 +6,19 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { ownsBrand, requireOwnerContext } from "@/lib/auth/roles";
+import { requireAuthContext } from "@/lib/auth/server";
 import { claimOAuthState } from "@/lib/connections/oauth-state";
 import { activeBrandHasGooglePosts } from "@/lib/connections/google-access";
 import { GOOGLE_CONNECT_MESSAGES } from "@/lib/connections/google-messages";
 import { activeBrandHasLinkedIn } from "@/lib/connections/linkedin-access";
 import { LINKEDIN_CONNECT_MESSAGES } from "@/lib/connections/linkedin-messages";
-import { evaluateConnectionMetadata } from "@/lib/connections/metadata";
-import { CONNECT_FINISH_MESSAGES, CONNECT_MESSAGES } from "@/lib/connections/messages";
+import { CONNECT_FINISH_MESSAGES, CONNECT_MESSAGES, CONNECT_NOTICES } from "@/lib/connections/messages";
 import { activeBrandHasPinterest } from "@/lib/connections/pinterest-access";
 import { PINTEREST_CONNECT_MESSAGES } from "@/lib/connections/pinterest-messages";
+import { refreshInstagramFromFacebook } from "@/lib/connections/instagram-follow";
 import { buildOAuthRedirectUrl } from "@/lib/connections/oauth";
 import { createPageChoice, PAGE_CHOICE_PATH, toPageChoiceOption } from "@/lib/connections/page-choice";
-import { resolvePageSelection, type ManagedPage } from "@/lib/connections/page-selection";
+import { canChoosePage, resolvePageSelection, type ManagedPage } from "@/lib/connections/page-selection";
 import {
   clearProviderTokens,
   linkedPageIdFor,
@@ -27,18 +28,17 @@ import {
   scopesForProvider,
   type BrandConnections,
 } from "@/lib/connections/persist";
-import { deriveConnectionReadiness, hasTokenValue } from "@/lib/connections/readiness";
 import {
   buildPageConnection,
   exchangeCodeForUserToken,
   fetchManagedPages,
+  MissingPermissionError,
   type MetaUserAuth,
   type ProviderTokenExchange,
 } from "@/lib/connections/token-exchange";
 import { createLogger } from "@/lib/logging";
 import { toLoggableError } from "@/lib/logging/to-error";
 import { createServiceSupabaseClient } from "@/lib/supabase/service";
-import { isSchemaMissingError } from "@/lib/supabase/errors";
 import { META_PLATFORMS } from '@/lib/platforms/registry';
 
 const logger = createLogger("connections");
@@ -48,7 +48,6 @@ const logger = createLogger("connections");
 // ---------------------------------------------------------------------------
 
 const providerSchema = z.enum(META_PLATFORMS);
-type Provider = z.infer<typeof providerSchema>;
 
 /**
  * Disconnect also covers Google ("gbp"), a connection-side provider that is
@@ -57,16 +56,6 @@ type Provider = z.infer<typeof providerSchema>;
  * Instagram only and refuses "gbp" at the schema.
  */
 const disconnectProviderSchema = z.enum(["facebook", "instagram", "gbp", "linkedin", "pinterest"]);
-
-const metadataKeyMap: Record<Provider, string> = {
-  facebook: "pageId",
-  instagram: "igBusinessId",
-};
-
-const providerDisplayNames: Record<Provider, string> = {
-  facebook: "Facebook Page",
-  instagram: "Instagram Business Account",
-};
 
 /** OAuth state expiry: 10 minutes */
 const OAUTH_STATE_EXPIRY_MS = 10 * 60 * 1000;
@@ -80,11 +69,6 @@ const INVALID_STATE_ERROR = CONNECT_MESSAGES.expiredLink;
 const START_FAILED_ERROR = CONNECT_MESSAGES.startFailed;
 const FINISH_FAILED_ERROR = CONNECT_MESSAGES.finishFailed;
 const META_LOGIN_FAILED_ERROR = CONNECT_MESSAGES.metaLoginFailed;
-
-const payloadSchema = z.object({
-  provider: providerSchema,
-  metadataValue: z.string().optional(),
-});
 
 const initiateOptionsSchema = z
   .object({ changePage: z.boolean().optional() })
@@ -178,9 +162,10 @@ export async function completeOAuthConnect(
   providerInput: string,
   code: string,
   stateParam: string,
-): Promise<{ success: boolean; error?: string; pageChoice?: string }> {
+): Promise<{ success: boolean; error?: string; pageChoice?: string; notice?: string }> {
   const provider = providerSchema.parse(providerInput);
-  const ctx = await requireOwnerContext();
+  // Ownership is checked against the brand that started the flow, below.
+  const ctx = await requireAuthContext();
   const supabase = createServiceSupabaseClient();
 
   // 1. Validate state: must exist, unused, and not expired. Read the brand that
@@ -235,6 +220,10 @@ export async function completeOAuthConnect(
   if (!ownsBrand(ctx, initiatingAccountId)) {
     return { success: false, error: CONNECT_FINISH_MESSAGES.notOwner };
   }
+  // Connecting a brand that is no longer on screen would look like nothing happened.
+  if (ctx.accountId !== initiatingAccountId) {
+    return { success: false, error: CONNECT_FINISH_MESSAGES.switchedBrand };
+  }
   const accountId = initiatingAccountId;
   const forceChoice = state.redirect_to === PAGE_CHOICE_PATH;
 
@@ -255,6 +244,7 @@ export async function completeOAuthConnect(
     pages = await fetchManagedPages(auth.userAccessToken);
   } catch (error) {
     logger.error("Meta login or Page list failed", toLoggableError(error), { accountId, provider });
+    if (error instanceof MissingPermissionError) return { success: false, error: error.message };
     return { success: false, error: META_LOGIN_FAILED_ERROR };
   }
 
@@ -292,6 +282,7 @@ export async function completeOAuthConnect(
         changePage: forceChoice,
         userAccessToken: auth.userAccessToken,
         expiresAt: auth.expiresAt,
+        grantedScopes: auth.grantedScopes,
         metaUserId: auth.metaUserId,
         currentPageId: own?.hasAccessToken ? metadataString(own, "pageId") : null,
         instagramPageId: provider === "facebook" ? linkedPageId : null,
@@ -315,6 +306,12 @@ export async function completeOAuthConnect(
     logger.warn("selected Page cannot be connected", { accountId, provider, message });
     return { success: false, error: message };
   }
+  if (!canChoosePage(provider, selection.page)) {
+    const message =
+      provider === "facebook" ? CONNECT_FINISH_MESSAGES.noFacebookPostPermission : CONNECT_FINISH_MESSAGES.noInstagramPostPermission;
+    logger.warn("selected Page does not allow posting", { accountId, provider });
+    return { success: false, error: message };
+  }
 
   const saved = await saveProviderConnection(supabase, {
     accountId,
@@ -326,11 +323,23 @@ export async function completeOAuthConnect(
     return saved;
   }
 
+  let notice: string | undefined;
+  if (provider === "facebook") {
+    const followed = await refreshInstagramFromFacebook(supabase, {
+      accountId,
+      page: selection.page,
+      grantedScopes: auth.grantedScopes ?? [],
+      metaUserId: auth.metaUserId,
+      connections,
+    });
+    if (followed === "failed") notice = CONNECT_NOTICES.instagramRefreshFailed;
+  }
+
   // 6. Invalidate caches
   revalidatePath("/connections");
   revalidatePath("/");
 
-  return { success: true };
+  return { success: true, ...(notice ? { notice } : {}) };
 }
 
 /**
@@ -370,151 +379,4 @@ export async function disconnectProvider(
 
   revalidatePath("/connections");
   return { success: true };
-}
-
-// ---------------------------------------------------------------------------
-// Metadata management (retained from v1 with v2 column fixes)
-// ---------------------------------------------------------------------------
-
-/**
- * Failures are returned, not thrown: production hides a thrown server action
- * message behind React's generic one, so the owner would never see the reason.
- */
-export async function updateConnectionMetadata(input: unknown) {
-  const { provider, metadataValue } = payloadSchema.parse(input);
-  const value = metadataValue?.trim() ?? "";
-  const { accountId } = await requireOwnerContext();
-  const supabase = createServiceSupabaseClient();
-  const saveFailed = { ok: false as const, error: "We could not save this. Please try again." };
-
-  const { data: existing, error: fetchError } = await supabase
-    .from("social_connections")
-    .select("id, metadata, status, platform_account_name, display_name, access_token, token_expires_at, expires_at")
-    .eq("account_id", accountId)
-    .eq("provider", provider)
-    .maybeSingle<{
-      id: string;
-      metadata: Record<string, unknown> | null;
-      status: string | null;
-      platform_account_name: string | null;
-      display_name: string | null;
-      access_token?: string | null;
-      token_expires_at: string | null;
-      expires_at: string | null;
-    }>();
-
-  if (fetchError && !isSchemaMissingError(fetchError)) {
-    logger.error("metadata save: connection lookup failed", toLoggableError(fetchError), { accountId, provider });
-    return saveFailed;
-  }
-
-  if (!existing) {
-    return { ok: false as const, error: `Connect your ${providerDisplayNames[provider]} before saving this.` };
-  }
-
-  const metadata = (existing.metadata ?? {}) as Record<string, unknown>;
-  const key = metadataKeyMap[provider];
-  const nextMetadata = { ...metadata };
-
-  if (value.length > 0) {
-    nextMetadata[key] = value;
-  } else {
-    delete nextMetadata[key];
-  }
-
-  const evaluation = evaluateUpdatedMetadata(provider, nextMetadata);
-  let hasAccessToken: boolean;
-  try {
-    hasAccessToken = hasTokenValue(existing.access_token) || await hasVaultAccessToken(supabase, existing.id);
-  } catch (error) {
-    logger.error("metadata save: token lookup failed", toLoggableError(error), { accountId, provider });
-    return saveFailed;
-  }
-  const readiness = deriveConnectionReadiness({
-    provider,
-    storedStatus: evaluation.complete && hasAccessToken ? "active" : existing.status,
-    metadataComplete: evaluation.complete,
-    hasAccessToken,
-    expiresAt: existing.token_expires_at ?? existing.expires_at,
-  });
-
-  const updatePayload: Record<string, unknown> = {
-    metadata: nextMetadata,
-    status: readiness.status,
-  };
-
-  const { error: updateError } = await supabase
-    .from("social_connections")
-    .update(updatePayload)
-    .eq("account_id", accountId)
-    .eq("provider", provider);
-
-  if (updateError && !isSchemaMissingError(updateError)) {
-    logger.error("metadata save: update failed", toLoggableError(updateError), { accountId, provider });
-    return saveFailed;
-  }
-
-  const message = evaluation.complete
-    ? `${providerDisplayNames[provider]} metadata saved.`
-    : `${providerDisplayNames[provider]} metadata missing required fields.`;
-
-  const { error: notificationError } = await supabase.from("notifications").insert({
-    account_id: accountId,
-    category: "connection_metadata_updated",
-    message,
-    // Routine: kept in the history, nothing to do.
-    read_at: new Date().toISOString(),
-    metadata: {
-      provider,
-      metadataKey: key,
-      value: value.length ? value : null,
-    },
-  });
-
-  if (notificationError) {
-    logger.error("failed to insert metadata notification", toLoggableError(notificationError));
-  }
-
-  revalidatePath("/connections");
-  revalidatePath("/planner");
-  return {
-    ok: true as const,
-    provider,
-    metadata: nextMetadata,
-    value: value.length > 0 ? value : null,
-    metadataComplete: evaluation.complete,
-    missingKeys: evaluation.missingKeys,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Internal helpers
-// ---------------------------------------------------------------------------
-
-async function hasVaultAccessToken(
-  supabase: ReturnType<typeof createServiceSupabaseClient>,
-  connectionId: string,
-) {
-  const { data, error } = await supabase
-    .from("token_vault")
-    .select("id")
-    .eq("social_connection_id", connectionId)
-    .eq("token_type", "access")
-    .maybeSingle<{ id: string }>();
-
-  if (error) {
-    if (isSchemaMissingError(error)) {
-      return false;
-    }
-    throw error;
-  }
-
-  return Boolean(data?.id);
-}
-
-function evaluateUpdatedMetadata(
-  provider: Provider,
-  metadata: Record<string, unknown>,
-) {
-  return evaluateConnectionMetadata(provider, metadata);
 }

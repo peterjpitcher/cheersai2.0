@@ -1,6 +1,6 @@
 /**
  * The owner emails: one per brand per run, listing every post that did not go
- * out and any connection that needs reconnecting. Each notice is claimed before
+ * out and any connection that needs reconnecting or is about to. Each notice is claimed before
  * sending, so two runs cannot both tell the same news. Server only.
  */
 
@@ -24,6 +24,12 @@ import {
   settleEmail,
   type NoticeRow,
 } from '@/lib/notifications/email-once';
+import {
+  expiringLine,
+  expiryEmail,
+  loadPendingExpiries,
+  type ExpiringSignIn,
+} from '@/lib/notifications/expiry-alerts';
 import { failureEmail, loadRecentFailures, NAMES, prepareFailure, type PostFailure } from '@/lib/notifications/post-failures';
 
 /**
@@ -51,6 +57,7 @@ interface Item {
   notice: NoticeRow;
   failure?: PostFailure;
   provider?: string;
+  expiry?: ExpiringSignIn;
 }
 
 function failureLine(failure: PostFailure): string {
@@ -66,9 +73,11 @@ function failureLine(failure: PostFailure): string {
 
 function ownerEmail(items: Item[], displayName: string | null): { subject: string; html: string } {
   const failures = items.flatMap((item) => (item.failure ? [item.failure] : []));
-  const providers = items.flatMap((item) => (item.failure ? [] : [item.provider!]));
+  const providers = items.flatMap((item) => (item.provider ? [item.provider] : []));
+  const expiring = items.flatMap((item) => (item.expiry ? [item.expiry] : []));
   if (items.length === 1) {
-    return failures.length ? failureEmail(failures[0]!, displayName) : connectionEmail(providers[0]!, displayName);
+    if (failures.length) return failureEmail(failures[0]!, displayName);
+    return expiring.length ? expiryEmail(expiring[0]!, displayName) : connectionEmail(providers[0]!, displayName);
   }
 
   const label = providers.length === 1 ? (PROVIDERS[providers[0]!] ?? 'social account') : 'accounts';
@@ -79,7 +88,9 @@ function ownerEmail(items: Item[], displayName: string | null): { subject: strin
         ? 'a post was not published'
         : 'a post needs your attention';
   const subject = !providers.length
-    ? posts
+    ? failures.length
+      ? posts
+      : 'Reconnect your accounts before they run out'
     : `Reconnect your ${label}: ${failures.length ? posts : 'posts cannot go out'}`;
   const reconnect = providers.map(
     (provider) =>
@@ -89,7 +100,8 @@ function ownerEmail(items: Item[], displayName: string | null): { subject: strin
   const html = [
     `<p>${escapeHtml(displayName ? `Hi ${displayName},` : 'Hi,')}</p>`,
     ...reconnect,
-    ...(providers.length ? [`<p><a href="${link}">Reconnect on the Connections page</a></p>`] : []),
+    ...expiring.map((expiry) => `<p>${expiringLine(expiry)}</p>`),
+    ...(providers.length || expiring.length ? [`<p><a href="${link}">Reconnect on the Connections page</a></p>`] : []),
     ...(failures.length ? [`<ul>${failures.map((failure) => `<li>${failureLine(failure)}</li>`).join('')}</ul>`] : []),
     '<p>Cheers by Orange Jelly</p>',
   ].join('\n');
@@ -191,6 +203,19 @@ export async function tellOwners(
   } catch (error) {
     console.error('[notifications] broken connections could not be read', message(error));
     connections = { error: message(error) };
+  }
+
+  // Read apart, so a failure here never holds back the broken connection news.
+  if (!('error' in connections)) {
+    try {
+      const expiring = await loadPendingExpiries(db, now);
+      connections.processed += expiring.pending.length;
+      connections.errors += expiring.errors;
+      items.push(...expiring.pending);
+    } catch (error) {
+      console.error('[notifications] expiring connections could not be read', message(error));
+      connections.errors += 1;
+    }
   }
 
   const byBrand = new Map<string, Item[]>();

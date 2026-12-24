@@ -30,12 +30,18 @@ beforeAll(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   table = new InMemoryNotificationsTable();
+  ads = [];
+  adError = null;
   consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
 afterEach(() => {
   consoleError.mockRestore();
 });
+
+const AD_ID = '9a1b2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d';
+let ads: Array<{ id: string; account_id: string; token_expires_at: string }> = [];
+let adError: { message: string } | null = null;
 
 /** A connection whose token expires just under `days` days from now. */
 function useDb(days: number, provider = 'facebook') {
@@ -50,10 +56,12 @@ function useDb(days: number, provider = 'facebook') {
     from: vi.fn((name: string) => {
       if (name === 'notifications') return table.from(name);
       const chain: Record<string, unknown> = {};
-      for (const method of ['select', 'neq', 'or', 'eq']) chain[method] = vi.fn(() => chain);
-      chain.returns = vi.fn().mockResolvedValue({ data: [connection], error: null });
-      chain.maybeSingle = vi.fn().mockResolvedValue({ data: { notifications: {} }, error: null });
-      chain.single = vi.fn().mockResolvedValue({ data: { email: 'owner@anchor.test', display_name: 'Sam' }, error: null });
+      for (const method of ['select', 'neq', 'or', 'eq', 'gt', 'lt', 'in']) chain[method] = vi.fn(() => chain);
+      chain.returns = vi.fn().mockResolvedValue({ data: name === 'meta_ad_accounts' ? ads : [connection], error: adError });
+      if (name !== 'meta_ad_accounts') chain.returns = vi.fn().mockResolvedValue({ data: [connection], error: null });
+      else chain.returns = vi.fn().mockResolvedValue({ data: adError ? null : ads, error: adError });
+      chain.then = (resolve: (value: unknown) => unknown) =>
+        Promise.resolve({ data: [{ id: ACCOUNT_ID }], error: null }).then(resolve);
       return chain;
     }),
   };
@@ -68,40 +76,45 @@ async function run() {
 }
 
 describe('notify-expiring-connections', () => {
-  it('records the in-app alert and emails the owner when the token expires within 4 days', async () => {
+  it('records the in-app alert and leaves the email to the owner emails', async () => {
     useDb(3);
-    vi.mocked(sendEmail).mockResolvedValue(undefined);
 
     const { status, body } = await run();
 
     expect(status).toBe(200);
-    expect(body).toEqual({ processed: 1, notified: 1, emailed: 1, skipped: 0, errors: 0 });
-    expect(table.rows).toHaveLength(1);
+    expect(body).toEqual({ processed: 1, notified: 1, skipped: 0, errors: 0 });
     expect(table.rows[0]).toMatchObject({
       account_id: ACCOUNT_ID,
       category: 'connection_expiring',
-      message: 'Facebook Page token expires in 3 days',
+      message: 'Facebook Page: reconnect within 3 days',
       resource_type: 'connection',
       resource_id: CONNECTION_ID,
     });
-
-    expect(sendEmail).toHaveBeenCalledOnce();
-    const email = vi.mocked(sendEmail).mock.calls[0][0];
-    expect(email.to).toBe('owner@anchor.test');
-    expect(email.subject).toBe('[Cheers] Facebook Page token expires in 3 days');
-    expect(email.html).toContain('https://app.test/connections');
-    for (const bad of ['undefined', 'NaN', 'Invalid Date', 'null']) expect(email.html).not.toContain(bad);
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 
-  it('records the in-app alert but does not email when expiry is more than 4 days away', async () => {
-    useDb(6);
+  it('warns that the Meta Ads sign-in is running out', async () => {
+    useDb(40);
+    ads = [{ id: AD_ID, account_id: ACCOUNT_ID, token_expires_at: new Date(Date.now() + 5 * DAY_MS - 60_000).toISOString() }];
+
+    const { body } = await run();
+
+    expect(body).toEqual({ processed: 1, notified: 1, skipped: 0, errors: 0 });
+    expect(table.rows[0]).toMatchObject({
+      message: 'Meta Ads: reconnect within 5 days',
+      resource_type: 'ad_account',
+      resource_id: AD_ID,
+    });
+  });
+
+  it('fails the run when the Meta Ads expiry dates cannot be read', async () => {
+    useDb(3);
+    adError = { message: 'statement timeout' };
 
     const { status, body } = await run();
 
-    expect(status).toBe(200);
-    expect(body).toMatchObject({ notified: 1, emailed: 0, errors: 0 });
-    expect(table.rows[0].message).toBe('Facebook Page token expires in 6 days');
-    expect(sendEmail).not.toHaveBeenCalled();
+    expect(status).toBe(500);
+    expect(body).toMatchObject({ notified: 1, errors: 1 });
   });
 
   it('skips a connection already alerted in the last 24 hours', async () => {
@@ -109,54 +122,38 @@ describe('notify-expiring-connections', () => {
     table.seed({
       account_id: ACCOUNT_ID,
       category: 'connection_expiring',
-      message: 'Facebook Page token expires in 4 days',
+      message: 'Facebook Page: reconnect within 4 days',
       resource_type: 'connection',
       resource_id: CONNECTION_ID,
       created_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
     });
 
-    const { status, body } = await run();
+    const { body } = await run();
 
-    expect(status).toBe(200);
-    expect(body).toEqual({ processed: 1, notified: 0, emailed: 0, skipped: 1, errors: 0 });
+    expect(body).toEqual({ processed: 1, notified: 0, skipped: 1, errors: 0 });
     expect(table.rows).toHaveLength(1);
-    expect(sendEmail).not.toHaveBeenCalled();
   });
 
-  it('treats a failed insert as a failure, not as already notified, and still emails the owner', async () => {
+  it('treats a failed insert as a failure, not as already notified', async () => {
     useDb(3);
     table.insertError = 'connection to database lost';
-    vi.mocked(sendEmail).mockResolvedValue(undefined);
 
     const { status, body } = await run();
 
     expect(status).toBe(500);
-    expect(body).toEqual({ processed: 1, notified: 0, emailed: 1, skipped: 0, errors: 1 });
-    expect(sendEmail).toHaveBeenCalledOnce();
+    expect(body).toEqual({ processed: 1, notified: 0, skipped: 0, errors: 1 });
     expect(consoleError).toHaveBeenCalledWith(expect.stringContaining(`Failed to record notification for connection ${CONNECTION_ID}`));
   });
 
   it('fails the run when the duplicate check fails', async () => {
     useDb(3);
     table.selectError = 'statement timeout';
-    vi.mocked(sendEmail).mockResolvedValue(undefined);
 
     const { status, body } = await run();
 
     expect(status).toBe(500);
     expect(body).toMatchObject({ notified: 0, skipped: 0, errors: 1 });
     expect(table.rows).toHaveLength(0);
-  });
-
-  it('fails the run when the email cannot be sent', async () => {
-    useDb(3);
-    vi.mocked(sendEmail).mockRejectedValue(new Error('Resend API error: rate limited'));
-
-    const { status, body } = await run();
-
-    expect(status).toBe(500);
-    expect(body).toEqual({ processed: 1, notified: 1, emailed: 0, skipped: 0, errors: 1 });
-    expect(table.rows).toHaveLength(1);
   });
 
   it.each([3, 1 / 24])(
@@ -167,7 +164,7 @@ describe('notify-expiring-connections', () => {
       const { status, body } = await run();
 
       expect(status).toBe(200);
-      expect(body).toEqual({ processed: 0, notified: 0, emailed: 0, skipped: 0, errors: 0 });
+      expect(body).toEqual({ processed: 0, notified: 0, skipped: 0, errors: 0 });
       expect(table.rows).toHaveLength(0);
       expect(sendEmail).not.toHaveBeenCalled();
     },

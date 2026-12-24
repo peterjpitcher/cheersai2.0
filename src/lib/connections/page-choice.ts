@@ -61,6 +61,7 @@ const payloadSchema = z.object({
   userAccessToken: z.string().min(1),
   expiresAt: z.string().nullable(),
   metaUserId: z.string().nullable(),
+  grantedScopes: z.array(z.string()).optional(),
   currentPageId: z.string().nullable(),
   instagramPageId: z.string().nullable(),
   pages: z.array(optionSchema),

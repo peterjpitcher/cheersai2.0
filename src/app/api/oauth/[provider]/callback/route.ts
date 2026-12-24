@@ -168,6 +168,9 @@ export async function GET(
       chooserUrl.searchParams.set("choice", result.pageChoice);
       return NextResponse.redirect(chooserUrl);
     }
+    if (result.notice) {
+      return redirectToConnections(base, { oauth: "success", provider, message: result.notice });
+    }
   } catch (error) {
     // A signed-out owner is sent to sign in (requireOwnerContext redirects by
     // throwing), not to /connections with "NEXT_REDIRECT" as the message.

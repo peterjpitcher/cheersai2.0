@@ -44,7 +44,7 @@ export function ChangePageButton({ provider, changePage = true, label = "Change 
       type="button"
       onClick={handleClick}
       disabled={isPending}
-      className="rounded-full border px-4 py-2 text-sm font-semibold transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
+      className="min-h-11 rounded-full border px-4 py-2 text-sm font-semibold transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
       style={{ borderColor: "var(--c-ink)", color: "var(--c-ink)", backgroundColor: "var(--c-card)" }}
     >
       {isPending ? "Opening Facebook…" : label}

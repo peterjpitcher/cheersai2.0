@@ -18,6 +18,9 @@ import {
 } from "@/lib/meta/ad-account-tokens";
 import { createLogger } from "@/lib/logging";
 import { toLoggableError } from "@/lib/logging/to-error";
+import { storedTokenOpens } from "@/lib/connections/ads-account-access";
+import { ADS_CAMPAIGNS_STOPPED } from "@/lib/connections/ads-states";
+import { metaGet } from "@/lib/connections/token-exchange";
 import { getMetaGraphApiBase } from "@/lib/meta/graph";
 import { redactMetaAccessTokens } from "@/lib/meta/redact";
 import { createServiceSupabaseClient } from "@/lib/supabase/service";
@@ -35,6 +38,10 @@ const ADS_MESSAGES = {
   notConnected: "Meta Ads is not connected. Please connect it again.",
   accountsFailed: "Facebook did not send your ad accounts. Please try again, or reconnect Meta Ads.",
   selectFailed: "We could not save that ad account. Please try again.",
+  accountNotReadable: "Facebook would not open that ad account, so it was not saved. Please try again, or reconnect Meta Ads.",
+  disconnectUnchecked: "Could not check your ad account, so Meta Ads is still connected. Please try again.",
+  confirmStopped:
+    "CheersAI can no longer reach your ad account, so it cannot pause your campaigns. Stop them in Ads Manager first, then confirm.",
   conversionSaveFailed: "We could not save the conversion settings. Please try again.",
   capiTokenSaveFailed: "We could not save the Conversions API token. Please try again.",
 } as const;
@@ -57,6 +64,8 @@ export interface AdAccountSetupStatus {
   connected: boolean;
   setupComplete: boolean;
   tokenExpiringSoon: boolean;
+  /** Set up once, but the sign-in is now missing, unreadable or out of date. */
+  needsReconnect: boolean;
   metaPixelId: string | null;
   conversionEventName: string;
   conversionOptimisationEnabled: boolean;
@@ -77,7 +86,7 @@ function normalizeMetaAccountId(value: string): string | null {
  * The state records the signed-in user (created_by): the callback refuses
  * anyone else. It expires after the column default of 10 minutes.
  */
-export async function startAdsOAuth(): Promise<{ url: string }> {
+export async function startAdsOAuth(options: { campaignsStopped?: boolean } = {}): Promise<{ url: string }> {
   const adsCtx = await requireFeatureContext('paidAds');
   assertOwner(adsCtx);
   const { accountId } = adsCtx;
@@ -90,6 +99,7 @@ export async function startAdsOAuth(): Promise<{ url: string }> {
     state,
     account_id: accountId,
     created_by: adsCtx.user.id,
+    ...(options?.campaignsStopped === true ? { redirect_to: ADS_CAMPAIGNS_STOPPED } : {}),
   });
 
   if (error) {
@@ -132,8 +142,8 @@ export async function fetchAdAccounts(): Promise<
       access_token: accessToken,
     });
 
-    const response = await fetch(`${graphBase}/me/adaccounts?${params.toString()}`);
-    const json = (await safeJson(response)) as { data?: AdAccountApiEntry[] } | null;
+    const response = await metaGet(`${graphBase}/me/adaccounts?${params.toString()}`);
+    const json = response.json as { data?: AdAccountApiEntry[] } | null;
 
     if (!response.ok) {
       logger.error("Meta refused the ad account list", new Error(resolveGraphError(json)), { accountId, status: response.status });
@@ -198,28 +208,20 @@ export async function selectAdAccount(
       access_token: accessToken,
     });
 
-    const response = await fetch(
-      `${graphBase}/${normalizedMetaAccountId}?${params.toString()}`,
-    );
-    const json = (await safeJson(response)) as {
-      id?: string;
-      currency?: string;
-      timezone_name?: string;
-    } | null;
+    const response = await metaGet(`${graphBase}/${normalizedMetaAccountId}?${params.toString()}`);
+    const json = response.json as { id?: string; currency?: string; timezone_name?: string } | null;
 
-    let currency = "GBP";
-    let timezone = "Europe/London";
-
-    if (response.ok && json) {
-      if (typeof json.currency === "string" && json.currency.length) {
-        currency = json.currency;
-      }
-      if (typeof json.timezone_name === "string" && json.timezone_name.length) {
-        timezone = json.timezone_name;
-      }
-    } else {
-      logger.warn("failed to fetch account details, using defaults", { detail: resolveGraphError(json) });
+    // An account this sign-in cannot open is never saved as set up.
+    if (!response.ok || !json?.id) {
+      logger.error("Meta did not confirm the chosen ad account", new Error(resolveGraphError(json)), {
+        accountId,
+        metaAccountId: normalizedMetaAccountId,
+      });
+      return { error: ADS_MESSAGES.accountNotReadable };
     }
+
+    const currency = json.currency?.length ? json.currency : "GBP";
+    const timezone = json.timezone_name?.length ? json.timezone_name : "Europe/London";
 
     const { error: upsertError } = await supabase
       .from("meta_ad_accounts")
@@ -310,6 +312,9 @@ export async function getAdAccountSetupStatus(): Promise<AdAccountSetupStatus> {
     connected,
     setupComplete,
     tokenExpiringSoon,
+    needsReconnect:
+      setupComplete &&
+      (!connected || Boolean(data.token_expires_at && new Date(data.token_expires_at).getTime() <= Date.now())),
     metaPixelId: conversionReadiness.pixelId,
     conversionEventName: conversionReadiness.eventName,
     conversionOptimisationEnabled: conversionReadiness.enabled,
@@ -325,9 +330,13 @@ export async function getAdAccountSetupStatus(): Promise<AdAccountSetupStatus> {
  * The ad account id, pixel id and conversion settings stay for a reconnect.
  *
  * Refused while a campaign can still spend (see countCampaignsThatCanSpend),
- * because without the token the app could no longer pause it.
+ * because without the token the app could no longer pause it. When the saved
+ * sign-in can no longer open the ad account it cannot pause anything anyway, so
+ * the owner may carry on by confirming the campaigns are stopped in Ads Manager.
  */
-export async function disconnectAdAccount(): Promise<{ success?: boolean; error?: string }> {
+export async function disconnectAdAccount(
+  options: { campaignsStopped?: boolean } = {},
+): Promise<{ success?: boolean; error?: string; needsConfirmation?: boolean }> {
   const adsCtx = await requireFeatureContext('paidAds');
   assertOwner(adsCtx);
   const { accountId } = adsCtx;
@@ -342,9 +351,26 @@ export async function disconnectAdAccount(): Promise<{ success?: boolean; error?
   }
 
   if (runningCampaigns > 0) {
-    return {
-      error: "Pause your running campaigns in Campaigns first, so spend cannot carry on after CheersAI loses access.",
-    };
+    const { data: adAccount, error: adAccountError } = await supabase
+      .from("meta_ad_accounts")
+      .select("meta_account_id")
+      .eq("account_id", accountId)
+      .maybeSingle<{ meta_account_id: string | null }>();
+    if (adAccountError) {
+      logger.error("could not read the ad account before disconnect", toLoggableError(adAccountError), { accountId });
+      return { error: ADS_MESSAGES.disconnectUnchecked };
+    }
+    const opens = await storedTokenOpens(supabase, accountId, adAccount?.meta_account_id ?? "");
+    if (opens === "unknown") return { error: ADS_MESSAGES.disconnectUnchecked };
+    if (opens === "yes") {
+      return {
+        error: "Pause your running campaigns in Campaigns first, so spend cannot carry on after CheersAI loses access.",
+      };
+    }
+    if (options?.campaignsStopped !== true) {
+      return { needsConfirmation: true, error: ADS_MESSAGES.confirmStopped };
+    }
+    logger.warn("disconnecting Meta Ads on the owner's word that campaigns are stopped", { accountId });
   }
 
   try {
@@ -461,6 +487,7 @@ function buildEmptyAdAccountStatus(): AdAccountSetupStatus {
     connected: false,
     setupComplete: false,
     tokenExpiringSoon: false,
+    needsReconnect: false,
     metaPixelId: null,
     conversionEventName: BOOKING_CONVERSION_EVENT_NAME,
     conversionOptimisationEnabled: false,
@@ -468,14 +495,6 @@ function buildEmptyAdAccountStatus(): AdAccountSetupStatus {
     conversionIssues: ["Connect Meta Ads before configuring booking optimisation."],
     conversionsApiConfigured: false,
   };
-}
-
-async function safeJson(response: Response): Promise<unknown> {
-  try {
-    return await response.json();
-  } catch {
-    return null;
-  }
 }
 
 /** Meta's error as text, with any access token it echoes removed (it is logged, never shown). */

@@ -26,6 +26,7 @@ const baseStatus: AdAccountSetupStatus = {
   connected: true,
   setupComplete: true,
   tokenExpiringSoon: false,
+  needsReconnect: false,
   metaPixelId: null,
   conversionEventName: "Purchase",
   conversionOptimisationEnabled: true,
@@ -69,7 +70,23 @@ describe("MetaConversionSetup", () => {
     );
 
     expect(screen.getByText("Meta Purchase tracking is ready")).toBeTruthy();
-    expect(screen.getByText("Using pixel 123456789012345 and Purchase optimisation for booking campaigns. CAPI is not configured.")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Set up: pixel 123456789012345. Not set up: the Conversions API token, so CheersAI does not send bookings to Meta.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: /save/i }).className).toContain("min-h-11");
+  });
+
+  it("says when both the pixel and the token are set up", () => {
+    render(
+      <MetaConversionSetup
+        status={{ ...baseStatus, metaPixelId: "123456789012345", conversionReady: true, conversionIssues: [], conversionsApiConfigured: true }}
+      />,
+    );
+
+    expect(screen.getByText("Set up: pixel 123456789012345 and the Conversions API token.")).toBeTruthy();
+    expect(screen.queryByText(/CAPI/)).toBeNull();
   });
 
   it("submits the pixel ID and displays save errors", async () => {

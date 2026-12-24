@@ -23,6 +23,7 @@ interface LinkedInRow {
   status: string | null;
   platform_account_name: string | null;
   token_expires_at: string | null;
+  metadata?: Record<string, unknown> | null;
 }
 
 const WARNING_MS = 7 * 24 * 60 * 60 * 1000;
@@ -43,7 +44,7 @@ export async function getLinkedInConnectionSummary(): Promise<LinkedInConnection
 
   const { data: row, error } = await supabase
     .from('social_connections')
-    .select('id, status, platform_account_name, token_expires_at')
+    .select('id, status, platform_account_name, token_expires_at, metadata')
     .eq('account_id', accountId)
     .eq('provider', LINKEDIN_PROVIDER)
     .maybeSingle<LinkedInRow>();
@@ -62,7 +63,9 @@ export async function getLinkedInConnectionSummary(): Promise<LinkedInConnection
 
   const left = row.token_expires_at ? Date.parse(row.token_expires_at) - Date.now() : Number.NaN;
   let status: LinkedInConnectionSummary['status'] = 'needs_action';
-  if (row.status === 'active' && hasAccessToken) {
+  const ends = row.metadata?.refreshTokenExpiresAt;
+  const refreshLapsed = typeof ends === 'string' && Date.parse(ends) <= Date.now();
+  if (row.status === 'active' && hasAccessToken && !refreshLapsed) {
     if (hasRefreshToken || left > WARNING_MS) status = 'active';
     else if (left > 0) status = 'expiring';
   }

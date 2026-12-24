@@ -19,6 +19,85 @@ const GRAPH_HOST = "graph.facebook.com";
  */
 const MAX_PAGE_LIST_REQUESTS = 4;
 
+/** How long one sign-in call to Meta may take. */
+export const META_SIGN_IN_TIMEOUT_MS = 10_000;
+
+/** Every sign-in call to Meta: a read, with a time limit. A call that runs out of time throws. */
+export async function metaGet(url: string): Promise<{ ok: boolean; status: number; json: Record<string, unknown> | null }> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(META_SIGN_IN_TIMEOUT_MS) });
+  return { ok: response.ok, status: response.status, json: await safeJson(response) };
+}
+
+/** What posting needs. Anything else CheersAI asks for is optional, so declining it does not block. */
+const REQUIRED_PERMISSIONS: Record<Provider, Array<{ permissions: string[]; message: string }>> = {
+  facebook: [
+    { permissions: ["pages_show_list", "pages_read_engagement"], message: CONNECT_FINISH_MESSAGES.missingPageList },
+    { permissions: ["pages_manage_posts"], message: CONNECT_FINISH_MESSAGES.missingPagePosting },
+  ],
+  instagram: [
+    { permissions: ["pages_show_list", "pages_read_engagement"], message: CONNECT_FINISH_MESSAGES.missingPageList },
+    { permissions: ["instagram_basic", "instagram_content_publish"], message: CONNECT_FINISH_MESSAGES.missingInstagram },
+  ],
+};
+
+/** A permission posting needs was not given. The message is owner-readable. */
+/** True when this token can read the Instagram account's posting limit, as the sender does before posting. */
+export async function canPublishToInstagram(igBusinessId: string, accessToken: string): Promise<boolean> {
+  try {
+    const params = new URLSearchParams({ fields: "config,quota_usage", access_token: accessToken });
+    const { ok } = await metaGet(`${GRAPH_BASE}/${igBusinessId}/content_publishing_limit?${params.toString()}`);
+    return ok;
+  } catch (error) {
+    logger.warn("Instagram posting limit could not be read", { reason: toLoggableError(error).message });
+    return false;
+  }
+}
+
+export class MissingPermissionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MissingPermissionError";
+  }
+}
+
+/** The permissions the person actually gave. Throws when Meta will not say. */
+export async function fetchGrantedPermissions(userAccessToken: string): Promise<string[]> {
+  const params = new URLSearchParams({ access_token: userAccessToken });
+  const { ok, json } = await metaGet(`${GRAPH_BASE}/me/permissions?${params.toString()}`);
+  if (!ok || !Array.isArray(json?.data)) {
+    throw new Error(resolveGraphError(json));
+  }
+  return (json.data as Array<{ permission?: unknown; status?: unknown }>)
+    .filter((entry) => entry.status === "granted" && typeof entry.permission === "string")
+    .map((entry) => entry.permission as string);
+}
+
+/**
+ * When a Page token stops working, as Meta reports it: null when it does not
+ * expire, which is usual, and null when Meta cannot be asked, so that only a
+ * real failure ever blocks posting. Throws when Meta says the token is not valid.
+ */
+export async function readPageTokenExpiry(pageAccessToken: string): Promise<string | null> {
+  let data: { is_valid?: unknown; expires_at?: unknown } | undefined;
+  try {
+    const params = new URLSearchParams({
+      input_token: pageAccessToken,
+      access_token: `${env.client.NEXT_PUBLIC_FACEBOOK_APP_ID}|${env.server.FACEBOOK_APP_SECRET}`,
+    });
+    const { ok, json } = await metaGet(`${GRAPH_BASE}/debug_token?${params.toString()}`);
+    if (!ok) throw new Error(resolveGraphError(json));
+    data = json?.data as typeof data;
+  } catch (error) {
+    logger.warn("could not read when the Page token expires", { detail: redactMetaAccessTokens(toLoggableError(error).message) });
+    return null;
+  }
+  if (data?.is_valid === false) {
+    throw new Error("Meta says the new Page token is not valid");
+  }
+  const expiresAt = Number(data?.expires_at ?? 0);
+  return Number.isFinite(expiresAt) && expiresAt > 0 ? new Date(expiresAt * 1000).toISOString() : null;
+}
+
 export interface ProviderTokenExchange {
   accessToken: string;
   refreshToken?: string | null;
@@ -35,9 +114,11 @@ export interface ProviderTokenExchange {
 
 /** What the login itself yields, before a Page is chosen. Server only. */
 export interface MetaUserAuth {
-  /** Long-lived Meta user token (the short-lived one if the upgrade failed). Never log it. */
+  /** Long-lived Meta user token. Never log it. */
   userAccessToken: string;
-  /** When the user token expires; stored as the connection's token_expires_at, as before. */
+  /** What the person allowed. */
+  grantedScopes: string[];
+  /** When the user token expires. The Page token has its own expiry, asked for separately. */
   expiresAt: string | null;
   metaUserId: string | null;
 }
@@ -55,38 +136,35 @@ export async function exchangeCodeForUserToken(provider: Provider, code: string)
     code,
   });
 
-  const shortLivedResponse = await fetch(
-    `${GRAPH_BASE}/oauth/access_token?${params.toString()}`,
-  );
-  const shortJson = await safeJson(shortLivedResponse);
+  const short = await metaGet(`${GRAPH_BASE}/oauth/access_token?${params.toString()}`);
 
-  if (!shortLivedResponse.ok) {
-    throw new Error(resolveGraphError(shortJson));
+  if (!short.ok) {
+    throw new Error(resolveGraphError(short.json));
   }
 
-  const shortToken = typeof shortJson?.access_token === "string" ? shortJson.access_token : null;
-  const shortExpiresIn = normaliseExpires(shortJson?.expires_in);
+  const shortToken = typeof short.json?.access_token === "string" ? short.json.access_token : null;
 
   if (!shortToken) {
     throw new Error("Facebook token exchange failed: missing access token");
   }
 
-  let userAccessToken = shortToken;
-  let expiresIn = shortExpiresIn;
+  // A Page token made from a short-lived user token dies within hours, so a
+  // failed upgrade fails the sign-in.
+  const longLived = await exchangeLongLivedFacebookToken(shortToken);
+  const userAccessToken = longLived.accessToken;
 
-  try {
-    const longLived = await exchangeLongLivedFacebookToken(shortToken);
-    userAccessToken = longLived.accessToken;
-    if (longLived.expiresIn) {
-      expiresIn = longLived.expiresIn;
-    }
-  } catch (error) {
-    logger.warn("failed to obtain long-lived Facebook token", { detail: redactMetaAccessTokens(toLoggableError(error).message) });
+  const grantedScopes = await fetchGrantedPermissions(userAccessToken);
+  const missing = REQUIRED_PERMISSIONS[provider].find(({ permissions }) =>
+    permissions.some((permission) => !grantedScopes.includes(permission)),
+  );
+  if (missing) {
+    throw new MissingPermissionError(missing.message);
   }
 
   return {
     userAccessToken,
-    expiresAt: expiresIn ? toIsoExpiry(expiresIn) : null,
+    grantedScopes,
+    expiresAt: longLived.expiresIn ? toIsoExpiry(longLived.expiresIn) : null,
     metaUserId: await fetchMetaUserId(userAccessToken),
   };
 }
@@ -99,7 +177,7 @@ export async function exchangeCodeForUserToken(provider: Provider, code: string)
 export function buildPageConnection(
   provider: Provider,
   page: ManagedPage,
-  auth: Pick<MetaUserAuth, "expiresAt" | "metaUserId">,
+  auth: Pick<MetaUserAuth, "metaUserId">,
 ): ProviderTokenExchange {
   if (provider === "facebook") {
     if (!page.accessToken) {
@@ -114,7 +192,7 @@ export function buildPageConnection(
     return {
       accessToken: page.accessToken,
       refreshToken: null,
-      expiresAt: auth.expiresAt,
+      expiresAt: null,
       displayName: page.name,
       metadata,
       metaUserId: auth.metaUserId,
@@ -137,7 +215,7 @@ export function buildPageConnection(
   return {
     accessToken: page.accessToken,
     refreshToken: null,
-    expiresAt: auth.expiresAt,
+    expiresAt: null,
     displayName: instagram.username ?? instagram.name ?? page.name,
     metadata,
     metaUserId: auth.metaUserId,
@@ -152,12 +230,9 @@ async function exchangeLongLivedFacebookToken(shortToken: string) {
     fb_exchange_token: shortToken,
   });
 
-  const response = await fetch(
-    `${GRAPH_BASE}/oauth/access_token?${longParams.toString()}`,
-  );
-  const json = await safeJson(response);
+  const { ok, json } = await metaGet(`${GRAPH_BASE}/oauth/access_token?${longParams.toString()}`);
 
-  if (!response.ok) {
+  if (!ok) {
     throw new Error(resolveGraphError(json));
   }
 
@@ -180,9 +255,8 @@ async function exchangeLongLivedFacebookToken(shortToken: string) {
 export async function fetchMetaUserId(userAccessToken: string): Promise<string | null> {
   try {
     const params = new URLSearchParams({ access_token: userAccessToken, fields: "id" });
-    const response = await fetch(`${GRAPH_BASE}/me?${params.toString()}`);
-    const json = await safeJson(response);
-    return response.ok ? getString((json as { id?: unknown } | null)?.id) : null;
+    const { ok, json } = await metaGet(`${GRAPH_BASE}/me?${params.toString()}`);
+    return ok ? getString((json as { id?: unknown } | null)?.id) : null;
   } catch (error) {
     logger.warn("could not read the Meta user id", { detail: redactMetaAccessTokens(toLoggableError(error).message) });
     return null;
@@ -205,10 +279,9 @@ export async function fetchManagedPages(userAccessToken: string): Promise<Manage
   let url: string | null = `${GRAPH_BASE}/me/accounts?${params.toString()}`;
 
   for (let request = 0; url && request < MAX_PAGE_LIST_REQUESTS; request += 1) {
-    const response = await fetch(url);
-    const json = await safeJson(response);
+    const { ok, json } = await metaGet(url);
 
-    if (!response.ok) {
+    if (!ok) {
       throw new Error(resolveGraphError(json));
     }
 

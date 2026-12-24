@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { ownedBrandIds } from "@/lib/auth/roles";
 import { requireAuthContext } from "@/lib/auth/server";
+import { refreshInstagramFromFacebook } from "@/lib/connections/instagram-follow";
 import { CONNECT_NOTICES } from "@/lib/connections/messages";
 import { toastCodeFor } from "@/lib/connections/toast-messages";
 import { FACEBOOK_SCOPE_LIST, type Provider } from "@/lib/connections/oauth";
@@ -160,8 +161,7 @@ export async function choosePageForConnection(input: unknown): Promise<PageChoic
     );
   }
 
-  const auth: Pick<MetaUserAuth, "expiresAt" | "metaUserId"> = {
-    expiresAt: payload.expiresAt,
+  const auth: Pick<MetaUserAuth, "metaUserId"> = {
     metaUserId: payload.metaUserId,
   };
 
@@ -179,7 +179,8 @@ export async function choosePageForConnection(input: unknown): Promise<PageChoic
   let notice: string | undefined;
   let noticeCode: string | undefined;
   if (provider === "facebook") {
-    const follow = await keepInstagramOnPage(supabase, { accountId, page, pageName, auth, connections });
+    const grantedScopes = payload.grantedScopes ?? [];
+    const follow = await keepInstagramOnPage(supabase, { accountId, page, pageName, auth, grantedScopes, connections });
     if (!follow.success) {
       revalidateConnections();
       return { success: false, error: follow.error, provider };
@@ -207,20 +208,34 @@ async function keepInstagramOnPage(
     page,
     pageName,
     auth,
+    grantedScopes,
     connections,
   }: {
     accountId: string;
     page: ManagedPage;
     pageName: string;
-    auth: Pick<MetaUserAuth, "expiresAt" | "metaUserId">;
+    auth: Pick<MetaUserAuth, "metaUserId">;
+    grantedScopes: string[];
     connections: BrandConnections;
   },
 ): Promise<{ success: true; notice?: string; noticeCode?: string } | { success: false; error: string }> {
   // The same test the chooser used for its warning: Instagram holds a token and
   // records its Page. A legacy row without a Page id is left alone.
   const instagramPageId = linkedPageIdFor("facebook", connections);
-  if (!instagramPageId || instagramPageId === page.id) {
+  if (!instagramPageId) {
     return { success: true };
+  }
+  if (instagramPageId === page.id) {
+    const followed = await refreshInstagramFromFacebook(supabase, {
+      accountId,
+      page,
+      grantedScopes,
+      metaUserId: auth.metaUserId,
+      connections,
+    });
+    return followed === "failed"
+      ? { success: true, notice: CONNECT_NOTICES.instagramRefreshFailed, noticeCode: toastCodeFor(CONNECT_NOTICES.instagramRefreshFailed) }
+      : { success: true };
   }
 
   if (canPostToInstagram(page)) {

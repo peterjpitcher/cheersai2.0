@@ -29,21 +29,13 @@ describe("ConnectionOAuthButton label", () => {
   });
 
   it("says Connect when nothing is stored yet", () => {
-    render(<ConnectionOAuthButton provider="facebook" status="needs_action" hasAccessToken={false} />);
+    render(<ConnectionOAuthButton provider="facebook" hasAccessToken={false} />);
     expect(screen.getByRole("button").textContent).toBe("Connect");
   });
 
   it("says Reconnect when a stored connection needs fixing", () => {
-    render(<ConnectionOAuthButton provider="instagram" status="needs_action" hasAccessToken />);
+    render(<ConnectionOAuthButton provider="instagram" hasAccessToken />);
     expect(screen.getByRole("button").textContent).toBe("Reconnect");
-  });
-
-  it("keeps the labels for working and expiring connections", () => {
-    render(<ConnectionOAuthButton provider="facebook" status="active" hasAccessToken />);
-    expect(screen.getByRole("button").textContent).toBe("Update connection");
-    cleanup();
-    render(<ConnectionOAuthButton provider="facebook" status="expiring" hasAccessToken />);
-    expect(screen.getByRole("button").textContent).toBe("Renew access");
   });
 });
 
@@ -56,7 +48,7 @@ describe("ConnectionOAuthButton for Google", () => {
   it("starts the Google sign-in, not the Facebook one, and names Google when it is refused", async () => {
     const { initiateOAuthConnect } = await import("@/app/(app)/connections/actions");
     initiateGoogleConnectMock.mockResolvedValue({ success: false, error: "Google posting is not set up." });
-    render(<ConnectionOAuthButton provider="gbp" status="needs_action" hasAccessToken={false} />);
+    render(<ConnectionOAuthButton provider="gbp" hasAccessToken={false} />);
 
     const button = screen.getByRole("button", { name: "Connect for Google" });
     expect(button.textContent).toBe("Connect");

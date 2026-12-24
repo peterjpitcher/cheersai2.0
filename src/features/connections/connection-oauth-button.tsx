@@ -11,22 +11,15 @@ import type { MetaPlatform } from '@/lib/platforms/registry';
 
 interface ConnectionOAuthButtonProps {
   provider: MetaPlatform | "gbp" | "linkedin" | "pinterest";
-  status: "active" | "expiring" | "needs_action";
   /** False when nothing is stored yet (never connected, or disconnected). */
   hasAccessToken: boolean;
   /** Overrides the status wording (for example "Change board"). */
   label?: string;
 }
 
-const ACTION_LABELS = {
-  active: "Update connection",
-  expiring: "Renew access",
-  needs_action: "Reconnect",
-} as const;
-
 const TRY_AGAIN = "Please try again.";
 
-export function ConnectionOAuthButton({ provider, status, hasAccessToken, label: ownLabel }: ConnectionOAuthButtonProps) {
+export function ConnectionOAuthButton({ provider, hasAccessToken, label: ownLabel }: ConnectionOAuthButtonProps) {
   const [isPending, startTransition] = useTransition();
   const toast = useToast();
 
@@ -59,9 +52,9 @@ export function ConnectionOAuthButton({ provider, status, hasAccessToken, label:
     });
   };
 
-  // "Reconnect" only makes sense for a stored connection that needs fixing; a
-  // venue connecting for the first time (or after disconnecting) sees "Connect".
-  const label = ownLabel ?? (hasAccessToken ? ACTION_LABELS[status] : "Connect");
+  // "Reconnect" only makes sense for a stored connection; a venue connecting for
+  // the first time (or after disconnecting) sees "Connect".
+  const label = ownLabel ?? (hasAccessToken ? "Reconnect" : "Connect");
 
   return (
     <button
@@ -69,7 +62,7 @@ export function ConnectionOAuthButton({ provider, status, hasAccessToken, label:
       onClick={handleClick}
       disabled={isPending}
       aria-label={`${label} for ${accessibleName}`}
-      className="rounded-full border px-4 py-2 text-sm font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+      className="min-h-11 rounded-full border px-4 py-2 text-sm font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
       style={{ borderColor: "var(--c-ink)", backgroundColor: "var(--c-ink)" }}
     >
       {isPending ? "Redirecting…" : label}

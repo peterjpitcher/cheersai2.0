@@ -1,9 +1,12 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
-import { deriveConnectionHealth } from './health';
+import { deriveConnectionHealth, getConnectionHealthSummaries } from './health';
+
+const requireAuthContext = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/auth/server', () => ({ requireAuthContext: () => requireAuthContext() }));
 
 // ---------------------------------------------------------------------------
-// deriveConnectionHealth — pure function, no mocks needed
+// deriveConnectionHealth: pure function, no mocks needed
 // ---------------------------------------------------------------------------
 
 describe('deriveConnectionHealth', () => {
@@ -77,5 +80,45 @@ describe('deriveConnectionHealth', () => {
       expect(deriveConnectionHealth('active', anHourAgo, 'facebook', { hasRefreshToken: true })).toBe('red');
       expect(deriveConnectionHealth('active', inTenMinutes, 'instagram', { hasRefreshToken: true })).toBe('amber');
     });
+  });
+});
+
+describe('getConnectionHealthSummaries', () => {
+  const row = (id: string, provider: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    provider,
+    platform_account_name: 'The Anchor',
+    status: 'active',
+    token_expires_at: null,
+    expires_at: null,
+    last_synced_at: null,
+    access_token: null,
+    metadata: { pageId: '1', igBusinessId: '2' },
+    ...extra,
+  });
+
+  async function summaries(rows: unknown[], vault: unknown[]) {
+    const builder = (result: unknown) => {
+      const chain: Record<string, unknown> = {};
+      for (const method of ['select', 'eq', 'in', 'order']) chain[method] = () => chain;
+      chain.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ data: result, error: null }).then(resolve);
+      return chain;
+    };
+    requireAuthContext.mockResolvedValue({
+      accountId: 'a1',
+      features: { linkedin: true, pinterest: true },
+      supabase: { from: (table: string) => builder(table === 'token_vault' ? vault : rows) },
+    });
+    return (await getConnectionHealthSummaries()).map((summary) => [summary.provider, summary.health]);
+  }
+
+  it('shows nothing for a connection disconnected on purpose', async () => {
+    expect(await summaries([row('f', 'facebook', { status: 'needs_action' })], [])).toEqual([]);
+  });
+
+  it('shows red for Pinterest once its refresh token has run out, as its card does', async () => {
+    const rows = [row('p', 'pinterest', { metadata: { refreshTokenExpiresAt: '2020-01-01T00:00:00.000Z' } })];
+    const vault = ['access', 'refresh'].map((token_type) => ({ social_connection_id: 'p', token_type }));
+    expect(await summaries(rows, vault)).toEqual([['pinterest', 'red']]);
   });
 });
