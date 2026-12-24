@@ -1,5 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 
+import { announceDatabase, readOpsArgs } from "./cli";
+
 /**
  * One-time super-admin bootstrap for multi-brand tenancy. Idempotent.
  *
@@ -8,41 +10,22 @@ import { createClient } from "@supabase/supabase-js";
  * administrator). Asserts the target user exists and verifies the row after
  * writing.
  *
- *   npm run ops:bootstrap-super-admin -- --user <auth-user-uuid>
+ *   npm run ops:bootstrap-super-admin -- --user <auth-user-uuid>            # dry run
+ *   npm run ops:bootstrap-super-admin -- --user <auth-user-uuid> --apply
  *
  * Requires NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the env.
  */
-
-interface Arguments {
-  user?: string;
-}
-
-function parseArguments(argv: string[]): Arguments {
-  const args: Arguments = {};
-  for (let index = 2; index < argv.length; index += 1) {
-    const token = argv[index];
-    if (!token.startsWith("--")) {
-      continue;
-    }
-    const key = token.slice(2) as keyof Arguments;
-    const next = argv[index + 1];
-    if (!next || next.startsWith("--")) {
-      (args as Record<string, string | undefined>)[key] = undefined;
-      continue;
-    }
-    (args as Record<string, string | undefined>)[key] = next;
-    index += 1;
-  }
-  return args;
-}
 
 function isUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
 async function main(): Promise<void> {
-  const args = parseArguments(process.argv);
-  const userId = (args.user ?? "").trim();
+  const args = readOpsArgs({
+    usage: "Usage: npm run ops:bootstrap-super-admin -- --user <auth-user-uuid> [--apply]",
+    options: ["--user"],
+  });
+  const userId = (args.value("--user") ?? "").trim();
 
   if (!isUuid(userId)) {
     throw new Error("--user is required and must be a valid auth.users UUID");
@@ -54,12 +37,18 @@ async function main(): Promise<void> {
     throw new Error("NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set in the environment");
   }
 
+  announceDatabase(args.apply, supabaseUrl);
   const supabase = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
 
   // Assert the target auth user exists — fail loudly rather than seed a phantom admin.
   const { data: found, error: getError } = await supabase.auth.admin.getUserById(userId);
   if (getError || !found?.user) {
     throw new Error(`No auth user with id ${userId}: ${getError?.message ?? "not found"}`);
+  }
+
+  if (!args.apply) {
+    console.log(`Would make ${userId} (${found.user.email ?? "no email"}) a super-admin. Re-run with --apply.`);
+    return;
   }
 
   const { error: upsertError } = await supabase

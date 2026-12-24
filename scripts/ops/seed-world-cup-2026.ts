@@ -1,6 +1,8 @@
 #!/usr/bin/env tsx
 import { createClient } from "@supabase/supabase-js";
 
+import { announceDatabase, readOpsArgs } from "./cli";
+
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
@@ -19,16 +21,15 @@ const supabase = createClient(supabaseUrl, serviceRoleKey, {
 // CLI argument parsing
 // ---------------------------------------------------------------------------
 
-const args = process.argv.slice(2);
-
-const tournamentIdIndex = args.indexOf("--tournament-id");
-if (tournamentIdIndex === -1 || !args[tournamentIdIndex + 1]) {
-  console.error("Usage: tsx scripts/ops/seed-world-cup-2026.ts --tournament-id <uuid> [--dry-run]");
-  process.exit(1);
+const USAGE = "Usage: npm run ops:seed-world-cup -- --tournament-id <uuid> [--apply]";
+const args = readOpsArgs({ usage: USAGE, options: ["--tournament-id"] });
+const tournamentId = args.value("--tournament-id");
+if (!tournamentId) {
+  console.error(USAGE);
+  process.exit(2);
 }
 
-const tournamentId = args[tournamentIdIndex + 1];
-const isDryRun = args.includes("--dry-run");
+const isDryRun = !args.apply;
 
 // ---------------------------------------------------------------------------
 // Round type
@@ -171,6 +172,7 @@ const fixtures: FixtureInput[] = [
 // ---------------------------------------------------------------------------
 
 async function main(): Promise<void> {
+  announceDatabase(args.apply);
   console.log(`\nWorld Cup 2026 Seed Script`);
   console.log(`Tournament ID : ${tournamentId}`);
   console.log(`Fixtures      : ${fixtures.length}`);

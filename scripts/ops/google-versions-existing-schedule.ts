@@ -26,6 +26,8 @@ import { pathToFileURL } from "node:url";
 import dotenv from "dotenv";
 import { DateTime } from "luxon";
 
+import { announceDatabase } from "./cli";
+
 import type { GoogleVersionPlan, PlanEntry } from "@/lib/google-posts/create";
 
 export interface ExistingScheduleArgs {
@@ -104,6 +106,7 @@ async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   dotenv.config({ path: ".env.local" });
 
+  announceDatabase(args.mode === "apply");
   // Imported after dotenv so the app's env module reads .env.local.
   const lib = await import("@/lib/google-posts/create");
 

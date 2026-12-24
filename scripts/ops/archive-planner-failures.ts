@@ -1,6 +1,7 @@
 #!/usr/bin/env tsx
 import { pathToFileURL } from "node:url";
 import dotenv from "dotenv";
+import { announceDatabase } from "./cli";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 dotenv.config({ path: ".env.local" });
@@ -45,7 +46,7 @@ export function parseArgs(argv: string[]): CleanupArgs {
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
-    if (arg === "--execute") {
+    if (arg === "--apply") {
       args.execute = true;
     } else if (arg === "--dry-run") {
       args.execute = false;
@@ -341,7 +342,7 @@ async function executeCleanup(supabase: SupabaseClient, plan: CleanupPlan): Prom
 
 function printPlan(plan: CleanupPlan, execute: boolean) {
   console.log(`Planner failure cleanup for ${accountLabel(plan.account)} (${plan.account.id})`);
-  console.log(`Mode: ${execute ? "EXECUTE" : "DRY RUN"}`);
+  console.log(`Mode: ${execute ? "APPLY" : "DRY RUN"}`);
   console.log(`Failed jobs to resolve: ${plan.failedJobs.length}`);
   console.log(`Failed content items to archive: ${plan.failedContentIds.length}`);
   console.log(`Legacy GBP jobs to resolve: ${plan.gbpJobs.length}`);
@@ -368,12 +369,13 @@ async function main() {
   const supabase = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false },
   });
+  announceDatabase(args.execute, supabaseUrl);
   const plan = await loadCleanupPlan(supabase, args);
 
   printPlan(plan, args.execute);
 
   if (!args.execute) {
-    console.log("No changes made. Re-run with --execute to apply.");
+    console.log("No changes made. Re-run with --apply to apply.");
     return;
   }
 

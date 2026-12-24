@@ -115,6 +115,7 @@ function parseArgs(argv: string[]): Args {
       index += 1;
       continue;
     }
+    if (arg?.startsWith('-')) throw new Error(`Unknown argument: ${arg}`);
     if (arg) queryParts.push(arg);
   }
 

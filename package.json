@@ -14,7 +14,7 @@
     "lint:ci": "eslint --max-warnings=0",
     "check:columns": "node scripts/check-live-columns.mjs",
     "typecheck": "tsc --noEmit",
-    "test:ci": "CI=1 vitest run",
+    "test:ci": "CI=1 vitest run --coverage",
     "test:utc": "TZ=UTC CI=1 vitest run",
     "ci:verify": "npm run lint:ci && npm run check:columns && npm run typecheck && npm run test:ci && npm run test:utc && npm run build",
     "db:rebuild": "bash scripts/db-local-rebuild.sh",
@@ -27,7 +27,6 @@
     "ops:bootstrap-super-admin": "tsx scripts/ops/bootstrap-super-admin.ts",
     "ops:google-versions-existing-schedule": "tsx scripts/ops/google-versions-existing-schedule.ts",
     "ops:invoke": "tsx scripts/ops/invoke-function.ts",
-    "ops:link-auth-user": "tsx scripts/ops/link-auth-user.ts",
     "ops:rotate-vault-key": "tsx scripts/ops/rotate-vault-key.ts",
     "ops:regenerate-rugby-posts": "tsx scripts/ops/regenerate-rugby-posts.ts",
     "ops:calendar-fill": "tsx scripts/ops/calendar-fill.ts",
@@ -36,11 +35,11 @@
     "ops:repair-hidden-media-references": "tsx scripts/ops/repair-hidden-media-references.ts",
     "ops:backfill-media-thumbnails": "tsx scripts/ops/backfill-media-thumbnails.ts",
     "ops:search-meta-interests": "tsx scripts/ops/search-meta-interests.ts",
-    "ops:seed-world-cup": "npx tsx scripts/ops/seed-world-cup-2026.ts",
+    "ops:seed-world-cup": "tsx scripts/ops/seed-world-cup-2026.ts",
     "perf:load-test": "tsx scripts/load-test-planner.ts",
-    "test:e2e": "playwright test",
-    "test:e2e:smoke": "playwright test --grep @smoke",
-    "test:e2e:ui": "playwright test --ui"
+    "test:e2e": "playwright test -c playwright.journeys.config.ts",
+    "test:e2e:smoke": "playwright test -c playwright.journeys.config.ts",
+    "test:e2e:ui": "playwright test -c playwright.journeys.config.ts --ui"
   },
   "dependencies": {
     "@axiomhq/js": "^1.8.0",

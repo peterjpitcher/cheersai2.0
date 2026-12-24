@@ -238,6 +238,7 @@ describe('parseArgs', () => {
     expect(parseArgs(['--apply', '--plan', 'plan.json'])).toMatchObject({ mode: 'apply', planFile: 'plan.json' });
     expect(() => parseArgs([])).toThrow('A plan run needs --account');
     expect(() => parseArgs(['--rollback'])).toThrow('--rollback needs --plan');
-    expect(() => parseArgs(['--apply', '--rollback', '--plan', 'p'])).toThrow('Choose --apply or --rollback');
+    expect(parseArgs(['--rollback', '--plan', 'p'])).toMatchObject({ mode: 'rollback', apply: false });
+    expect(parseArgs(['--rollback', '--apply', '--plan', 'p'])).toMatchObject({ mode: 'rollback', apply: true });
   });
 });

@@ -5,7 +5,7 @@ import { parseArgs } from '../../scripts/ops/rewrite-event-posts';
 describe('rewrite-event-posts arguments', () => {
   it('plans by default, for the given brand and campaigns', () => {
     expect(parseArgs(['--account', 'acc-1', '--campaign', 'c-1', '--campaign', 'c-2'])).toEqual({
-      mode: 'plan',
+      mode: 'plan', apply: false,
       accountId: 'acc-1',
       campaignIds: ['c-1', 'c-2'],
       planFile: null,
@@ -21,13 +21,13 @@ describe('rewrite-event-posts arguments', () => {
 
   it('applies or rolls back a plan file', () => {
     expect(parseArgs(['--apply', '--plan', 'plan.json'])).toMatchObject({ mode: 'apply', planFile: 'plan.json' });
-    expect(parseArgs(['--rollback', '--plan', 'plan.json'])).toMatchObject({ mode: 'rollback', planFile: 'plan.json' });
+    expect(parseArgs(['--rollback', '--plan', 'plan.json'])).toMatchObject({ mode: 'rollback', apply: false, planFile: 'plan.json' });
+    expect(parseArgs(['--rollback', '--apply', '--plan', 'plan.json'])).toMatchObject({ mode: 'rollback', apply: true });
   });
 
   it('refuses unclear or incomplete requests', () => {
     expect(() => parseArgs([])).toThrow(/needs --account/);
     expect(() => parseArgs(['--apply'])).toThrow(/needs --plan/);
-    expect(() => parseArgs(['--apply', '--rollback', '--plan', 'p.json'])).toThrow(/not both/);
     expect(() => parseArgs(['--account'])).toThrow(/needs a value/);
     expect(() => parseArgs(['--account', 'acc-1', '--force'])).toThrow(/Unknown option --force/);
   });

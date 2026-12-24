@@ -1,6 +1,14 @@
 #!/usr/bin/env tsx
 import { createClient } from "@supabase/supabase-js";
 
+import { announceDatabase, readOpsArgs } from "./cli";
+
+/**
+ * Fills in the Page or Instagram account id on connections that lack it.
+ * A dry run unless --apply.
+ */
+const args = readOpsArgs({ usage: "Usage: npm run ops:backfill-connections [-- --apply]" });
+
 type Provider = "facebook" | "instagram";
 
 type ConnectionStatus = "active" | "expiring" | "needs_action";
@@ -44,6 +52,7 @@ const metaGraphVersion =
 const GRAPH_BASE = `https://graph.facebook.com/${metaGraphVersion}`;
 
 async function main() {
+  announceDatabase(args.apply);
   const { data, error } = await supabase
     .from("social_connections")
     .select("id, account_id, provider, metadata, status, access_token, display_name");
@@ -106,6 +115,12 @@ async function main() {
         updatePayload.display_name = result.displayName;
       }
 
+      if (!args.apply) {
+        summary.updated += 1;
+        console.log(`Would update ${connection.provider} connection ${connection.id}.`);
+        continue;
+      }
+
       const { error: updateError } = await supabase
         .from("social_connections")
         .update(updatePayload)
@@ -126,7 +141,7 @@ async function main() {
   }
 
   console.log("\nBackfill summary:");
-  console.log(`  • Updated: ${summary.updated}`);
+  console.log(`  • ${args.apply ? "Updated" : "Would update (re-run with --apply)"}: ${summary.updated}`);
   console.log(`  • Already complete: ${summary.alreadyComplete}`);
   console.log(`  • Failed: ${summary.failed}`);
 

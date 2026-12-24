@@ -84,4 +84,11 @@ describe('saving an upload', () => {
     expect(await save()).toEqual(refused);
     expect(db().tables.media_assets).toHaveLength(1);
   });
+
+  it('never reports success when the database refuses the row', async () => {
+    db().fail({ table: 'media_assets', operation: 'insert' });
+
+    await expect(save()).rejects.toThrow();
+    expect(db().tables.media_assets).toEqual([]);
+  });
 });

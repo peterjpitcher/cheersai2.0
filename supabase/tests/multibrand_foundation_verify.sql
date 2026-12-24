@@ -34,12 +34,8 @@ begin
   if exists (select 1 from public.accounts where auth_user_id is not null and created_by_user_id is null)
     then raise exception 'created_by_user_id not fully backfilled'; end if;
 
-  -- the UNIQUE constraint on accounts.auth_user_id is STILL present (PR1 must not drop it)
-  if not exists (
-    select 1 from pg_constraint c join pg_class t on t.oid = c.conrelid
-    where t.relname = 'accounts' and c.contype = 'u'
-      and pg_get_constraintdef(c.oid) ilike '%auth_user_id%')
-    then raise exception 'accounts.auth_user_id UNIQUE was unexpectedly removed in PR1'; end if;
+  -- The UNIQUE constraint on accounts.auth_user_id is not checked here: the later membership
+  -- migration drops it, and multibrand_rls_verify.sql asserts that it has gone.
 
   raise notice 'PR1 foundation verification PASSED';
 end $$;

@@ -141,7 +141,6 @@ All run with `tsx` against whatever Supabase the environment points at. Read the
 
 | npm alias | Script | What it does |
 |---|---|---|
-| `ops:link-auth-user` | `scripts/ops/link-auth-user.ts` | Links a Supabase auth user to an `accounts` row and seeds posting defaults (`--email`, `--account`, optional `--display-name`, `--account-email`) |
 | `ops:bootstrap-super-admin` | `scripts/ops/bootstrap-super-admin.ts` | Creates the central super-admin for multi-brand access |
 | `ops:backfill-connections` | `scripts/ops/backfill-connections.ts` | Backfills social connection records and metadata |
 | `ops:backfill-link-in-bio-url` | `scripts/ops/backfill-link-in-bio-url.ts` | Backfills link-in-bio profile URLs |
@@ -155,7 +154,7 @@ All run with `tsx` against whatever Supabase the environment points at. Read the
 | `ops:google-versions-existing-schedule` | `scripts/ops/google-versions-existing-schedule.ts` | The deliberate pass that gives posts already scheduled before Google was connected their Google version (decision D8). Dry run by default (`--account <id>`): lists what would be created, held and skipped and why, writes a plan file under `temp/`, creates nothing. `--apply --plan <file> --asked "<owner's words>"` creates exactly that plan, only for posts unchanged since; a second run creates nothing |
 | `ops:invoke` | `scripts/ops/invoke-function.ts` | Invokes a Supabase edge function by name (`publish-queue` is the only one) |
 | `ops:seed-world-cup` | `scripts/ops/seed-world-cup-2026.ts` | Seeds the World Cup 2026 tournament fixtures |
-| (none) | `scripts/ops/cleanup-banner-storage.ts`, `diagnose-publishing.ts`, `remove-slot-language.ts` | Storage cleanup, stuck-job diagnosis, copy clean-up |
+| (none) | `scripts/ops/diagnose-publishing.ts` | Stuck-job diagnosis (reads only) |
 | `db:rebuild` | `scripts/db-local-rebuild.sh` | Local `supabase db reset` with the v1 baseline staged and then removed |
 | `perf:load-test` | `scripts/load-test-planner.ts` | Autocannon load test of the planner |
 | (none) | `scripts/build-v1-baseline.py`, `scripts/export-social-copy-csv.mjs`, `scripts/sql/artwork-coverage.sql` | Baseline builder, copy export, artwork coverage query |

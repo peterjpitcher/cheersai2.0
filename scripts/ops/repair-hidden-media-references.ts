@@ -35,9 +35,15 @@ import fs from "node:fs";
 import dotenv from "dotenv";
 dotenv.config({ path: ".env.local" });
 import { createClient } from "@supabase/supabase-js";
+import { announceDatabase, readOpsArgs } from "./cli";
 
+const args = readOpsArgs({
+  usage:
+    "Usage: npm run ops:repair-hidden-media-references [-- --apply (--map <oldId>=<newId> | --mapping-file <path.json>)]",
+  options: ["--map", "--mapping-file"],
+});
 const argv = process.argv.slice(2);
-const APPLY = argv.includes("--apply");
+const APPLY = args.apply;
 const PAGE_SIZE = 1000;
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -263,6 +269,7 @@ async function remediatePair(
 }
 
 async function main(): Promise<void> {
+  announceDatabase(APPLY);
   console.log(APPLY ? "=== LIVE RUN (--apply) ===" : "=== DRY RUN (detect / report only) ===");
 
   const hidden = await loadHiddenAssets();

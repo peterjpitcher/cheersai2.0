@@ -15,8 +15,12 @@ describe("archive-planner-failures ops helpers", () => {
     });
   });
 
-  it("parses execute mode and account id", () => {
-    expect(parseArgs(["--execute", "--account-id", "account-1", "--cutoff-days", "14"])).toEqual({
+  it("no longer takes the old flag, or one it does not know", () => {
+    expect(() => parseArgs(["--execute"])).toThrow("Unknown argument: --execute");
+  });
+
+  it("parses apply mode and account id", () => {
+    expect(parseArgs(["--apply", "--account-id", "account-1", "--cutoff-days", "14"])).toEqual({
       execute: true,
       account: "The Anchor",
       accountId: "account-1",

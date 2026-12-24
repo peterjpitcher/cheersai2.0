@@ -27,23 +27,25 @@
 //   npm run ops:regenerate-rugby-posts -- --tournament <id> --apply --include-missing
 //
 import dotenv from "dotenv";
+import { announceDatabase, readOpsArgs } from "./cli";
 dotenv.config({ path: ".env.local" });
 
-function argValue(args: string[], name: string): string | null {
-  const index = args.indexOf(name);
-  return index >= 0 && args[index + 1] ? args[index + 1] : null;
-}
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  const apply = args.includes("--apply");
-  const includeMissing = args.includes("--include-missing");
-  const tournamentId = argValue(args, "--tournament");
+  const args = readOpsArgs({
+    usage: "Usage: npm run ops:regenerate-rugby-posts -- --tournament <id> [--apply] [--include-missing]",
+    switches: ["--include-missing"],
+    options: ["--tournament"],
+  });
+  const apply = args.apply;
+  const includeMissing = args.has("--include-missing");
+  const tournamentId = args.value("--tournament");
   if (!tournamentId) {
     console.error("Usage: npm run ops:regenerate-rugby-posts -- --tournament <id> [--apply]");
     process.exit(1);
   }
 
+  announceDatabase(apply);
   // Imported after dotenv so the app's env module reads .env.local.
   const { createServiceSupabaseClient } = await import("@/lib/supabase/service");
   const { getTournamentById, getFixturesByTournament } = await import("@/lib/tournament/queries");
