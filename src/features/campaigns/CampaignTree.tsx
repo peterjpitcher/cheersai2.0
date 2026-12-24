@@ -12,13 +12,12 @@ import type {
   FoodDecisionStage,
   FoodServiceKey,
 } from '@/types/campaigns';
-import type { MediaAssetSummary } from '@/lib/library/data';
+import { PagedImageChoices } from '@/features/library/paged-image-choices';
 import { AdPreview } from './AdPreview';
 
 interface CampaignTreeProps {
   payload: AiCampaignPayload;
   onChange: (updated: AiCampaignPayload) => void;
-  mediaLibrary: MediaAssetSummary[];
 }
 
 /**
@@ -77,7 +76,7 @@ function formatPhaseRange(start: string, end: string | null): string {
   return `${startDay} ${startMonth}–${endDay} ${endMonth}`;
 }
 
-export function CampaignTree({ payload, onChange, mediaLibrary }: CampaignTreeProps) {
+export function CampaignTree({ payload, onChange }: CampaignTreeProps) {
   const [selected, setSelected] = useState<SelectedNode>({ type: 'campaign' });
   const [expandedAdsets, setExpandedAdsets] = useState<Set<number>>(
     new Set(payload.ad_sets.map((_, i) => i)),
@@ -274,53 +273,28 @@ export function CampaignTree({ payload, onChange, mediaLibrary }: CampaignTreePr
                 <p className="text-xs font-medium" style={{ color: 'var(--c-ink-3)' }}>
                   Select an image — applies to all variations in this ad set:
                 </p>
-                {mediaLibrary.length === 0 ? (
-                  <p className="text-xs" style={{ color: 'var(--c-ink-3)' }}>No images in your library yet.</p>
-                ) : (
-                  <div className="grid grid-cols-3 gap-2">
-                    {(() => {
-                      const adsetIdx = selected.adsetIndex;
-                      return mediaLibrary
-                        .filter((asset) => asset.mediaType === 'image' && asset.aspectClass === 'square')
-                        .map((asset) => (
-                          <button
-                            key={asset.id}
-                            type="button"
-                            onClick={() => {
-                              const adSets = payload.ad_sets.map((as, i) => {
-                                if (i !== adsetIdx) return as;
-                                return {
-                                  ...as,
-                                  adset_media_asset_id: asset.id,
-                                  adset_image_url: asset.previewUrl ?? undefined,
-                                  ads: as.ads.map((ad) => ({
-                                    ...ad,
-                                    image_url: undefined,
-                                    media_asset_id: undefined,
-                                  })),
-                                };
-                              });
-                              onChange({ ...payload, ad_sets: adSets });
-                              setAdsetPickerOpen(false);
-                            }}
-                            className="relative aspect-square w-full rounded overflow-hidden transition-colors"
-                            style={{
-                              border: adset.adset_media_asset_id === asset.id
-                                ? '2px solid var(--c-orange)'
-                                : '2px solid transparent',
-                            }}
-                          >
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={asset.previewUrl ?? ''}
-                              alt={asset.fileName}
-                              className="w-full h-full object-contain"
-                            />
-                          </button>
-                        ));
-                    })()}
-                  </div>
-                )}
+                <PagedImageChoices
+                  squareOnly
+                  selectedId={adset.adset_media_asset_id}
+                  onPick={(asset) => {
+                    const adsetIdx = selected.adsetIndex;
+                    const adSets = payload.ad_sets.map((as, i) => {
+                      if (i !== adsetIdx) return as;
+                      return {
+                        ...as,
+                        adset_media_asset_id: asset.id,
+                        adset_image_url: asset.previewUrl ?? undefined,
+                        ads: as.ads.map((ad) => ({
+                          ...ad,
+                          image_url: undefined,
+                          media_asset_id: undefined,
+                        })),
+                      };
+                    });
+                    onChange({ ...payload, ad_sets: adSets });
+                    setAdsetPickerOpen(false);
+                  }}
+                />
               </div>
             )}
           </div>
@@ -541,37 +515,14 @@ export function CampaignTree({ payload, onChange, mediaLibrary }: CampaignTreePr
           {pickerOpen && (
             <div className="p-3 space-y-2" style={{ borderRadius: 'var(--r-md)', border: '1px solid var(--c-line)', backgroundColor: 'var(--c-card)' }}>
               <p className="text-xs font-medium" style={{ color: 'var(--c-ink-3)' }}>Select an image from your library:</p>
-              {mediaLibrary.length === 0 ? (
-                <p className="text-xs" style={{ color: 'var(--c-ink-3)' }}>No images in your library yet.</p>
-              ) : (
-                <div className="grid grid-cols-3 gap-2">
-                  {mediaLibrary
-                    .filter((asset) => asset.mediaType === 'image' && asset.aspectClass === 'square')
-                    .map((asset) => (
-                      <button
-                        key={asset.id}
-                        type="button"
-                        onClick={() => {
-                          updateAd({ image_url: asset.previewUrl, media_asset_id: asset.id });
-                          setPickerOpen(false);
-                        }}
-                        className="relative aspect-square w-full rounded overflow-hidden transition-colors"
-                        style={{
-                          border: ad.media_asset_id === asset.id
-                            ? '2px solid var(--c-orange)'
-                            : '2px solid transparent',
-                        }}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={asset.previewUrl ?? ''}
-                          alt={asset.fileName}
-                          className="w-full h-full object-contain"
-                        />
-                      </button>
-                    ))}
-                </div>
-              )}
+              <PagedImageChoices
+                squareOnly
+                selectedId={ad.media_asset_id}
+                onPick={(asset) => {
+                  updateAd({ image_url: asset.previewUrl, media_asset_id: asset.id });
+                  setPickerOpen(false);
+                }}
+              />
             </div>
           )}
         </div>

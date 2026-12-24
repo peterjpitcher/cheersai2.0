@@ -23,7 +23,11 @@ import { SYSTEM_MEDIA_TAGS } from "@/lib/library/system-tags";
 import { createServiceSupabaseClient } from "@/lib/supabase/service";
 import type { MediaAssetSummary } from "@/lib/library/data";
 import { signMediaPaths } from "@/lib/library/sign";
-import { signedSummary, signPreviewFromCandidates } from "@/lib/library/summary";
+import {
+  MEDIA_ASSET_SUMMARY_COLUMNS,
+  signedSummary,
+  signPreviewFromCandidates,
+} from "@/lib/library/summary";
 import {
   resolvePreviewCandidates,
   normaliseStoragePath,
@@ -268,6 +272,18 @@ async function finaliseUpload(input: FinaliseUploadInput) {
     },
   });
 
+  // The files may have been discarded while this was saving: a picture is only
+  // kept while its files are there.
+  const needed = [upload.storagePath, ...(derivedVariants.story ? [derivedVariants.story] : [])];
+  if (!(await filesArePresent(supabase, needed))) {
+    // A picture saved before this call is left as it was.
+    if (assetOwner.accountId === null) {
+      const { error } = await supabase.from("media_assets").delete().eq("id", upload.assetId).eq("account_id", accountId);
+      if (error) console.error("[library] could not remove the row of a missing picture", error);
+    }
+    throw new OwnerError(UPLOAD_REFUSED);
+  }
+
   // Sync to media_library so v2 content_media_attachments FK is satisfied.
   // Non-blocking (the table may not exist yet), but never silent.
   try {
@@ -314,6 +330,17 @@ async function finaliseUpload(input: FinaliseUploadInput) {
   return signedSummary(supabase, assetRow);
 }
 
+/** False when any file is missing, and when it cannot be checked. */
+async function filesArePresent(supabase: SupabaseClient, paths: string[]): Promise<boolean> {
+  try {
+    const checks = await Promise.all(paths.map((path) => supabase.storage.from(MEDIA_BUCKET).exists(path)));
+    return checks.every((check) => check.data === true);
+  } catch (error) {
+    console.error("[library] could not check the files of an upload", error);
+    return false;
+  }
+}
+
 /** A new upload is one file directly inside the brand's own folder for that asset. */
 function isBrandUploadPath(storagePath: string, accountId: string, assetId: string) {
   const prefix = `${accountId}/${assetId}/`;
@@ -351,11 +378,20 @@ function buildDerivedVariants({
 
 const discardSchema = z.object({ assetId: z.string().uuid(), storagePath: z.string().min(1).max(1024) });
 
+export interface DiscardResult {
+  removed: boolean;
+  /** The picture had been saved after all. */
+  saved?: MediaAssetSummary;
+  /** It could not be checked, so ask again before sending the picture again. */
+  unsure?: boolean;
+}
+
 /**
  * Removes the files of an upload that was never recorded. Anything that may
  * belong to a saved picture is left alone, as is everything when the check fails.
+ * A picture this brand did save is handed back: the reply to the save was lost.
  */
-export async function discardMediaUpload(input: z.input<typeof discardSchema>): Promise<{ removed: boolean }> {
+export async function discardMediaUpload(input: z.input<typeof discardSchema>): Promise<DiscardResult> {
   const { accountId } = await requireEntitledContext('create');
   const supabase = createServiceSupabaseClient();
   const parsed = discardSchema.safeParse(input);
@@ -365,11 +401,31 @@ export async function discardMediaUpload(input: z.input<typeof discardSchema>): 
   const { assetId, storagePath } = parsed.data;
 
   // The folder of sizes is not under the brand, so no brand may hold this id.
-  const owners = await Promise.all([
+  const [asset, library] = await Promise.all([
     findRowOwner(supabase, "media_assets", assetId),
     findRowOwner(supabase, "media_library", assetId),
   ]);
-  if (owners.some((owner) => owner.error || owner.accountId !== null)) {
+  if (asset.error || library.error) {
+    return { removed: false, unsure: true };
+  }
+  if (asset.accountId === accountId) {
+    try {
+      const row = await mustRead(
+        supabase
+          .from("media_assets")
+          .select(MEDIA_ASSET_SUMMARY_COLUMNS)
+          .eq("id", assetId)
+          .eq("account_id", accountId)
+          .maybeSingle(),
+        "the saved picture",
+      );
+      if (row) return { removed: false, saved: await signedSummary(supabase, row) };
+    } catch (error) {
+      console.error("[library] could not read back a saved upload", { assetId, error });
+    }
+    return { removed: false, unsure: true };
+  }
+  if (asset.accountId !== null || library.accountId !== null) {
     return { removed: false };
   }
 
@@ -462,6 +518,9 @@ const mediaPageSchema = z.object({
     .object({
       type: z.enum(["image", "video"]).optional(),
       tags: z.array(z.string().max(200)).max(50).optional(),
+      // Plain words only: each goes into a filter expression.
+      excludeTags: z.array(z.string().max(50).regex(/^[\w -]+$/)).max(10).optional(),
+      shape: z.literal("square").optional(),
     })
     .optional(),
   cursor: z

@@ -19,7 +19,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Segmented } from "@/components/ui/segmented";
 import { LazyImageRow } from "@/features/library/lazy-image-row";
 import { MediaPageFooter } from "@/features/library/media-page-footer";
-import { useMediaPages } from "@/features/library/use-media-pages";
+import { MEDIA_RESTORED, useMediaPages } from "@/features/library/use-media-pages";
 import { useMediaUpload } from "@/features/library/use-media-upload";
 import { UploadList } from "@/features/library/upload-list";
 import { MediaAssetEditor } from "@/features/library/media-asset-editor";
@@ -64,6 +64,16 @@ type BulkContext = {
   label?: string;
 };
 
+/** Adds pictures not already held, keeping the server's order: newest upload first. */
+function mergeByUpload(held: MediaAssetSummary[], rows: MediaAssetSummary[]): MediaAssetSummary[] {
+  const known = new Set(held.map((asset) => asset.id));
+  const added = rows.filter((asset) => !known.has(asset.id));
+  if (!added.length) return held;
+  return [...held, ...added].sort(
+    (a, b) => Date.parse(b.uploadedAt) - Date.parse(a.uploadedAt) || b.id.localeCompare(a.id),
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /*  Component                                                          */
 /* ------------------------------------------------------------------ */
@@ -84,13 +94,9 @@ export function MediaAssetGridClient({
 }: MediaAssetGridClientProps) {
   /* --- state --- */
   const [library, setLibrary] = useState<MediaAssetSummary[]>(assets);
-  // A picture shown again arrives with the next server render.
+  // Pictures the server render brings that the screen does not have yet.
   useEffect(() => {
-    setLibrary((prev) => {
-      const known = new Set(prev.map((asset) => asset.id));
-      const added = assets.filter((asset) => !known.has(asset.id));
-      return added.length ? [...added, ...prev] : prev;
-    });
+    setLibrary((prev) => mergeByUpload(prev, assets));
   }, [assets]);
   const { confirm, confirmDialog } = useConfirm();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -130,15 +136,39 @@ export function MediaAssetGridClient({
     filter,
     initial: { total: total ?? assets.length, nextCursor, tags: availableTags },
     onRows: (rows, { replace }) => {
-      const known = new Set(replace ? [] : libraryRef.current.map((asset) => asset.id));
-      const added = rows.filter((asset) => !known.has(asset.id));
-      libraryRef.current = replace ? added : [...libraryRef.current, ...added];
+      const held = replace ? [] : libraryRef.current;
+      libraryRef.current = replace ? rows : mergeByUpload(held, rows);
+      const added = libraryRef.current.length - held.length;
       setLibrary(libraryRef.current);
       // A picture no longer on screen must not stay ticked and be deleted unseen.
       if (replace) setSelectedIds(new Set());
-      return added.length;
+      return added;
     },
   });
+
+  // An older picture shown again is in no page already loaded, so it is handed over here.
+  const { adjustTotal } = pages;
+  const restoredRef = useRef<(rows: MediaAssetSummary[]) => void>(() => undefined);
+  useLayoutEffect(() => {
+    restoredRef.current = (rows) => {
+      const next = mergeByUpload(libraryRef.current, rows);
+      if (next === libraryRef.current) return;
+      const matching = rows.filter(
+        (row) =>
+          !libraryRef.current.some((asset) => asset.id === row.id) &&
+          (!filter.type || row.mediaType === filter.type) &&
+          (!filter.tags || row.tags.some((tag) => filter.tags?.includes(normaliseTag(tag)))),
+      );
+      libraryRef.current = next;
+      setLibrary(next);
+      adjustTotal(matching.length);
+    };
+  });
+  useEffect(() => {
+    const restored = (event: Event) => restoredRef.current((event as CustomEvent<MediaAssetSummary[]>).detail);
+    window.addEventListener(MEDIA_RESTORED, restored);
+    return () => window.removeEventListener(MEDIA_RESTORED, restored);
+  }, []);
 
   /* --- derived --- */
   const filteredLibrary = useMemo(() => {

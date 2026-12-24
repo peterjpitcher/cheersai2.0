@@ -143,6 +143,7 @@ export function createTwoBrandDb(seed: Record<string, Row[]> = {}) {
           downloaded.push(path);
           return { data: null, error: { message: 'not stored in this fake' } };
         },
+        exists: async () => ({ data: true, error: null }),
         remove: async (paths: string[]) => {
           removed.push(...paths);
           return { error: null };

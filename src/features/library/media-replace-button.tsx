@@ -17,7 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useAuth } from "@/components/providers/auth-provider";
-import { uploadPicture } from "@/lib/library/upload-picture";
+import { uploadPicture, type UploadAttempt } from "@/lib/library/upload-picture";
 import type { MediaAssetSummary } from "@/lib/library/data";
 import { UPLOAD_ACCEPT, UPLOAD_HINT, validateMediaFile } from "@/lib/media/upload";
 import { ownerMessage, unwrapRefusal } from "@/lib/errors/owner-message";
@@ -40,6 +40,7 @@ export function MediaReplaceButton({ asset, onAssetReplaced }: MediaReplaceButto
   const [percent, setPercent] = useState(0);
   // Kept for another try, so a failed swap does not upload the picture twice.
   const [attempt, setAttempt] = useState<{ file: File; replacement?: MediaAssetSummary } | null>(null);
+  const unsettled = useRef<UploadAttempt | undefined>(undefined);
   const [isPending, startTransition] = useTransition();
 
   if (asset.mediaType !== "image") {
@@ -64,6 +65,8 @@ export function MediaReplaceButton({ asset, onAssetReplaced }: MediaReplaceButto
       return;
     }
 
+    // A different file: nothing from an earlier try carries over.
+    unsettled.current = undefined;
     replace({ file });
   };
 
@@ -82,6 +85,10 @@ export function MediaReplaceButton({ asset, onAssetReplaced }: MediaReplaceButto
             tags: asset.tags,
             onStage: (stage) => setProgress(stage === "preparing" ? "processing" : stage),
             onProgress: (fraction) => setPercent(Math.round(fraction * 100)),
+            earlier: unsettled.current,
+            onUnsettled: (attempt) => {
+              unsettled.current = attempt;
+            },
           }));
         setAttempt({ file: next.file, replacement });
         setProgress("saving");

@@ -4,14 +4,14 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 import { useToast } from '@/components/providers/toast-provider';
+import { PagedImageChoices } from '@/features/library/paged-image-choices';
 import { setCampaignImage } from '@/app/(app)/campaigns/[id]/lifecycle-actions';
 
 interface DraftImagePickerProps {
   campaignId: string;
-  images: Array<{ id: string; fileName: string }>;
 }
 
-export function DraftImagePicker({ campaignId, images }: DraftImagePickerProps) {
+export function DraftImagePicker({ campaignId }: DraftImagePickerProps) {
   const toast = useToast();
   const router = useRouter();
   const [imageId, setImageId] = useState('');
@@ -32,19 +32,10 @@ export function DraftImagePicker({ campaignId, images }: DraftImagePickerProps) 
   }
 
   return (
-    <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-      <select
-        aria-label="Image from your library"
-        value={imageId}
-        onChange={(e) => setImageId(e.target.value)}
-        className="min-h-11 min-w-0 px-3 py-2 text-base sm:text-sm"
-        style={{ borderRadius: 'var(--r-md)', border: '1px solid var(--c-line)', backgroundColor: 'var(--c-card)' }}
-      >
-        <option value="">Choose an image from your library</option>
-        {images.map((image) => (
-          <option key={image.id} value={image.id}>{image.fileName}</option>
-        ))}
-      </select>
+    <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-start">
+      <div className="min-w-0 flex-1">
+        <PagedImageChoices selectedId={imageId} onPick={(asset) => setImageId(asset.id)} />
+      </div>
       <button
         type="button"
         onClick={save}

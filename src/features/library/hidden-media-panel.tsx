@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 
 import { listHiddenMediaAssets, unhideMediaAssets } from '@/app/(app)/library/actions';
 import { Button } from '@/components/ui/button';
+import { MEDIA_RESTORED } from '@/features/library/use-media-pages';
 import type { MediaAssetSummary } from '@/lib/library/data';
 
 /** Hidden pictures, with the way back. Loaded only when asked for. */
@@ -37,6 +38,9 @@ export function HiddenMediaPanel(): React.JSX.Element {
     startTransition(async () => {
       try {
         const { shownIds } = await unhideMediaAssets({ assetIds: [assetId] });
+        window.dispatchEvent(
+          new CustomEvent(MEDIA_RESTORED, { detail: (items ?? []).filter((item) => shownIds.includes(item.id)) }),
+        );
         setItems((current) => (current ?? []).filter((item) => !shownIds.includes(item.id)));
         setError(shownIds.length ? null : 'That picture could not be found. Please refresh the page.');
         router.refresh();

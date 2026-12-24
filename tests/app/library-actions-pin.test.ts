@@ -33,6 +33,7 @@ vi.mock('@/lib/supabase/service', () => ({
         getBucket: async () => ({ data: { name: 'media' }, error: null }),
         updateBucket: async () => ({ error: null }),
         from: () => ({
+          exists: async () => ({ data: true, error: null }),
           createSignedUploadUrl: async (path: string) => {
             state.signed.push(path.split('/').pop() as string);
             return state.pinSignFails && path.endsWith('pin.jpg')

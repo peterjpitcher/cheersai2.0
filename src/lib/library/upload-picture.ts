@@ -13,6 +13,15 @@ export const RESIZE_FAILED =
 /** Sizes a picture can do without: the app falls back to another. */
 const OPTIONAL_SIZES = new Set(["pin", "thumb"]);
 
+export const NOT_CHECKED =
+  "We could not check whether this picture was saved. Try again once you are back online.";
+
+/** An upload whose outcome is not yet known. */
+export interface UploadAttempt {
+  assetId: string;
+  storagePath: string;
+}
+
 export type UploadStage = "preparing" | "uploading" | "saving";
 
 export interface UploadPictureOptions {
@@ -22,6 +31,21 @@ export interface UploadPictureOptions {
   onStage?: (stage: UploadStage) => void;
   /** How much of the picture itself has been sent, from 0 to 1. */
   onProgress?: (fraction: number) => void;
+  /** A try that ended without knowing whether it saved. It is asked about first. */
+  earlier?: UploadAttempt;
+  /** Given the try to hold on to, or nothing once that has been settled. */
+  onUnsettled?: (attempt: UploadAttempt | undefined) => void;
+}
+
+/** Removes what an unsaved try left behind, or returns the picture if it was saved. */
+async function settle(attempt: UploadAttempt): Promise<{ saved?: MediaAssetSummary; known: boolean }> {
+  try {
+    const { saved, unsure } = await discardMediaUpload(attempt);
+    return { saved, known: !unsure };
+  } catch (error) {
+    console.error("[library] could not check or remove a failed upload", error);
+    return { known: false };
+  }
 }
 
 /**
@@ -31,10 +55,18 @@ export interface UploadPictureOptions {
  */
 export async function uploadPicture(
   file: File,
-  { pinterest = false, tags, onStage, onProgress }: UploadPictureOptions = {},
+  { pinterest = false, tags, onStage, onProgress, earlier, onUnsettled }: UploadPictureOptions = {},
 ): Promise<MediaAssetSummary> {
   const problem = validateMediaFile(file);
   if (problem) throw new OwnerError(problem.message);
+
+  if (earlier) {
+    onStage?.("saving");
+    const { saved, known } = await settle(earlier);
+    if (!known) throw new OwnerError(NOT_CHECKED);
+    onUnsettled?.(undefined);
+    if (saved) return saved;
+  }
 
   // Resized first, so a picture the browser cannot read is never sent.
   onStage?.("preparing");
@@ -84,12 +116,11 @@ export async function uploadPicture(
     if (!summary) throw new OwnerError("That upload could not be saved. Please try again.");
     return summary;
   } catch (error) {
-    // The server keeps the files if the picture was in fact saved.
-    try {
-      await discardMediaUpload({ assetId, storagePath });
-    } catch (discardError) {
-      console.error("[library] could not remove the files of a failed upload", discardError);
-    }
+    // The server keeps the files if the picture was in fact saved, and says so.
+    const attempt = { assetId, storagePath };
+    const { saved, known } = await settle(attempt);
+    if (saved) return saved;
+    if (!known) onUnsettled?.(attempt);
     throw error;
   }
 }

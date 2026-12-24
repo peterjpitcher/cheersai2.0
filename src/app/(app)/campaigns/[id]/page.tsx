@@ -25,7 +25,6 @@ import { STACKED_CELL, STACKED_ROW, STACKED_TABLE, STACKED_WIDE_CELL, formatSync
 import { formatCount, formatPercentage } from '@/lib/campaigns/figures';
 import { describeSpend, formatPounds } from '@/lib/campaigns/spend';
 import { campaignHasFinished, isOnAtMeta } from '@/lib/campaigns/dashboard';
-import { listMediaAssets } from '@/lib/library/data';
 import { getCampaignOptimisationActions, getCampaignWithTree } from '../actions';
 
 interface CampaignDetailPageProps {
@@ -94,9 +93,6 @@ export default async function CampaignDetailPage({ params }: CampaignDetailPageP
   const missingImages = isDraft && adSets.some(
     (adSet) => !adSet.adsetMediaAssetId && (adSet.ads ?? []).some((ad) => !ad.mediaAssetId),
   );
-  const images = missingImages
-    ? (await listMediaAssets({ excludeTags: ['Tournament'] })).filter((asset) => asset.mediaType === 'image')
-    : [];
   const terms = {
     budgetType: campaign.budgetType,
     budgetAmount: campaign.budgetAmount,
@@ -221,7 +217,7 @@ export default async function CampaignDetailPage({ params }: CampaignDetailPageP
           <p className="text-sm" style={{ color: 'var(--c-ink)' }}>
             {hasNoCreatives ? 'All ads in this campaign are missing images.' : 'Some ads are missing images.'} Publishing is blocked until every ad has one.
           </p>
-          <DraftImagePicker campaignId={campaign.id} images={images.map((image) => ({ id: image.id, fileName: image.fileName }))} />
+          <DraftImagePicker campaignId={campaign.id} />
         </div>
       )}
 

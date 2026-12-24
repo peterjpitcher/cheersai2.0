@@ -5,6 +5,8 @@
  * `uncertain` job status, as the database does before its migration.
  */
 
+import { isDeepStrictEqual } from 'node:util';
+
 export type Row = Record<string, unknown>;
 const ROW_CAP = 1000;
 type Operation = 'select' | 'update' | 'insert' | 'upsert' | 'delete';
@@ -77,7 +79,12 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
       },
     };
     const where = (filter: (row: Row) => boolean) => (filters.push(filter), builder);
-    for (const method of ['returns', 'or']) builder[method] = () => builder;
+    // Only the one `or` the tests need: a column that is a value, or is not set.
+    builder.or = (expression: string) => {
+      const match = /^(\w+)\.eq\.(\w+),\1\.is\.null$/.exec(expression);
+      return match ? where((row) => row[match[1]!] === match[2] || row[match[1]!] == null) : builder;
+    };
+    for (const method of ['returns']) builder[method] = () => builder;
     builder.select = (_columns?: string, options?: { count?: 'exact'; head?: boolean }) => (
       (counted = options?.count ? (options.head ? 'head' : 'exact') : counted), builder
     );
@@ -92,7 +99,9 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
       where((row) => String(row[column] ?? '').startsWith(pattern.replace(/%$/, '')));
     builder.not = (column: string, operator: string, value: unknown) =>
       where((row) =>
-        operator === 'is'
+        operator === 'cs'
+          ? !String(value).replace(/[{}]/g, '').split(',').every((entry) => (read(row, column) as string[] | undefined)?.includes(entry))
+          : operator === 'is'
           ? (read(row, column) ?? null) !== value
           : !String(value).replace(/[()]/g, '').split(',').includes(String(read(row, column))),
       );
@@ -100,7 +109,14 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
     builder.update = (value: Row) => ((operation = 'update'), (payload = value), builder);
     builder.insert = (value: Row | Row[]) => ((operation = 'insert'), (payload = value), builder);
     builder.upsert = (value: Row) => ((operation = 'upsert'), (payload = value), builder);
-    builder.eq = (column: string, value: unknown) => where((row) => read(row, column) === value);
+    // A JSON column is compared by value with the JSON text sent, as the database does.
+    builder.eq = (column: string, value: unknown) =>
+      where((row) => {
+        const held = read(row, column);
+        return held !== null && typeof held === 'object' && typeof value === 'string'
+          ? isDeepStrictEqual(held, JSON.parse(value))
+          : held === value;
+      });
     builder.neq = (column: string, value: unknown) => where((row) => read(row, column) !== value);
     builder.delete = () => ((operation = 'delete'), builder);
     builder.filter = (path: string, _operator: string, value: string) => {

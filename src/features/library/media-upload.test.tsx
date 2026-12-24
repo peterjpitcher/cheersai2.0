@@ -148,4 +148,58 @@ describe('uploading a picture', () => {
     expect(actions.discardMediaUpload).toHaveBeenCalledWith({ assetId: 'new', storagePath: 'brand/new/roast.jpg' });
     expect(within(screen.getByRole('list', { name: 'Uploads' })).queryByText('Ready')).toBeNull();
   });
+
+  const saved = {
+    id: 'new',
+    fileName: 'roast.jpg',
+    mediaType: 'image',
+    tags: [],
+    uploadedAt: '2026-12-01T10:00:00.000Z',
+    processedStatus: 'ready',
+    derivedVariants: {},
+    storagePath: 'brand/new/roast.jpg',
+  };
+
+  it('counts a save whose reply was lost as saved', async () => {
+    actions.finaliseMediaUpload.mockRejectedValue(new Error('network'));
+    actions.discardMediaUpload.mockResolvedValue({ removed: false, saved });
+    render(<MediaAssetGridClient assets={[]} availableTags={[]} />);
+
+    choose(photo());
+
+    const list = await screen.findByRole('list', { name: 'Uploads' });
+    await waitFor(() => expect(within(list).getByText('Ready')).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it.each([
+    ['cannot be asked', () => actions.discardMediaUpload.mockRejectedValueOnce(new Error('offline'))],
+    ['cannot tell', () => actions.discardMediaUpload.mockResolvedValueOnce({ removed: false, unsure: true })],
+  ])('asks about the earlier try before sending again, when the server %s', async (_name, lose) => {
+    actions.finaliseMediaUpload.mockRejectedValue(new Error('network'));
+    lose();
+    render(<MediaAssetGridClient assets={[]} availableTags={[]} />);
+    choose(photo());
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    actions.discardMediaUpload.mockResolvedValue({ removed: false, saved });
+
+    fireEvent.click(again);
+
+    const list = screen.getByRole('list', { name: 'Uploads' });
+    await waitFor(() => expect(within(list).getByText('Ready')).toBeInTheDocument());
+    expect(actions.requestMediaUpload).toHaveBeenCalledTimes(1);
+    expect(actions.discardMediaUpload).toHaveBeenLastCalledWith({ assetId: 'new', storagePath: 'brand/new/roast.jpg' });
+  });
+
+  it('sends nothing again while it still cannot find out', async () => {
+    actions.finaliseMediaUpload.mockRejectedValue(new Error('network'));
+    actions.discardMediaUpload.mockRejectedValue(new Error('offline'));
+    render(<MediaAssetGridClient assets={[]} availableTags={[]} />);
+    choose(photo());
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText(/could not check whether this picture was saved/)).toBeInTheDocument();
+    expect(actions.requestMediaUpload).toHaveBeenCalledTimes(1);
+  });
 });

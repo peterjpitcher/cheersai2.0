@@ -66,7 +66,7 @@ describe('CampaignTree — food metadata', () => {
       ads_stop_time: '11:30',
     } as PayloadAdSet;
 
-    render(<CampaignTree payload={payload([foodAdSet])} onChange={vi.fn()} mediaLibrary={[]} />);
+    render(<CampaignTree payload={payload([foodAdSet])} onChange={vi.fn()} />);
 
     // Open the ad set's centre panel.
     fireEvent.click(screen.getByText('sunday_roast_morning'));
@@ -85,7 +85,7 @@ describe('CampaignTree — food metadata', () => {
       phase_end: '2026-06-05',
     });
 
-    render(<CampaignTree payload={payload([eventAdSet])} onChange={vi.fn()} mediaLibrary={[]} />);
+    render(<CampaignTree payload={payload([eventAdSet])} onChange={vi.fn()} />);
 
     fireEvent.click(screen.getByText('Early Awareness'));
 

@@ -92,3 +92,6 @@ export function useMediaPages({ filter, initial, onRows }: UseMediaPagesOptions)
     adjustTotal: (by) => setTotal((current) => (current === null ? current : Math.max(0, current + by))),
   };
 }
+
+/** Sent on the window with the pictures just shown again, for the grid to put back. */
+export const MEDIA_RESTORED = "library:media-restored";

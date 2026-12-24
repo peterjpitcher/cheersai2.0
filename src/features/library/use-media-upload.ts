@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { ownerMessage } from "@/lib/errors/owner-message";
 import type { MediaAssetSummary } from "@/lib/library/data";
-import { uploadPicture } from "@/lib/library/upload-picture";
+import { uploadPicture, type UploadAttempt } from "@/lib/library/upload-picture";
 import { validateMediaFile } from "@/lib/media/upload";
 
 export interface UploadItem {
@@ -37,6 +37,7 @@ export function useMediaUpload({ tags, onUploaded, enrich }: UseMediaUploadOptio
   const pinterest = useAuth()?.features?.pinterest === true;
   const [items, setItems] = useState<UploadItem[]>([]);
   const files = useRef(new Map<string, File>());
+  const unsettled = useRef(new Map<string, UploadAttempt>());
   const count = useRef(0);
 
   const update = (id: string, patch: Partial<UploadItem>) =>
@@ -56,6 +57,11 @@ export function useMediaUpload({ tags, onUploaded, enrich }: UseMediaUploadOptio
         tags,
         onStage: (status) => update(id, { status }),
         onProgress: (fraction) => update(id, { percent: Math.round(fraction * 100) }),
+        earlier: unsettled.current.get(id),
+        onUnsettled: (attempt) => {
+          if (attempt) unsettled.current.set(id, attempt);
+          else unsettled.current.delete(id);
+        },
       });
     } catch (error) {
       console.error("[library] upload failed", error);

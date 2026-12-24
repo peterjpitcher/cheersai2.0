@@ -126,7 +126,7 @@ describe('CampaignBriefForm: evergreen delivery schedule', () => {
   });
 
   it('offers the schedule only for evergreen campaigns, off by default', () => {
-    render(<CampaignBriefForm mediaLibrary={[]} isOwner />);
+    render(<CampaignBriefForm isOwner />);
 
     // Event is the default kind.
     expect(screen.queryByRole('checkbox', { name: SCHEDULE_TOGGLE })).not.toBeInTheDocument();
@@ -140,7 +140,7 @@ describe('CampaignBriefForm: evergreen delivery schedule', () => {
   });
 
   it('shows seven day boxes, none ticked, and whole-hour selects when switched on', () => {
-    render(<CampaignBriefForm mediaLibrary={[]} isOwner />);
+    render(<CampaignBriefForm isOwner />);
     selectKind(/^evergreen$/i);
     fireEvent.click(scheduleToggle());
 
@@ -157,7 +157,7 @@ describe('CampaignBriefForm: evergreen delivery schedule', () => {
   });
 
   it('forces a total budget and disables Daily while the schedule is on', () => {
-    render(<CampaignBriefForm mediaLibrary={[]} isOwner />);
+    render(<CampaignBriefForm isOwner />);
     selectKind(/^evergreen$/i);
     fireEvent.click(screen.getByRole('button', { name: /^daily$/i }));
     expect(screen.getByRole('button', { name: /^daily$/i })).toHaveAttribute('aria-pressed', 'true');
@@ -172,7 +172,7 @@ describe('CampaignBriefForm: evergreen delivery schedule', () => {
   });
 
   it('keeps Generate disabled until a delivery day is chosen, and says why', () => {
-    render(<CampaignBriefForm mediaLibrary={[]} isOwner />);
+    render(<CampaignBriefForm isOwner />);
     fillEvergreenBrief();
     expect(screen.getByRole('button', { name: /generate campaign/i })).toBeEnabled();
 
@@ -188,7 +188,7 @@ describe('CampaignBriefForm: evergreen delivery schedule', () => {
   it('sends the schedule to generate and save, and shows it under Campaign checks', async () => {
     generateCampaignActionMock.mockResolvedValue(generatedResult());
     saveAndPublishMock.mockResolvedValue({ campaignId: 'camp-1' });
-    render(<CampaignBriefForm mediaLibrary={[]} isOwner />);
+    render(<CampaignBriefForm isOwner />);
     fillEvergreenBrief();
     chooseLunchSchedule();
 
@@ -224,7 +224,7 @@ describe('CampaignBriefForm: evergreen delivery schedule', () => {
 
   it('sends no schedule when the box is off', async () => {
     generateCampaignActionMock.mockResolvedValue(generatedResult());
-    render(<CampaignBriefForm mediaLibrary={[]} isOwner />);
+    render(<CampaignBriefForm isOwner />);
     fillEvergreenBrief();
 
     fireEvent.click(screen.getByRole('button', { name: /generate campaign/i }));
@@ -236,7 +236,7 @@ describe('CampaignBriefForm: evergreen delivery schedule', () => {
   });
 
   it('clears the schedule when the campaign type changes', () => {
-    render(<CampaignBriefForm mediaLibrary={[]} isOwner />);
+    render(<CampaignBriefForm isOwner />);
     selectKind(/^evergreen$/i);
     chooseLunchSchedule();
     expect(screen.getByRole('checkbox', { name: 'Tuesday' })).toBeChecked();
@@ -258,7 +258,7 @@ describe('CampaignBriefForm: who can publish', () => {
   async function review(isOwner: boolean) {
     generateCampaignActionMock.mockResolvedValue(generatedResult());
     saveAndPublishMock.mockClear();
-    render(<CampaignBriefForm mediaLibrary={[]} isOwner={isOwner} />);
+    render(<CampaignBriefForm isOwner={isOwner} />);
     fillEvergreenBrief();
     fireEvent.click(screen.getByRole('button', { name: /generate campaign/i }));
     await screen.findByText('AI rationale');

@@ -10,7 +10,8 @@
 //   npm run ops:backfill-media-thumbnails -- --apply      make and record them
 //   add --account <id> to limit either to one brand
 //
-// Safe to run again: a picture that already has one is skipped.
+// Only finished (ready) pictures are listed. Safe to run again: a picture that
+// already has one is skipped, as is one that changes while it is being made.
 //
 import { pathToFileURL } from "node:url";
 
@@ -33,7 +34,20 @@ interface Row {
 export interface BackfillReport {
   needed: number;
   made: number;
+  /** Changed or removed since it was listed, so left alone. */
+  skipped: number;
   failed: string[];
+}
+
+async function readRow(db: SupabaseClient, row: Row): Promise<Row | null> {
+  const { data, error } = await db
+    .from("media_assets")
+    .select("id, account_id, storage_path, derived_variants")
+    .eq("id", row.id)
+    .eq("account_id", row.account_id)
+    .maybeSingle();
+  if (error) throw error;
+  return data as Row | null;
 }
 
 export async function backfillThumbnails(
@@ -45,7 +59,8 @@ export async function backfillThumbnails(
     let query = db
       .from("media_assets")
       .select("id, account_id, storage_path, derived_variants")
-      .eq("media_type", "image");
+      .eq("media_type", "image")
+      .eq("processed_status", "ready");
     if (accountId) query = query.eq("account_id", accountId);
     const { data, error } = await query.order("id", { ascending: true }).range(from, from + PAGE_SIZE - 1);
     if (error) throw error;
@@ -54,7 +69,7 @@ export async function backfillThumbnails(
     if (batch.length < PAGE_SIZE) break;
   }
 
-  const report: BackfillReport = { needed: waiting.length, made: 0, failed: [] };
+  const report: BackfillReport = { needed: waiting.length, made: 0, skipped: 0, failed: [] };
   if (!apply) return report;
 
   for (const row of waiting) {
@@ -73,6 +88,13 @@ export async function backfillThumbnails(
         .jpeg({ quality: 80 })
         .toBuffer();
 
+      // Read again: the list may be many minutes old by now.
+      const current = await readRow(db, row);
+      if (!current || current.derived_variants?.thumb) {
+        report.skipped += 1;
+        continue;
+      }
+
       const path = `derived/${row.id}/thumb.jpg`;
       const { error: uploadError } = await db.storage.from(BUCKET).upload(path, body, {
         contentType: "image/jpeg",
@@ -81,13 +103,28 @@ export async function backfillThumbnails(
       });
       if (uploadError) throw uploadError;
 
-      const { error: updateError } = await db
+      // Only while the sizes are still those just read.
+      let update = db
         .from("media_assets")
-        .update({ derived_variants: { ...(row.derived_variants ?? {}), thumb: path } })
+        .update({ derived_variants: { ...(current.derived_variants ?? {}), thumb: path } })
         .eq("id", row.id)
         .eq("account_id", row.account_id);
+      update = current.derived_variants
+        ? update.eq("derived_variants", JSON.stringify(current.derived_variants))
+        : update.is("derived_variants", null);
+      const { data: written, error: updateError } = await update.select("id");
       if (updateError) throw updateError;
-      report.made += 1;
+      if (written?.length) {
+        report.made += 1;
+        continue;
+      }
+      report.skipped += 1;
+      // The address is fixed, so a row that now records it owns the file.
+      const latest = await readRow(db, row);
+      if (latest?.derived_variants?.thumb !== path) {
+        const { error: removeError } = await db.storage.from(BUCKET).remove([path]);
+        if (removeError) throw removeError;
+      }
     } catch (error) {
       console.error(`Could not make a small picture for ${row.id}:`, error);
       report.failed.push(row.id);
@@ -96,16 +133,31 @@ export async function backfillThumbnails(
   return report;
 }
 
+/** Anything not understood stops the run: a mistyped brand must not mean every brand. */
+export function readArguments(argv: string[]): { apply: boolean; accountId?: string } {
+  let apply = false;
+  let accountId: string | undefined;
+  for (let at = 0; at < argv.length; at += 1) {
+    const argument = argv[at];
+    if (argument === "--apply") apply = true;
+    else if (argument === "--account") {
+      accountId = argv[(at += 1)];
+      if (!accountId || accountId.startsWith("--")) throw new Error("--account needs an id.");
+    } else throw new Error(`Unknown argument: ${argument}`);
+  }
+  return { apply, accountId };
+}
+
 async function main(): Promise<void> {
   dotenv.config({ path: ".env.local" });
-  const argv = process.argv.slice(2);
-  const apply = argv.includes("--apply");
-  const flag = argv.indexOf("--account");
-  const accountId = flag === -1 ? undefined : argv[flag + 1];
-  if (flag !== -1 && !accountId) {
-    console.error("--account needs an id.");
+  let options: ReturnType<typeof readArguments>;
+  try {
+    options = readArguments(process.argv.slice(2));
+  } catch (error) {
+    console.error((error as Error).message);
     process.exit(2);
   }
+  const { apply, accountId } = options;
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) {

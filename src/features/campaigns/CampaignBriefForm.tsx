@@ -21,7 +21,6 @@ import type {
   ResolvedMetaInterest,
   RunDay,
 } from '@/types/campaigns';
-import type { MediaAssetSummary } from '@/lib/library/data';
 import {
   createFoodBookingCampaign,
   generateCampaignAction,
@@ -167,7 +166,6 @@ interface ImportEventOption {
 }
 
 interface CampaignBriefFormProps {
-  mediaLibrary: MediaAssetSummary[];
   /** Only an owner can publish; anyone else saves a draft for an owner. */
   isOwner?: boolean;
 }
@@ -188,7 +186,7 @@ function handleInputBlur(e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElem
   e.currentTarget.style.boxShadow = 'none';
 }
 
-export function CampaignBriefForm({ mediaLibrary, isOwner = false }: CampaignBriefFormProps) {
+export function CampaignBriefForm({ isOwner = false }: CampaignBriefFormProps) {
   const router = useRouter();
   const toast = useToast();
   // State updates too late to stop a second tap, which would save and publish twice.
@@ -1293,7 +1291,7 @@ export function CampaignBriefForm({ mediaLibrary, isOwner = false }: CampaignBri
         </div>
 
         <div className="lg:h-[500px] lg:overflow-hidden">
-          <CampaignTree payload={aiPayload} onChange={setAiPayload} mediaLibrary={mediaLibrary} />
+          <CampaignTree payload={aiPayload} onChange={setAiPayload} />
         </div>
 
         <div className="flex flex-wrap items-center gap-3 pt-2">

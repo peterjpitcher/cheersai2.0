@@ -105,3 +105,18 @@ describe('a large library', () => {
     await expect(listMediaPage({})).rejects.toThrow();
   });
 });
+
+describe('what an ad picker asks for', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('leaves out an excluded tag and, when asked, every shape but square', async () => {
+    library([
+      picture(1),
+      picture(2, { tags: ['Tournament'] }),
+      picture(3, { aspect_class: 'story' }),
+    ]);
+
+    expect((await walk({ type: 'image', excludeTags: ['Tournament'] })).ids.sort()).toEqual(['p001', 'p003']);
+    expect((await walk({ type: 'image', excludeTags: ['Tournament'], shape: 'square' })).ids).toEqual(['p001']);
+  });
+});

@@ -211,6 +211,10 @@ export interface MediaFilter {
   type?: "image" | "video";
   /** Pictures carrying any of these. */
   tags?: string[];
+  /** Never pictures carrying any of these. */
+  excludeTags?: string[];
+  /** Square pictures only. One with no shape recorded counts as square. */
+  shape?: "square";
 }
 
 /** Where the next page starts: the oldest time shown, and the pictures already shown at that time. */
@@ -258,6 +262,10 @@ export async function listMediaPage({
     for (const tag of SYSTEM_MEDIA_TAGS) {
       query = query.not("tags", "cs", `{${tag}}`);
     }
+    for (const tag of filter.excludeTags ?? []) {
+      query = query.not("tags", "cs", `{${tag}}`);
+    }
+    if (filter.shape === "square") query = query.or("aspect_class.eq.square,aspect_class.is.null");
     return query;
   };
 
