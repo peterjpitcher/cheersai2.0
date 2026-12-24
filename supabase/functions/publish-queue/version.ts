@@ -6,4 +6,4 @@
  * file). tests/publish-queue-version.test.ts fails when the source changes
  * without it, and prints the new value to put here.
  */
-export const PUBLISH_QUEUE_VERSION = "cc2bf30c46e1";
+export const PUBLISH_QUEUE_VERSION = "30827b564694";

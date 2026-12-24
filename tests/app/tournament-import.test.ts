@@ -11,6 +11,6 @@ describe('official Nations import preview', () => {
     expect(result.rows.filter(row => row.error)).toEqual([]);
     expect(new Set(result.rows.map(row => row.importKey)).size).toBe(24);
     expect(result.rows.filter(row => row.teamsConfirmed)).toHaveLength(18);
-    for (const row of result.rows) { expect(fixtureCreateSchema.safeParse(row).success).toBe(true); expect(row.plannedEndAt).toBeNull(); }
+    for (const row of result.rows) { expect(fixtureCreateSchema.safeParse(row).success).toBe(true); expect(row.plannedEndAt).toBeUndefined(); }
   });
 });

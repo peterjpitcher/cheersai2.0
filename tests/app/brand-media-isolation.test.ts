@@ -286,7 +286,8 @@ describe('tournament media', () => {
 
   it("does not use another brand's media as a base image", async () => {
     seed({
-      tournament_fixtures: [{ id: 'fixture-1', content_generated: false }],
+      tournaments: [{ ...tournament, sport: 'football', status: 'active', platforms: ['instagram'], post_template: 'x' }],
+      tournament_fixtures: [{ id: 'fixture-1', tournament_id: 'tournament-1', content_generated: false, showing: true, teams_confirmed: true, team_a: 'A', team_b: 'B', round: 'group_stage', kick_off_at: '2027-06-17T19:00:00Z' }],
       content_items: [],
       link_in_bio_profiles: [{ account_id: BRAND_A, display_name: 'Venue', booking_url: 'https://venue.example/book' }],
       accounts: [{ id: BRAND_A, display_name: 'Venue' }],

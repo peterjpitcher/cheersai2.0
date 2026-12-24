@@ -8,6 +8,7 @@ import { importFixtures, type ImportError, type ImportRow } from '@/app/actions/
 import { callFailed } from '@/hooks/use-action';
 import { readCsv } from '@/lib/tournament/csv';
 import { useConfirmedChange } from './useConfirmedChange';
+import { useToast } from '@/components/providers/toast-provider';
 
 type ParsedRow = ImportRow & { rowNumber: number; error?: string };
 
@@ -41,14 +42,21 @@ export function parseCSV(text: string): { rows: ParsedRow[]; headerError?: strin
       return { rowNumber: line, matchNumber: 0, round: '', teamA: '', teamB: '', kickOffAt: '', error: `Expected ${header.length} columns, found ${cells.length}` };
     }
 
-    // undefined means the file has no such column, so a saved value is kept.
-    const value = (name: string): string | null | undefined => (idx(name) >= 0 ? cells[idx(name)] || null : undefined);
-    const number = (name: string): number | null | undefined => {
+    // undefined means no such column or a blank cell, so a saved value is kept.
+    const value = (name: string): string | undefined => (idx(name) >= 0 ? cells[idx(name)] || undefined : undefined);
+    const number = (name: string): number | undefined => {
       const text = value(name);
-      if (text === undefined) return undefined;
-      return text ? Number(text) : null;
+      return text === undefined ? undefined : Number(text);
     };
-    const flag = (name: string): boolean | undefined => (idx(name) >= 0 ? cells[idx(name)]!.toLowerCase() === 'true' : undefined);
+    let flagError: string | undefined;
+    const flag = (name: string): boolean | undefined => {
+      const text = value(name)?.toLowerCase();
+      if (text === undefined) return undefined;
+      if (['yes', 'y', '1', 'true'].includes(text)) return true;
+      if (['no', 'n', '0', 'false'].includes(text)) return false;
+      flagError = `${name} must be yes or no, not "${value(name)}"`;
+      return undefined;
+    };
 
     const matchNumber = Number(value('match_number') ?? '');
     const round = value('round') ?? '';
@@ -82,6 +90,7 @@ export function parseCSV(text: string): { rows: ParsedRow[]; headerError?: strin
       showing: flag('showing'),
       error,
     };
+    error = row.error = error ?? flagError;
     for (const key of Object.keys(row) as Array<keyof ParsedRow>) if (row[key] === undefined) delete row[key];
     const validated = fixtureCreateSchema.safeParse(row);
     if (!error && !validated.success) row.error = validated.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; ');
@@ -97,6 +106,7 @@ export function ImportFixturesModal({ open, onClose, tournamentId, sport, existi
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<{ imported: number; errors: ImportError[]; notice?: string } | null>(null);
   const { run, confirmDialog } = useConfirmedChange();
+  const toast = useToast();
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -150,6 +160,7 @@ export function ImportFixturesModal({ open, onClose, tournamentId, sport, existi
         return;
       }
       setResult({ imported: res.imported, errors: res.errors, notice: res.notice });
+      if (res.notice) toast.success(res.notice);
       if (res.errors.length === 0 && !res.notice && errorCount === 0) {
         setTimeout(onClose, 1500);
       }

@@ -16,6 +16,7 @@ import { TournamentScheduleDefault, parsePostLeadHours } from './TournamentSched
 import type { MetaPlatform } from '@/lib/platforms/registry';
 import { callFailed } from '@/hooks/use-action';
 import { useConfirmedChange } from './useConfirmedChange';
+import { useToast } from '@/components/providers/toast-provider';
 
 interface TournamentSettingsModalProps {
   tournament: Tournament;
@@ -38,6 +39,7 @@ export function TournamentSettingsModal({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const { run, confirmDialog } = useConfirmedChange();
+  const toast = useToast();
   const dialogRef = useRef<HTMLDivElement>(null);
 
   const [deleteConfirm, setDeleteConfirm] = useState('');
@@ -114,6 +116,7 @@ export function TournamentSettingsModal({
       }
       // The window stays open, so nothing typed here is lost.
       setNotice(`Status changed to ${status}. ${result.notice ?? ''}`.trim());
+      if (result.notice) toast.success(result.notice);
     } catch (err) {
       setError(callFailed(err));
     } finally {
@@ -416,8 +419,9 @@ export function TournamentSettingsModal({
                     <button
                       type="button"
                       onClick={() => setFeedKeyVisible(!feedKeyVisible)}
-                      className="p-1.5 transition-colors"
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center transition-colors"
                       style={{ color: 'var(--c-ink-3)' }}
+                      aria-label={feedKeyVisible ? 'Hide feed key' : 'Show feed key'}
                       title={feedKeyVisible ? 'Hide' : 'Reveal'}
                     >
                       {feedKeyVisible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
@@ -425,8 +429,9 @@ export function TournamentSettingsModal({
                     <button
                       type="button"
                       onClick={() => copyToClipboard(feedApiKey, 'key')}
-                      className="p-1.5 transition-colors"
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center transition-colors"
                       style={{ color: 'var(--c-ink-3)' }}
+                      aria-label="Copy key"
                       title="Copy key"
                     >
                       {feedCopied === 'key' ? (
@@ -461,8 +466,9 @@ export function TournamentSettingsModal({
                     <button
                       type="button"
                       onClick={() => copyToClipboard(`${window.location.origin}/api/feed/${tournament.id}`, 'url')}
-                      className="p-1.5 transition-colors"
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center transition-colors"
                       style={{ color: 'var(--c-ink-3)' }}
+                      aria-label="Copy URL"
                       title="Copy URL"
                     >
                       {feedCopied === 'url' ? (
@@ -481,7 +487,7 @@ export function TournamentSettingsModal({
                       const snippet = `fetch('${typeof window !== 'undefined' ? window.location.origin : ''}/api/feed/${tournament.id}', {\n  headers: { 'x-api-key': '${feedApiKey}' }\n})\n  .then(res => res.json())\n  .then(data => console.log(data.fixtures));`;
                       copyToClipboard(snippet, 'snippet');
                     }}
-                    className="inline-flex items-center gap-1 text-xs transition-colors"
+                    className="min-h-11 inline-flex items-center gap-1 text-xs transition-colors"
                     style={{ color: 'var(--c-ink-3)' }}
                   >
                     <Code className="h-3 w-3" />
@@ -496,7 +502,7 @@ export function TournamentSettingsModal({
                 type="button"
                 onClick={handleGenerateFeedKey}
                 disabled={feedLoading || saving || imagesUploading}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 transition-colors"
+                className="min-h-11 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 transition-colors"
                 style={{
                   backgroundColor: 'var(--c-orange)',
                   borderRadius: 'var(--r-md)',
@@ -510,7 +516,7 @@ export function TournamentSettingsModal({
                   type="button"
                   onClick={handleDisableFeedKey}
                   disabled={feedLoading || saving || imagesUploading}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-50 transition-colors"
+                  className="min-h-11 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-50 transition-colors"
                   style={{
                     backgroundColor: 'var(--c-paper-2)',
                     color: 'var(--c-ink-3)',
@@ -590,7 +596,7 @@ export function TournamentSettingsModal({
           <button
             onClick={onClose}
             disabled={imagesUploading}
-            className="px-4 py-2 text-sm transition-colors"
+            className="min-h-11 px-4 py-2 text-sm transition-colors"
             style={{
               color: 'var(--c-ink-3)',
               borderRadius: 'var(--r-md)',

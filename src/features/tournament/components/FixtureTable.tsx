@@ -7,6 +7,7 @@ import type {
   TournamentFixture,
   FixtureContentStatus,
 } from '@/types/tournament';
+import { STACKED_TABLE } from '@/lib/campaigns/display';
 import { FixtureRow } from './FixtureRow';
 import { FixtureModal } from './FixtureModal';
 import type { FixtureFormData } from './FixtureModal';
@@ -68,15 +69,11 @@ export function FixtureTable({ tournament, fixtures, canGenerate, contentStatuse
   }, [fixtures]);
 
   async function handleAddFixture(data: FixtureFormData): Promise<{ success: boolean; error?: string }> {
+    // Everything the form collected, including a rugby game's screening details.
     return createFixture(tournament.id, {
-      matchNumber: data.matchNumber,
-      round: data.round,
+      ...data,
       groupName: data.groupName || null,
-      teamA: data.teamA,
-      teamB: data.teamB,
-      kickOffAt: data.kickOffAt,
       venueCity: data.venueCity || null,
-      showing: data.showing,
       showingNote: data.showingNote || null,
       bookingUrl: data.bookingUrl || null,
     });
@@ -171,7 +168,7 @@ export function FixtureTable({ tournament, fixtures, canGenerate, contentStatuse
           border: '1px solid var(--c-line)',
         }}
       >
-        <table className="min-w-[720px] w-full text-sm">
+        <table className={`w-full text-sm md:min-w-[720px] ${STACKED_TABLE}`}>
           <thead>
             <tr style={{ backgroundColor: 'var(--c-paper-2)' }}>
               <th className="eyebrow px-3 py-2 text-left w-16">#</th>

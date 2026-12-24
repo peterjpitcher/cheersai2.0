@@ -6,7 +6,7 @@ import { projectTournamentFixtures } from './screening-service';
 import { rugbyFixtureFacts } from '../../../supabase/functions/_shared/tournament-facts';
 import { invalidateFixtureContent, recordFixtureFacts } from './content-freshness';
 import { fixtureRow } from './facts';
-import { confirmationFor, unsentPosts, type Confirmation } from './impact';
+import { affectedPosts, confirmationFor, idsOf, isAgreed, type Agreement, type Confirmation } from './impact';
 import { areBothTeamsConfirmed } from './placeholder';
 
 export async function prepareRugbyFixture(db: SupabaseClient, tournament: Tournament, candidate: TournamentFixture): Promise<Record<string, unknown>> {
@@ -30,16 +30,32 @@ export async function prepareRugbyFixture(db: SupabaseClient, tournament: Tourna
 
 /**
  * Save a rugby game. Its posts are held only when something their wording uses
- * changes; with `confirmed` false that is asked about first and nothing is saved.
+ * changes, and that is asked about before anything is saved. With
+ * `replaceFixtureIds`, the caller rebuilds those games' posts straight after,
+ * so the question says so and lists them.
  */
-export async function saveRugbyFixture(db: SupabaseClient, tournament: Tournament, old: TournamentFixture, candidate: TournamentFixture, base: Record<string, unknown>, expectedRevision?: number, { confirmed = true }: { confirmed?: boolean } = {}): Promise<{ needsConfirm?: Confirmation; changed: boolean }> {
+export async function saveRugbyFixture(
+  db: SupabaseClient,
+  tournament: Tournament,
+  old: TournamentFixture,
+  candidate: TournamentFixture,
+  base: Record<string, unknown>,
+  expectedRevision?: number,
+  { replaceFixtureIds, ...agreement }: Agreement & { replaceFixtureIds?: string[] } = { replacing: true },
+): Promise<{ needsConfirm?: Confirmation; changed: boolean; posts: number }> {
   if (expectedRevision !== undefined && expectedRevision !== old.contentRevision) throw new OwnerError('This fixture changed while you were editing. Reload before saving.');
   const payload = await prepareRugbyFixture(db, tournament, candidate);
   const before = fixtureRow(old);
   const changed = rugbyFixtureFacts(before) !== rugbyFixtureFacts({ ...before, ...base, ...payload });
-  if (changed && !confirmed) {
-    const going = (await unsentPosts(db, tournament.accountId, [old.id])).filter(post => post.status !== 'draft');
-    if (going.length) return { needsConfirm: confirmationFor(going, 'hold'), changed };
+  let posts = 0;
+  if (changed) {
+    const found = await affectedPosts(db, tournament.accountId, replaceFixtureIds ?? [old.id]);
+    // A post in the Trash is only held: the sender checks it again if it comes back.
+    const going = replaceFixtureIds ? found : { live: found.live, binned: [] };
+    posts = going.live.length;
+    if (idsOf(going).length && !isAgreed(idsOf(going), agreement)) {
+      return { needsConfirm: confirmationFor(going, replaceFixtureIds ? 'replace' : 'hold'), changed, posts };
+    }
   }
   if (!changed) await recordFixtureFacts(db, tournament.accountId, old);
 
@@ -56,5 +72,5 @@ export async function saveRugbyFixture(db: SupabaseClient, tournament: Tournamen
     try { await invalidateFixtureContent(db, tournament.accountId, old.id); }
     catch { throw new OwnerError('Fixture saved, but pending posts could not be marked for review. Delivery is blocked by the changed revision. Reload and review pending posts.'); }
   }
-  return { changed };
+  return { changed, posts };
 }

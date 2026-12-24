@@ -110,7 +110,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
             New Tournament
           </h2>
           <button onClick={onClose} aria-label="Close">
-            <X className="h-5 w-5" style={{ color: 'var(--c-ink-3)' }} />
+            <X className="min-h-11 h-5 w-5" style={{ color: 'var(--c-ink-3)' }} />
           </button>
         </div>
 
@@ -143,7 +143,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
               className="block text-sm font-medium mb-1"
               style={{ color: 'var(--c-ink)' }}
             >
-              Slug
+              Web address name
             </label>
             <input
               type="text"
@@ -164,7 +164,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
               className="text-xs mt-1"
               style={{ color: 'var(--c-ink-3)' }}
             >
-              URL-friendly identifier. Auto-generated from name.
+              Used in web addresses, so small letters, numbers and hyphens only. Filled in from the name.
             </p>
           </div>
 
@@ -242,7 +242,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
         <div className="mt-6 flex justify-end gap-3">
           <button
             onClick={onClose}
-            className="px-4 py-2 text-sm transition-colors"
+            className="min-h-11 px-4 py-2 text-sm transition-colors"
             style={{
               color: 'var(--c-ink-3)',
               borderRadius: 'var(--r-md)',
@@ -253,7 +253,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
           <button
             onClick={handleCreate}
             disabled={saving || !canCreate}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 transition-colors"
+            className="min-h-11 inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 transition-colors"
             style={{
               backgroundColor: 'var(--c-orange)',
               borderRadius: 'var(--r-md)',

@@ -126,4 +126,28 @@ describe('publishNowFixture', () => {
       expect(enqueueAndDispatch).toHaveBeenCalledWith(expect.objectContaining({ contentItemId: ID, placement: 'story' }));
     }
   });
+
+  it('says the time when the planner gives a feed post a later one', async () => {
+    vi.mocked(getPublishReadinessIssues).mockResolvedValue([]);
+    const post = (id: string, over: Record<string, unknown>) => ({
+      id, account_id: 'acc-1', status: 'draft', placement: 'feed', platform: 'facebook', deleted_at: null,
+      scheduled_for: '2020-01-01T12:00:00Z', prompt_context: {}, ...over,
+    });
+    const soon = (minutes: number) => new Date(Math.floor(Date.now() / 60_000 + minutes) * 60_000).toISOString();
+    const db = filteringDb({
+      content_items: [
+        post(ID, { prompt_context: { source: 'tournament', tournament_fixture_id: 'f-1' } }),
+        // Other feed posts already hold the next few minutes.
+        ...[0, 1, 2].map((minutes) => post(`other-${minutes}`, { status: 'scheduled', scheduled_for: soon(minutes) })),
+      ],
+      content_variants: [{ id: 'variant-1', content_item_id: ID }],
+      publish_jobs: [],
+      accounts: [{ id: 'acc-1', timezone: 'Europe/London' }],
+    });
+    context.value = { supabase: db.client, accountId: 'acc-1' };
+
+    const result = await publishNowFixture('t-1', 'f-1');
+
+    expect(result).toMatchObject({ success: true, notice: expect.stringMatching(/^Facebook post will go at \d\d:\d\d, the next free time\.$/) });
+  });
 });

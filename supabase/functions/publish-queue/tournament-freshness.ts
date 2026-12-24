@@ -5,7 +5,7 @@ import { postMatchesFixture } from '../_shared/tournament-facts.ts';
 import { decryptVaultToken } from './vault-decrypt.ts';
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const FIXTURE_COLUMNS = 'content_revision, showing, screening_decision, broadcast_decision, broadcast_checked_at, screening_confirmed_at, teams_confirmed, planned_end_at, kick_off_at, match_state, booking_url, team_a, team_b, screen_label, commentary';
+const FIXTURE_COLUMNS = 'content_revision, showing, screening_decision, broadcast_decision, broadcast_checked_at, screening_confirmed_at, teams_confirmed, planned_end_at, kick_off_at, match_state, booking_url, team_a, team_b, screen_label, commentary, round, group_name';
 
 const MANAGEMENT_ORIGIN = 'https://management.orangejelly.co.uk';
 

@@ -32,6 +32,9 @@ export function rugbyFixtureFacts(row: Row): string {
     text(row.booking_url),
     text(row.screen_label),
     row.commentary === 'on' || row.commentary === 'off' ? row.commentary : null,
+    // Printed on the picture. New entries only ever go on the end.
+    text(row.round),
+    text(row.group_name),
   ]);
 }
 
@@ -42,6 +45,11 @@ export function rugbyFixtureFacts(row: Row): string {
 export function postMatchesFixture(promptContext: unknown, fixtureId: string, row: Row): boolean {
   const context = promptContext && typeof promptContext === 'object' ? promptContext as Row : null;
   const recorded = (context?.fixture_facts as Row | undefined)?.[fixtureId];
-  if (typeof recorded === 'string') return recorded === rugbyFixtureFacts(row);
+  if (typeof recorded === 'string') {
+    // Only what the post recorded is compared, so adding a fact holds nothing.
+    const then = JSON.parse(recorded) as unknown[];
+    const now = JSON.parse(rugbyFixtureFacts(row)) as unknown[];
+    return JSON.stringify(now.slice(0, then.length)) === recorded;
+  }
   return row.content_revision === expectedFixtureRevision(context, fixtureId);
 }

@@ -90,4 +90,27 @@ describe("The Anchor's football posts", () => {
     expect(payload.body).toBe(body);
     expect(payload.promptContext).toMatchObject({ ctaUrl: ANCHOR_LINK, linkInBioUrl: ANCHOR_LINK, ctaLabel: 'Book a table' });
   });
+
+  it.each([
+    ['facebook', `Book a table: ${ANCHOR_LINK}`],
+    ['instagram', 'Book a table via the link in our bio.'],
+  ] as const)('read the same on %s with the template the form starts with', (platform, last) => {
+    const payload = buildTournamentContentPayload({
+      brand: { name: 'The Anchor', bookingUrl: ANCHOR_LINK },
+      tournament: { id: 't', houseRulesText: 'Home fans welcome.', postTemplate: '\u26bd {team_a} vs {team_b}\n\u{1f4c5} {date} at {time}\n\n{house_rules}\n\n{booking_url}' },
+      fixture: { id: 'f', teamA: 'England', teamB: 'Croatia', kickOffAt: '2027-06-17T19:00:00Z', round: 'group_stage', groupName: null, bookingUrl: null },
+      platform,
+      placement: 'feed',
+      scheduledFor: new Date('2027-06-16T19:00:00Z'),
+    });
+
+    expect(payload.body).toBe([
+      '\u26bd England vs Croatia',
+      '\u{1f4c5} Thursday 17 June at 8:00 PM',
+      'Home fans welcome.',
+      'Settle in at The Anchor for the build-up, the match, and a proper pub vibe.',
+      'Book a table if you want a spot sorted, or come along and enjoy it with us on the night.',
+      last,
+    ].join('\n'));
+  });
 });

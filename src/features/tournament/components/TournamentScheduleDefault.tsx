@@ -32,7 +32,7 @@ export function TournamentScheduleDefault({ value, onChange }: TournamentSchedul
             type="button"
             aria-pressed={hours === days * 24}
             onClick={() => onChange(String(days * 24))}
-            className="px-3 py-1.5 text-sm"
+            className="min-h-11 px-3 py-1.5 text-sm"
             style={{
               borderRadius: 'var(--r-md)',
               backgroundColor: hours === days * 24 ? 'var(--c-orange)' : 'var(--c-paper-2)',

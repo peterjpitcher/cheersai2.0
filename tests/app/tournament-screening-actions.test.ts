@@ -7,7 +7,7 @@ import { getFixturesByTournament } from '@/lib/tournament/queries';
 import { invalidateFixtureContent } from '@/lib/tournament/content-freshness';
 vi.mock('@/lib/tournament/screening-service', () => ({ projectTournamentFixtures: vi.fn() }));
 vi.mock('@/lib/tournament/queries', () => ({ getFixturesByTournament: vi.fn() }));
-vi.mock('@/lib/tournament/content-freshness', () => ({ invalidateFixtureContent: vi.fn() }));
+vi.mock('@/lib/tournament/content-freshness', () => ({ findContentCoveringFixture: vi.fn().mockResolvedValue([]), recordFixtureFacts: vi.fn(), invalidateFixtureContent: vi.fn() }));
 const tournament = { id: 't', accountId: 'a', sport: 'rugby_union' } as Tournament;
 const fixture = { id: 'f', teamsConfirmed: true, teamA: 'England', teamB: 'Japan', kickOffAt: '2026-11-14T16:40:00Z', plannedEndAt: '2026-11-14T18:40:00Z', screeningDecision: 'confirmed', screenLabel: 'Main', commentary: 'on', contentRevision: 1 } as TournamentFixture;
 const update = vi.fn();

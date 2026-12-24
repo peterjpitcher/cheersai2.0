@@ -70,7 +70,7 @@ describe('the generation claim', () => {
   it('runs as before while the column does not exist yet', async () => {
     const db = seed();
     const missing = { error: { code: 'PGRST204', message: "Could not find the 'generation_claimed_at' column" }, data: null };
-    const chain = { update: () => chain, eq: () => chain, is: () => chain, select: async () => missing };
+    const chain = { update: () => chain, eq: () => chain, in: () => chain, is: () => chain, select: async () => missing };
     const work = vi.fn(async () => undefined);
 
     await withGenerationClaim({ ...db.client, from: () => chain } as never, ['f-1'], work);

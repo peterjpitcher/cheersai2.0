@@ -17,10 +17,10 @@ import { buildRugbyMatchCopy, buildRugbyMenuLine, buildRugbyRoundupCopy, joinRug
 import { findContentCoveringFixture } from '@/lib/tournament/content-freshness';
 import { printedHost, requireTournamentBrand, type TournamentBrand } from '@/lib/tournament/brand';
 import { withGenerationClaim } from '@/lib/tournament/claim';
-import { fixtureRow } from '@/lib/tournament/facts';
+import { fixtureRow, footballFacts } from '@/lib/tournament/facts';
 import { rugbyFixtureFacts } from '../../../supabase/functions/_shared/tournament-facts';
 import { coveredFixtureIds } from '../../../supabase/functions/_shared/tournament-roundup';
-import { getFixturesByTournament, getPublishedPlacements } from '@/lib/tournament/queries';
+import { getFixtureById, getFixturesByTournament, getPublishedPlacements, getTournamentById } from '@/lib/tournament/queries';
 import { isInFlightStatus, isPublishedContentStatus } from '@/lib/tournament/published-status';
 import { postIdsWithSentJobs } from '@/lib/content/sent-posts';
 import { findAssetUses } from '@/lib/library/asset-use';
@@ -156,7 +156,9 @@ export function buildTournamentContentPayload({
     time: kickOffDt.toFormat('h:mm a'),
     group_round: formatRoundLabel(fixture.round, fixture.groupName),
     house_rules: tournament.houseRulesText ?? '',
-    booking_url: bookingUrl,
+    // Left empty for football: the booking line is added from the post's link,
+    // and a link inside a sentence would take the sentence with it on Instagram.
+    booking_url: '',
   };
 
   const promptContext: Record<string, unknown> = {
@@ -376,6 +378,8 @@ interface GenerateFixtureContentOptions {
   replace?: boolean;
   /** The caller already holds the claim for the games covered. */
   claimed?: boolean;
+  /** The games that claim covers. */
+  claimedIds?: string[];
   /** Pre-downloaded base images keyed by media asset ID , avoids redundant downloads. */
   baseImageCache?: Map<string, Buffer>;
 }
@@ -434,23 +438,57 @@ async function resolveMatchDay(
     .sort((first, second) => compareKickOff(first.fixture, second.fixture));
 }
 
-export async function generateFixtureContent(
+/** A game or tournament changed under a run that was making its posts. */
+const CHANGED_WHILE_CREATING = 'The game changed while its posts were being created, so nothing was kept. Generate again.';
+const NO_LONGER_GENERATABLE = 'This game can no longer be posted about. Check that the tournament is active and the game is showing with its teams confirmed.';
+
+/** The tournament and game as saved now. */
+async function readNow(
+  supabase: SupabaseClient,
   tournament: Tournament,
+  fixtureId: string,
+): Promise<{ tournament: Tournament; fixture: TournamentFixture }> {
+  const [current, fixture] = await Promise.all([
+    getTournamentById(supabase, tournament.id, tournament.accountId),
+    getFixtureById(supabase, fixtureId, tournament.id),
+  ]);
+  if (!current || current.status !== 'active' || !fixture) throw new OwnerError(NO_LONGER_GENERATABLE);
+  return { tournament: current, fixture };
+}
+
+export async function generateFixtureContent(
+  requestedTournament: Tournament,
   requestedFixture: TournamentFixture,
   staggerIndex = 0,
   options: GenerateFixtureContentOptions = {},
 ): Promise<void> {
   const supabase = createServiceSupabaseClient();
-  let fixture = requestedFixture;
+  if (!options.claimed) {
+    const games = requestedTournament.sport === 'rugby_union'
+      ? (await resolveMatchDay(supabase, requestedTournament, requestedFixture)).map(game => game.fixture.id)
+      : [];
+    const claimedIds = [...new Set([requestedFixture.id, ...games])];
+    return withGenerationClaim(supabase, claimedIds, () => generateFixtureContent(
+      requestedTournament, requestedFixture, staggerIndex, { ...options, claimed: true, claimedIds },
+    ));
+  }
+
+  // Only what is saved now is used: a change may have landed since the caller read.
+  const now = await readNow(supabase, requestedTournament, requestedFixture.id);
+  const tournament = now.tournament;
+  let fixture = now.fixture;
   let screened: ScreenedFixture | undefined;
   let dayGames: MatchDayGame[] = [];
   if (tournament.sport === 'rugby_union') {
     // Rugby posts once per match day: the day's first game leads a round-up of
     // every promotable game that day, and the others carry no posts of their own.
-    dayGames = await resolveMatchDay(supabase, tournament, requestedFixture);
-    if (tournament.status !== 'active' || !dayGames.some(game => game.fixture.id === requestedFixture.id)) throw new OwnerError('Confirm teams, broadcast and screening within existing hours before generating.');
+    dayGames = await resolveMatchDay(supabase, tournament, fixture);
+    if (!dayGames.some(game => game.fixture.id === requestedFixture.id)) throw new OwnerError('Confirm teams, broadcast and screening within existing hours before generating.');
+    if (options.claimedIds && dayGames.some(game => !options.claimedIds!.includes(game.fixture.id))) throw new OwnerError(CHANGED_WHILE_CREATING);
     fixture = dayGames[0].fixture;
     screened = dayGames[0].screened;
+  } else if (!fixture.showing || !fixture.teamsConfirmed) {
+    throw new OwnerError(NO_LONGER_GENERATABLE);
   }
   const roundup = dayGames.length > 1 ? dayGames.map(game => game.screened) : undefined;
   const coveredIds = dayGames.length ? dayGames.map(game => game.fixture.id) : [fixture.id];
@@ -468,13 +506,27 @@ export async function generateFixtureContent(
     ...fixtureDebug,
     staggerIndex,
     replace: options.replace === true,
-    claimed: options.claimed === true,
   });
 
-  const run = () => createFixturePosts({
+  await createFixturePosts({
     supabase, tournament, fixture, screened, dayGames, roundup, coveredIds, brand, staggerIndex, options, fixtureDebug,
   });
-  return options.claimed ? run() : withGenerationClaim(supabase, coveredIds, run);
+}
+
+/**
+ * Stop, so the run is rolled back, if the tournament or a game it used has
+ * changed since it was read. Covers a change made without the claim.
+ */
+async function assertUnchanged(
+  supabase: SupabaseClient,
+  tournament: Tournament,
+  games: TournamentFixture[],
+): Promise<void> {
+  const facts = tournament.sport === 'rugby_union' ? rugbyFixtureFacts : footballFacts;
+  for (const game of games) {
+    const { fixture } = await readNow(supabase, tournament, game.id);
+    if (facts(fixtureRow(fixture)) !== facts(fixtureRow(game))) throw new OwnerError(CHANGED_WHILE_CREATING);
+  }
 }
 
 /** The work of one claimed run. */
@@ -493,22 +545,10 @@ async function createFixturePosts({
   options: GenerateFixtureContentOptions;
   fixtureDebug: Record<string, unknown>;
 }): Promise<void> {
-  // Re-check, now the claim is held: an earlier run may have finished.
-  if (!options.replace) {
-    const { data: freshFixture, error: refetchError } = await supabase
-      .from('tournament_fixtures')
-      .select('content_generated')
-      .eq('id', fixture.id)
-      .single();
-
-    if (refetchError) {
-      tournamentDebugError('generate.fixture.refetch-failed', refetchError, fixtureDebug);
-      throw refetchError;
-    }
-    if (freshFixture?.content_generated) {
-      tournamentDebug('generate.fixture.already-generated', fixtureDebug);
-      return;
-    }
+  // An earlier run may have finished while this one waited to start.
+  if (!options.replace && fixture.contentGenerated) {
+    tournamentDebug('generate.fixture.already-generated', fixtureDebug);
+    return;
   }
 
   // Unsent posts left from before are replaced, never added to. A rugby day is
@@ -813,6 +853,8 @@ async function createFixturePosts({
         });
       }
     }
+
+    await assertUnchanged(supabase, tournament, dayGames.length ? dayGames.map(game => game.fixture) : [fixture]);
 
     // Mark the fixture, and every other game a round-up covers, as generated
     await supabase
@@ -1195,11 +1237,6 @@ export async function regenerateMatchDay(
   const supabase = createServiceSupabaseClient();
   // Refuse before anything is deleted.
   await requireTournamentBrand(supabase, tournament.accountId, tournament.sport);
-  const games = await resolveMatchDay(supabase, tournament, fixture);
-  if (requireFixture && !games.some(game => game.fixture.id === fixture.id)) {
-    throw new OwnerError(NOT_PROMOTABLE_MESSAGE);
-  }
-
   const day = matchDayKey(fixture.kickOffAt);
   const fixtures = await getFixturesByTournament(supabase, tournament.id);
   const leftBehind = rebuildDaysLeftBehind ? await gamesLeftBehind(supabase, tournament.accountId, fixture, fixtures) : [];
@@ -1207,7 +1244,14 @@ export async function regenerateMatchDay(
     .filter(other => matchDayKey(other.kickOffAt) === day)
     .map(other => other.id);
   const claimIds = [...new Set([...dayIds, fixture.id])];
+  let games: MatchDayGame[] = [];
   await withGenerationClaim(supabase, claimIds, async () => {
+    // Read once the claim is held, so the day is the day as saved now.
+    const current = (await getFixtureById(supabase, fixture.id, tournament.id)) ?? fixture;
+    games = await resolveMatchDay(supabase, tournament, current);
+    if (requireFixture && !games.some(game => game.fixture.id === fixture.id)) {
+      throw new OwnerError(NOT_PROMOTABLE_MESSAGE);
+    }
     for (const id of claimIds) {
       await deleteFixtureContentItems(supabase, id, tournament.accountId, true);
     }
@@ -1219,7 +1263,7 @@ export async function regenerateMatchDay(
     if (resetError) throw resetError;
 
     if (games.length) {
-      await generateFixtureContent(tournament, games[0].fixture, 0, { claimed: true, baseImageCache });
+      await generateFixtureContent(tournament, games[0].fixture, 0, { claimed: true, claimedIds: claimIds, baseImageCache });
     }
   });
   for (const lead of leftBehind) {
@@ -1459,6 +1503,18 @@ export async function deleteUnsentContentForFixtures(
     for (const item of results.flat()) found.set(item.id, item);
   }
   return removeContentItems(supabase, accountId, await unsentOnly(supabase, accountId, [...found.values()]));
+}
+
+/**
+ * Delete exactly the posts a question listed. A post that has started sending
+ * since is kept. Answers how many went.
+ */
+export async function removeListedPosts(
+  supabase: SupabaseClient,
+  accountId: string,
+  posts: StoredContent[],
+): Promise<number> {
+  return removeContentItems(supabase, accountId, posts);
 }
 
 export async function deleteFixtureContentItems(

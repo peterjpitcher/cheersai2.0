@@ -38,9 +38,19 @@ describe('what holds a rugby post', () => {
     ['showing', { showing: false }],
     ['screen', { screen_label: 'Garden' }],
     ['booking link', { booking_url: 'https://www.the-anchor.pub/book-table?utm_source=x' }],
+    ['round on the picture', { round: 'final' }],
+    ['group on the picture', { group_name: 'Pool B' }],
   ])('holds it when the %s changes', (_name, change) => {
     const context = { ...written, fixture_facts: { 'f-1': rugbyFixtureFacts(row) } };
     expect(postMatchesFixture(context, 'f-1', { ...row, ...change })).toBe(false);
+  });
+
+  it('compares only what a post recorded', () => {
+    const earlier = JSON.stringify((JSON.parse(rugbyFixtureFacts(row)) as unknown[]).slice(0, 12));
+    const context = { ...written, fixture_facts: { 'f-1': earlier } };
+
+    expect(postMatchesFixture(context, 'f-1', { ...row, round: 'final' })).toBe(true);
+    expect(postMatchesFixture(context, 'f-1', { ...row, team_b: 'Fiji' })).toBe(false);
   });
 
   it('judges a post written before this by the revision', () => {
@@ -70,7 +80,7 @@ describe('saving a rugby game', () => {
   });
   projected.mockResolvedValue([{ screening: { status: 'confirmed_full', canBookForScreening: true } }]);
   const save = (db: ReturnType<typeof seed>, change: Record<string, unknown>, confirmed = true, columns: Record<string, unknown> = {}) => saveRugbyFixture(
-    db.client as never, tournament as never, fixture as never, { ...fixture, ...change } as never, columns, 3, { confirmed },
+    db.client as never, tournament as never, fixture as never, { ...fixture, ...change } as never, columns, 3, confirmed ? { confirmed, postIds: ['p-1'] } : {},
   );
 
   it('leaves the posts scheduled, and notes what they were written from, when nothing changes', async () => {
@@ -117,5 +127,23 @@ describe('holding the posts of a changed game', () => {
 
     expect(db.tables.content_items!.map((row) => row.status)).toEqual(['posted', 'publishing', 'scheduled', 'failed', 'draft']);
     expect(db.tables.publish_jobs!.map((row) => row.error_code)).toEqual([null, 'SEND_UNCONFIRMED', 'SCREENING_REVIEW_REQUIRED']);
+  });
+
+  it('does not hold a post that starts sending while it is being held', async () => {
+    const db = filteringDb({
+      content_items: [{ id: 'p-1', account_id: 'acc-1', status: 'scheduled', deleted_at: null, prompt_context: written }],
+      publish_jobs: [{ id: 'j-1', account_id: 'acc-1', content_item_id: 'p-1', status: 'queued', error_code: null }],
+      platform_send_jobs: [], gbp_posts: [],
+    });
+    // The sender takes the post after it was read and before it is written.
+    const client = { from: (table: string) => {
+      if (table === 'publish_jobs') db.tables.content_items![0]!.status = 'publishing';
+      return db.client.from(table);
+    } };
+
+    await invalidateFixtureContent(client as never, 'acc-1', 'f-1');
+
+    expect(db.tables.content_items![0]!.status).toBe('publishing');
+    expect(db.tables.publish_jobs![0]!.status).toBe('queued');
   });
 });
