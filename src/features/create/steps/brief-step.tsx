@@ -97,10 +97,35 @@ export function BriefStep({
   const hasCampaignPlacements = contentType === 'event' || contentType === 'promotion';
   const placementKey = selectedPlacements.join('|');
 
-  // LinkedIn and Pinterest have no stories, so a story never offers them.
-  const availablePlatforms = creatablePlatformsForBrand(useAuth()?.features).filter(
-    (platform) => contentType !== 'story' || isMetaPlatform(platform),
-  );
+  // LinkedIn and Pinterest have no stories, so a post that is only a story never
+  // offers them, and the owner is told.
+  const brandPlatforms = creatablePlatformsForBrand(useAuth()?.features);
+  const wantsStory = hasCampaignPlacements && selectedPlacements.includes('story');
+  const storyOnly =
+    contentType === 'story' ||
+    (contentType === 'weekly_recurring' && (watch('placement') as 'feed' | 'story' | undefined) === 'story') ||
+    (wantsStory && !selectedPlacements.includes('feed'));
+  const availablePlatforms = brandPlatforms.filter((platform) => !storyOnly || isMetaPlatform(platform));
+  const feedOnlyNames = brandPlatforms
+    .filter((platform) => !isMetaPlatform(platform))
+    .map((platform) => PLATFORM_LABELS[platform]);
+  let storyNote: string | null = null;
+  if (feedOnlyNames.length) {
+    const many = feedOnlyNames.length > 1;
+    if (storyOnly) {
+      storyNote = `${feedOnlyNames.join(' and ')} ${many ? 'are' : 'is'} not available for stories.`;
+    } else if (wantsStory) {
+      storyNote = `${feedOnlyNames.join(' and ')} ${many ? 'get' : 'gets'} the feed post only, not the story.`;
+    }
+  }
+  const platformKey = selectedPlatforms.join('|');
+
+  useEffect(() => {
+    if (!storyOnly) return;
+    const current = platformKey.split('|').filter(Boolean) as CreatablePlatform[];
+    const kept = current.filter(isMetaPlatform);
+    if (kept.length !== current.length) setValue('platforms', kept, { shouldValidate: true });
+  }, [storyOnly, platformKey, setValue]);
 
   useEffect(() => {
     if (!isEventCampaign) return;
@@ -221,6 +246,7 @@ export function BriefStep({
             );
           })}
         </div>
+      {storyNote && <p className="mt-2 text-xs text-muted-foreground">{storyNote}</p>}
       {errors.platforms && (
         <p className="mt-1 text-sm text-destructive">{String(errors.platforms.message)}</p>
       )}

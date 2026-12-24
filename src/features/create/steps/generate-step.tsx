@@ -24,7 +24,8 @@ import { POST_NOW_SLOT_KEY } from '@/features/create/generation-context';
 import { isStoryAssetSelectable } from '@/features/create/media-attachment-selector';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PlatformBadge } from '@/components/ui/platform-badge';
-import { PLATFORM_LABELS, type CreatablePlatform } from '@/lib/platforms/registry';
+import { PLATFORM_LABELS, isMetaPlatform, type CreatablePlatform } from '@/lib/platforms/registry';
+import { POST_MESSAGES, hasTimePassed, metaFeedPostIssues } from '@/lib/publishing/post-rules';
 import { generateContent, regenerateWithModifier } from '@/app/actions/ai-generate';
 import { campaignSlotPlan, planCampaignJobs } from '@/features/create/steps/campaign-plan';
 import { GENERATION_BATCH_SIZE, selectNextGenerationBatch } from '@/features/create/steps/generation-batch';
@@ -481,6 +482,35 @@ export function GenerateStep({
   }
   const sendBlockers = [...new Set(sendProblems)];
 
+  // What would stop a Facebook or Instagram post being sent, shown on its card
+  // before approval. The server checks the same rules again.
+  const cardProblems = new Map<string, string[]>();
+  for (const slot of effectiveSlots) {
+    const sc = generatedSlotCopies.find((copy) => copy.slotKey === slot.key);
+    if (!sc || sc.status !== 'ready' || !sc.copy) continue;
+    const problems: string[] = [];
+    if (!isStorySchedule) {
+      const types = (sc.mediaIds ?? selectedMediaIds).map(
+        (id) => libraryItems?.find((item) => item.id === id)?.mediaType ?? 'image',
+      );
+      for (const platform of platforms.filter(isMetaPlatform)) {
+        const copy = sc.copy[platform];
+        if (!copy) continue;
+        const body = composePublishBody(platform, copy, {
+          ctaLinks: contentBrief.ctaLinks,
+          contentType: contentBrief.contentType,
+          ctaLabel: contentBrief.contentType === 'weekly_recurring' ? contentBrief.ctaLabel : undefined,
+        });
+        problems.push(...metaFeedPostIssues(platform, types, body).map((issue) => issue.message));
+      }
+    }
+    if (publishMode === 'schedule' && hasTimePassed(slotToIso(slot))) problems.push(POST_MESSAGES.timePassed);
+    if (problems.length) cardProblems.set(slot.key, [...new Set(problems)]);
+  }
+  const hasBlockedCard = generatedSlotCopies.some(
+    (sc) => sc.approved && sc.status === 'ready' && cardProblems.has(sc.slotKey),
+  );
+
   // Count ready / approved vs total
   const readyCount = generatedSlotCopies.filter(sc => sc.status === 'ready').length;
   const approvedCount = generatedSlotCopies.filter(sc => sc.approved && sc.status === 'ready' && sc.copy).length;
@@ -924,6 +954,14 @@ export function GenerateStep({
         </div>
       )}
 
+      {/* A draft reopened here may still carry a platform that has no stories. */}
+      {isStorySchedule && platforms.some(isSendPlatform) && (
+        <p className="text-sm text-muted-foreground">
+          {platforms.filter(isSendPlatform).map((platform) => PLATFORM_LABELS[platform]).join(' and ')}
+          {platforms.filter(isSendPlatform).length > 1 ? ' are' : ' is'} not available for stories.
+        </p>
+      )}
+
       {platformsWithoutCopy.length > 0 && (
         <div
           role="alert"
@@ -1102,6 +1140,18 @@ export function GenerateStep({
                   <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
                 )}
               </button>
+
+              {cardProblems.has(slot.key) && (
+                <ul
+                  role="alert"
+                  className="border-t px-4 py-2 text-xs"
+                  style={{ background: 'var(--c-orange-soft)', borderColor: 'var(--c-orange)', color: 'var(--c-ink)' }}
+                >
+                  {cardProblems.get(slot.key)!.map((problem) => (
+                    <li key={problem}>{problem}</li>
+                  ))}
+                </ul>
+              )}
 
               {/* Card body (collapsible) */}
               {isExpanded && (
@@ -1474,7 +1524,7 @@ export function GenerateStep({
                               type="button"
                               size="sm"
                               onClick={() => handleToggleApprove(slot.key, true)}
-                              disabled={isBusy || slotOverlayInvalid}
+                              disabled={isBusy || slotOverlayInvalid || cardProblems.has(slot.key)}
                             >
                               <Check className="size-3.5 mr-1.5" aria-hidden="true" /> Approve this post
                             </Button>
@@ -1523,6 +1573,7 @@ export function GenerateStep({
               blockStoryScheduling ||
               platformsWithoutCopy.length > 0 ||
               sendBlockers.length > 0 ||
+              hasBlockedCard ||
               (!isStorySchedule && isContextStale)
             }
             size="lg"
@@ -1550,6 +1601,7 @@ export function GenerateStep({
               blockStoryScheduling ||
               platformsWithoutCopy.length > 0 ||
               sendBlockers.length > 0 ||
+              hasBlockedCard ||
               (!isStorySchedule && isContextStale)
             }
             size="lg"
@@ -1578,6 +1630,7 @@ export function GenerateStep({
             selectedMediaIds={targetCopy?.mediaIds ?? selectedMediaIds}
             onMediaChange={(ids) => handleSlotMediaChange(mediaTargetSlot, ids)}
             onClose={() => setMediaTargetSlot(null)}
+            singleImage={platforms.some(isMetaPlatform)}
           />
         );
       })() : null}
@@ -1598,6 +1651,7 @@ interface SlotMediaModalProps {
   selectedMediaIds: string[];
   onMediaChange: (ids: string[]) => void;
   onClose: () => void;
+  singleImage: boolean;
 }
 
 function SlotMediaModal({
@@ -1609,6 +1663,7 @@ function SlotMediaModal({
   selectedMediaIds,
   onMediaChange,
   onClose,
+  singleImage,
 }: SlotMediaModalProps): React.JSX.Element | null {
   useEffect(() => {
     const handleKeydown = (event: KeyboardEvent) => {
@@ -1660,6 +1715,7 @@ function SlotMediaModal({
             onLibraryItemsChange={onLibraryItemsChange}
             selectedMediaIds={selectedMediaIds}
             onMediaChange={onMediaChange}
+            singleImage={singleImage}
           />
         </div>
         <footer className="flex justify-end gap-2 border-t border-border px-6 py-4">

@@ -5,6 +5,7 @@ import { unstable_rethrow } from 'next/navigation';
 
 import { validateMediaFile } from '@/lib/media/upload';
 import { requireAuthContext } from '@/lib/auth/server';
+import { assertEditable } from '@/lib/content/assert-editable';
 import { MEDIA_BUCKET } from '@/lib/constants';
 import { normaliseTags } from '@/lib/library/tags';
 import { isSchemaMissingError } from '@/lib/supabase/errors';
@@ -247,7 +248,7 @@ export async function attachMediaToContent(
     // Verify content item belongs to this account before modifying attachments
     const { data: item, error: itemError } = await supabase
       .from('content_items')
-      .select('id')
+      .select('id, status, deleted_at')
       .eq('id', contentItemId)
       .eq('account_id', accountId)
       .single();
@@ -256,6 +257,9 @@ export async function attachMediaToContent(
       if (itemError) logger.error('attachMediaToContent: post lookup failed', toLoggableError(itemError), { accountId, contentItemId });
       return { error: 'We could not find this post. Please start again from Create.' };
     }
+
+    const refusal = assertEditable(item as { status: string; deleted_at: string | null });
+    if (refusal) return { error: refusal };
 
     // Verify all media-library rows belong to this account. The attachment
     // table references media_library, not media_assets.

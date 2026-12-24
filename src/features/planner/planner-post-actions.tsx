@@ -110,9 +110,9 @@ export function CancelPostButton({ contentId }: CancelPostButtonProps): React.JS
   // component state.
   const handleUndo = async () => {
     try {
-      await restorePlannerContent({ contentId });
+      const restored = await restorePlannerContent({ contentId });
       router.refresh();
-      toast.success("Post restored", { description: "The post is back in your planner." });
+      toast.success("Post restored", { description: restored?.notice ?? "The post is back in your planner." });
     } catch {
       // A thrown server action reaches the browser as technical text: never show it.
       const message = "Please try again.";

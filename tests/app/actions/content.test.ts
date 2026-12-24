@@ -101,6 +101,9 @@ describe('createScheduledBatch', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.resetModules();
+    // Scheduling refuses a time that has passed, so the clock is set before the slots used here.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-05-01T08:00:00.000Z'));
 
     supabaseMock = createChainMock();
 
@@ -263,19 +266,17 @@ describe('createScheduledBatch', () => {
   it('creates publish_jobs for every content item in schedule mode', async () => {
     // 1. Draft lookup (.from('content_items').select('id').eq(...).eq(...).single())
     supabaseMock.enqueueResult({ data: { id: 'draft-1' }, error: null });
+    // Media ownership: Instagram needs a picture.
+    supabaseMock.enqueueResult({ data: [{ id: 'media-1', media_type: 'image' }], error: null });
     // 2. Campaign insert (.from('campaigns').insert(...).select('id').single())
     supabaseMock.enqueueResult({ data: { id: 'camp-1' }, error: null });
     // 3. Content items insert (.from('content_items').insert(...).select('id, platform'))
     //    — This ends with .select() not .single(), so we need the select to act as terminal.
     //    Override select to return the data for this specific call.
-    let selectCallCount = 0;
     (supabaseMock.mock as Record<string, unknown>).select = vi.fn((...args: unknown[]) => {
       supabaseMock.calls.push({ method: 'select', args });
-      selectCallCount++;
-      // Call 1: draft .select('id') — chain continues to .eq().eq().single()
-      // Call 2: campaign .select('id') — chain continues to .single()
-      // Call 3: content_items .select('id, platform') — this IS the terminal
-      if (selectCallCount === 3) {
+      // content_items .select('id, platform') is the terminal; other selects chain.
+      if (args[0] === 'id, platform') {
         return {
           data: [
             { id: 'ci-1', platform: 'facebook' },
@@ -313,7 +314,7 @@ describe('createScheduledBatch', () => {
       draftContentId: 'draft-1',
       contentType: 'event',
       brief: { title: 'Test Event', eventName: 'Test Event', platforms: ['facebook', 'instagram'], eventDate: '2026-06-15', eventTime: '19:00', placements: ['feed'] },
-      selectedMediaIds: [],
+      selectedMediaIds: ['media-1'],
       slotCopies: [
         {
           slotKey: 'slot-1',
@@ -760,34 +761,10 @@ describe('createScheduledBatch', () => {
     );
   });
 
-  it('does not reject a multi-image event feed post just because a story is included', async () => {
-    // The story row takes only the first asset, so the strict "exactly one
-    // image" story rule must not apply to a mixed batch, or a two-image feed
-    // post would write nothing at all.
+  it('refuses a feed post with two pictures, even beside a story', async () => {
+    // The sender carries one image, so a second one would silently never go out.
     supabaseMock.enqueueResult({ data: { id: 'draft-1' }, error: null });
-    supabaseMock.enqueueResult({ data: [{ id: 'media-1' }, { id: 'media-2' }], error: null });
-    supabaseMock.enqueueResult({
-      data: [{ id: 'media-1', media_type: 'image', derived_variants: { story: 'derived/media-1/story.jpg' } }],
-      error: null,
-    });
-    supabaseMock.enqueueResult({ data: { id: 'camp-1' }, error: null });
-    supabaseMock.enqueueResult({ data: [], error: null });
-
-    (supabaseMock.mock as Record<string, unknown>).select = vi.fn((...args: unknown[]) => {
-      supabaseMock.calls.push({ method: 'select', args });
-      if (args[0] === 'id, platform') {
-        return { data: [{ id: 'ci-1', platform: 'facebook' }, { id: 'ci-2', platform: 'facebook' }], error: null };
-      }
-      return supabaseMock.mock;
-    });
-    (supabaseMock.mock as Record<string, unknown>).upsert = vi.fn((...args: unknown[]) => {
-      supabaseMock.calls.push({ method: 'upsert', args });
-      return Promise.resolve({ error: null });
-    });
-    (supabaseMock.mock as Record<string, unknown>).delete = vi.fn((...args: unknown[]) => {
-      supabaseMock.calls.push({ method: 'delete', args });
-      return supabaseMock.mock;
-    });
+    supabaseMock.enqueueResult({ data: [{ id: 'media-1', media_type: 'image' }, { id: 'media-2', media_type: 'image' }], error: null });
 
     const { createScheduledBatch } = await import('@/app/actions/content');
 
@@ -809,13 +786,9 @@ describe('createScheduledBatch', () => {
       mode: 'schedule',
     });
 
-    expect(result.error).toBeUndefined();
-
-    const variantUpsert = supabaseMock.calls.find((call) => call.method === 'upsert');
-    const variants = variantUpsert?.args[0] as Array<Record<string, unknown>>;
-    // Feed keeps both images; the story takes only the first.
-    expect(variants[0]?.media_ids).toEqual(['media-1', 'media-2']);
-    expect(variants[1]?.media_ids).toEqual(['media-1']);
+    expect(result.error).toBe('Facebook and Instagram posts carry one image. Choose a single image, then try again.');
+    expect(supabaseMock.calls.some((call) => call.method === 'insert' || call.method === 'upsert')).toBe(false);
+    expect(enqueueAndDispatch).not.toHaveBeenCalled();
   });
 
   // -------------------------------------------------------------------------
@@ -879,9 +852,9 @@ describe('createScheduledBatch', () => {
 
   it('keeps the automatic date strip on imported event artwork (regression)', async () => {
     // The case that silently took the strip off a month of scheduled posts.
-    stubBatchChain(['media-1', 'media-2']);
+    stubBatchChain(['media-1']);
 
-    const result = await runEventBatch(['media-1', 'media-2']);
+    const result = await runEventBatch(['media-1']);
 
     expect(result.success).toBe(true);
     for (const row of variantRows()) {
@@ -889,14 +862,6 @@ describe('createScheduledBatch', () => {
       // No typed text: null means the worker prints the computed label.
       expect(row.banner_text_override).toBeNull();
     }
-  });
-
-  it('keeps the strip when the post mixes imported artwork with an uploaded image', async () => {
-    stubBatchChain(['media-1', 'media-2']);
-
-    await runEventBatch(['media-1', 'media-2']);
-
-    expect(variantRows().every((row) => row.banner_enabled === true)).toBe(true);
   });
 
   it('keeps the strip on an event post with no media at all', async () => {
@@ -1251,10 +1216,10 @@ describe('createScheduledBatch', () => {
     expect(result.error).toContain('Stories only support images.');
   });
 
-  it('gives the feed variant every image and the story variant only the first', async () => {
+  it('gives the feed and story variants the one chosen image', async () => {
     pinClockBeforeOfferEnds();
     supabaseMock.enqueueResult({ data: { id: 'draft-1' }, error: null }); // draft lookup
-    supabaseMock.enqueueResult({ data: [{ id: 'media-1' }, { id: 'media-2' }], error: null }); // ownership
+    supabaseMock.enqueueResult({ data: [{ id: 'media-1' }], error: null }); // ownership
     supabaseMock.enqueueResult({
       data: [{ id: 'media-1', media_type: 'image', derived_variants: { story: 'derived/media-1/story.jpg' } }],
       error: null,
@@ -1296,7 +1261,7 @@ describe('createScheduledBatch', () => {
         platforms: ['instagram'],
         placements: ['feed', 'story'],
       },
-      selectedMediaIds: ['media-1', 'media-2'],
+      selectedMediaIds: ['media-1'],
       slotCopies: [
         {
           slotKey: 'slot-1',
@@ -1320,7 +1285,7 @@ describe('createScheduledBatch', () => {
     expect(contentRows.map((row) => row.placement)).toEqual(['feed', 'story']);
 
     const variantRows = supabaseMock.calls.find((call) => call.method === 'upsert')?.args[0] as Array<Record<string, unknown>>;
-    expect(variantRows[0]?.media_ids).toEqual(['media-1', 'media-2']);
+    expect(variantRows[0]?.media_ids).toEqual(['media-1']);
     expect(variantRows[1]?.media_ids).toEqual(['media-1']);
 
     // Attachments are per content item, so the story item's attachments must
@@ -1332,7 +1297,6 @@ describe('createScheduledBatch', () => {
     })?.args[0] as Array<Record<string, unknown>>;
     expect(attachmentRows).toEqual([
       { content_item_id: 'ci-feed-ig', media_id: 'media-1', position: 0 },
-      { content_item_id: 'ci-feed-ig', media_id: 'media-2', position: 1 },
       { content_item_id: 'ci-story-ig', media_id: 'media-1', position: 0 },
     ]);
   });
@@ -1340,7 +1304,7 @@ describe('createScheduledBatch', () => {
   it('rejects a mixed batch whose first asset is a video', async () => {
     pinClockBeforeOfferEnds();
     supabaseMock.enqueueResult({ data: { id: 'draft-1' }, error: null }); // draft lookup
-    supabaseMock.enqueueResult({ data: [{ id: 'video-1' }, { id: 'media-2' }], error: null }); // ownership
+    supabaseMock.enqueueResult({ data: [{ id: 'video-1' }], error: null }); // ownership
     supabaseMock.enqueueResult({
       data: [{ id: 'video-1', media_type: 'video', derived_variants: { story: 'derived/video-1/story.mp4' } }],
       error: null,
@@ -1359,7 +1323,7 @@ describe('createScheduledBatch', () => {
         platforms: ['instagram'],
         placements: ['feed', 'story'],
       },
-      selectedMediaIds: ['video-1', 'media-2'],
+      selectedMediaIds: ['video-1'],
       slotCopies: [
         {
           slotKey: 'slot-1',
@@ -1378,7 +1342,7 @@ describe('createScheduledBatch', () => {
   it('rejects a mixed batch whose first asset has no story derivative', async () => {
     pinClockBeforeOfferEnds();
     supabaseMock.enqueueResult({ data: { id: 'draft-1' }, error: null }); // draft lookup
-    supabaseMock.enqueueResult({ data: [{ id: 'media-1' }, { id: 'media-2' }], error: null }); // ownership
+    supabaseMock.enqueueResult({ data: [{ id: 'media-1' }], error: null }); // ownership
     supabaseMock.enqueueResult({
       data: [{ id: 'media-1', media_type: 'image', derived_variants: {} }],
       error: null,
@@ -1397,7 +1361,7 @@ describe('createScheduledBatch', () => {
         platforms: ['instagram'],
         placements: ['feed', 'story'],
       },
-      selectedMediaIds: ['media-1', 'media-2'],
+      selectedMediaIds: ['media-1'],
       slotCopies: [
         {
           slotKey: 'slot-1',
@@ -1486,15 +1450,15 @@ describe('createScheduledBatch', () => {
   it('rolls back all created rows when enqueue fails mid-batch', async () => {
     // 1. Draft lookup
     supabaseMock.enqueueResult({ data: { id: 'draft-1' }, error: null });
+    // Media ownership: Instagram needs a picture.
+    supabaseMock.enqueueResult({ data: [{ id: 'media-1', media_type: 'image' }], error: null });
     // 2. Campaign insert
     supabaseMock.enqueueResult({ data: { id: 'camp-1' }, error: null });
 
     // Override select for content_items insert result
-    let selectCallCount = 0;
     (supabaseMock.mock as Record<string, unknown>).select = vi.fn((...args: unknown[]) => {
       supabaseMock.calls.push({ method: 'select', args });
-      selectCallCount++;
-      if (selectCallCount === 3) {
+      if (args[0] === 'id, platform') {
         return {
           data: [
             { id: 'ci-1', platform: 'facebook' },
@@ -1524,7 +1488,8 @@ describe('createScheduledBatch', () => {
     });
     (supabaseMock.mock as Record<string, unknown>).in = vi.fn((...args: unknown[]) => {
       supabaseMock.calls.push({ method: 'in', args });
-      return Promise.resolve({ error: null });
+      // The media ownership lookup chains on; the rollback deletes end here.
+      return (args[1] as string[]).includes('media-1') ? supabaseMock.mock : Promise.resolve({ error: null });
     });
 
     // Make the second enqueue call fail
@@ -1538,7 +1503,7 @@ describe('createScheduledBatch', () => {
       draftContentId: 'draft-1',
       contentType: 'event',
       brief: { title: 'Test Event', eventName: 'Test Event', platforms: ['facebook', 'instagram'], eventDate: '2026-06-15', eventTime: '19:00', placements: ['feed'] },
-      selectedMediaIds: [],
+      selectedMediaIds: ['media-1'],
       slotCopies: [
         {
           slotKey: 'slot-1',

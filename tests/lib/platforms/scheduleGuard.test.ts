@@ -154,7 +154,9 @@ describe('scheduling LinkedIn for a switched-on brand', () => {
   it('queues only the Facebook post from a mixed list', async () => {
     const { db } = recordingDb({ linkedIn: true });
 
-    await scheduleContentBatch(db, 'acc-1', linkedInBatch(['facebook', 'linkedin']));
+    const input = linkedInBatch(['facebook', 'linkedin']);
+    Object.assign(input.slotCopies[0].copy, { facebook: { body: 'Quiz on Monday.' } });
+    await scheduleContentBatch(db, 'acc-1', input);
 
     expect(enqueueAndDispatch.mock.calls.map(([job]) => (job as { platform: string }).platform)).toEqual(['facebook']);
   });

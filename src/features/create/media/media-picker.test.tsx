@@ -91,4 +91,22 @@ describe("<MediaPicker />", () => {
 
     expect(onLibraryItemsChange).not.toHaveBeenCalled();
   });
+
+  it("keeps one image when the post goes to Facebook or Instagram", () => {
+    const onMediaChange = vi.fn();
+
+    render(
+      <MediaPicker
+        accountId="acc-1"
+        selectedMediaIds={["earlier-asset"]}
+        onMediaChange={onMediaChange}
+        libraryItems={[]}
+        singleImage
+      />,
+    );
+
+    fireEvent.click(screen.getByText("simulate upload"));
+
+    expect(onMediaChange).toHaveBeenCalledWith(["new-asset"]);
+  });
 });

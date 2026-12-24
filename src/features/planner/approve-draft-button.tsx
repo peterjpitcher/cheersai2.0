@@ -13,7 +13,7 @@ interface ApproveDraftButtonProps {
   disableRefresh?: boolean;
   onApproved?: (result: { status: string; scheduledFor: string | null }) => void;
   /** Called before the approve action — use to auto-save unsaved edits. If it throws, approval is aborted. */
-  onBeforeApprove?: () => Promise<void>;
+  onBeforeApprove?: () => Promise<{ error: string } | void>;
 }
 
 export function ApproveDraftButton({ contentId, disableRefresh = false, onApproved, onBeforeApprove }: ApproveDraftButtonProps) {
@@ -27,10 +27,9 @@ export function ApproveDraftButton({ contentId, disableRefresh = false, onApprov
     const optimisticToastId = toast.info("Approving draft…", { durationMs: 1800 });
     startTransition(async () => {
       try {
-        if (onBeforeApprove) {
-          await onBeforeApprove();
-        }
-        const result = await approveDraftContent({ contentId });
+        // A reason from saving the edits is shown just as one from approving is.
+        const refused = onBeforeApprove ? await onBeforeApprove() : undefined;
+        const result = refused ?? (await approveDraftContent({ contentId }));
         toast.dismiss(optimisticToastId);
 
         if ("error" in result && result.error) {
@@ -39,7 +38,8 @@ export function ApproveDraftButton({ contentId, disableRefresh = false, onApprov
           return;
         }
 
-        const scheduledFor = result?.scheduledFor ? new Date(result.scheduledFor) : null;
+        if (!("status" in result)) return;
+        const scheduledFor = result.scheduledFor ? new Date(result.scheduledFor) : null;
 
         if (result?.status === "scheduled") {
           toast.success("Draft approved", {

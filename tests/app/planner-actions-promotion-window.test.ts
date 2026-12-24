@@ -24,6 +24,11 @@ vi.mock("next/cache", () => ({
 type QueryResult = { data?: unknown; error?: unknown };
 
 /** Answers each table's queries in order and records every update. */
+/** An update that asks for its rows gets one back unless the test queued otherwise. */
+function written(result: QueryResult, updating: boolean): QueryResult {
+  return updating && !result.error && result.data == null ? { ...result, data: [{ id: "row" }] } : result;
+}
+
 function createSupabaseMock(plan: Record<string, QueryResult[]>) {
   const cursors: Record<string, number> = {};
   const updates: Array<{ table: string; values: unknown }> = [];
@@ -37,15 +42,17 @@ function createSupabaseMock(plan: Record<string, QueryResult[]>) {
 
   function createBuilder(table: string): Record<string, unknown> {
     const builder: Record<string, unknown> = {};
+    let updating = false;
     for (const method of ["select", "eq", "in", "is", "neq", "gte", "lte", "order", "limit", "returns"]) {
       builder[method] = vi.fn(() => builder);
     }
     builder.update = vi.fn((values: unknown) => {
+      updating = true;
       updates.push({ table, values });
       return builder;
     });
     builder.maybeSingle = vi.fn(() => Promise.resolve(nextFor(table)));
-    builder.then = vi.fn((resolve, reject) => Promise.resolve(nextFor(table)).then(resolve, reject));
+    builder.then = vi.fn((resolve, reject) => Promise.resolve(written(nextFor(table), updating && table === "content_items")).then(resolve, reject));
     return builder;
   }
 

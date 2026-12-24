@@ -457,6 +457,7 @@ export default async function PlannerContentPage({
                 fileName: media.fileName,
               }))}
               placement={detail.placement}
+              platform={detail.platform}
               disabled={!isEditable}
               buttonLabel="Swap media"
               ariaLabel="Swap media"

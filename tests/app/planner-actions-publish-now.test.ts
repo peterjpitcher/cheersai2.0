@@ -40,6 +40,11 @@ interface RecordedCall {
  * A Supabase stand-in that answers each table's queries in order and records
  * every write, so a test can assert what would reach the database.
  */
+/** An update that asks for its rows gets one back unless the test queued otherwise. */
+function written(result: QueryResult, updating: boolean): QueryResult {
+  return updating && !result.error && result.data == null ? { ...result, data: [{ id: "row" }] } : result;
+}
+
 function createSupabaseMock(plan: Record<string, QueryResult[]>) {
   const cursors: Record<string, number> = {};
   const calls: RecordedCall[] = [];
@@ -72,7 +77,7 @@ function createSupabaseMock(plan: Record<string, QueryResult[]>) {
       return builder;
     });
     builder.maybeSingle = vi.fn(() => Promise.resolve(nextFor(table)));
-    builder.then = vi.fn((resolve, reject) => Promise.resolve(nextFor(table)).then(resolve, reject));
+    builder.then = vi.fn((resolve, reject) => Promise.resolve(written(nextFor(table), call.op === "update" && table === "content_items")).then(resolve, reject));
     return builder;
   }
 
@@ -298,7 +303,9 @@ describe("publishPlannerContentNow never sends a post twice", () => {
     const { supabase } = await publishNow(planFor("failed"));
 
     const jobUpdate = writes(supabase.calls).find((call) => call.table === "publish_jobs");
-    expect(jobUpdate?.filters).toContainEqual(["in", "status", ["queued", "failed", "held"]]);
+    // One job, and only while it is still as it was read.
+    expect(jobUpdate?.filters).toContainEqual(["eq", "id", "job-1"]);
+    expect(jobUpdate?.filters).toContainEqual(["eq", "status", "queued"]);
   });
 
   it("creates no second job when the worker takes the job between the check and the update", async () => {

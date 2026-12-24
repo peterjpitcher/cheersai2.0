@@ -31,6 +31,8 @@ interface MediaPickerProps {
    * wizard steps that look selected ids up in the parent's library.
    */
   onLibraryItemsChange?: Dispatch<SetStateAction<MediaAssetSummary[]>>;
+  /** One image only: Facebook and Instagram posts cannot carry more, or a video. */
+  singleImage?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -51,10 +53,12 @@ export function MediaPicker({
   accountId,
   libraryItems = [],
   onLibraryItemsChange,
+  singleImage = false,
 }: MediaPickerProps): React.JSX.Element {
   const [allItems, setAllItems] = useState<MediaAssetSummary[]>(libraryItems);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   // Apply a library change locally AND mirror it to the parent so both copies
   // stay in sync. The generate-step preview resolves selected media against the
@@ -77,7 +81,12 @@ export function MediaPicker({
   const handleUploadComplete = useCallback(
     async (item: MediaAssetSummary) => {
       applyLibraryChange((prev) => [item, ...prev]);
-      onMediaChange([...selectedMediaIds, item.id]);
+      if (singleImage && item.mediaType !== 'image') {
+        setNotice(`${item.fileName} is a video. It is in your library, but Facebook and Instagram posts take an image.`);
+        return;
+      }
+      setNotice(null);
+      onMediaChange(singleImage ? [item.id] : [...selectedMediaIds, item.id]);
 
       // Auto-tag with campaign name (D-13)
       if (campaignName?.trim()) {
@@ -91,7 +100,7 @@ export function MediaPicker({
         }
       }
     },
-    [selectedMediaIds, onMediaChange, campaignName, applyLibraryChange],
+    [selectedMediaIds, onMediaChange, campaignName, applyLibraryChange, singleImage],
   );
 
   // Handle selecting from library tab
@@ -100,17 +109,18 @@ export function MediaPicker({
       if (selectedMediaIds.includes(id)) {
         onMediaChange(selectedMediaIds.filter((mid) => mid !== id));
       } else {
-        onMediaChange([...selectedMediaIds, id]);
+        onMediaChange(singleImage ? [id] : [...selectedMediaIds, id]);
       }
     },
-    [selectedMediaIds, onMediaChange],
+    [selectedMediaIds, onMediaChange, singleImage],
   );
 
   const handleLibrarySelectionChange = useCallback(
     (ids: string[]) => {
-      onMediaChange(ids);
+      // The newest pick replaces the one before.
+      onMediaChange(singleImage ? ids.slice(-1) : ids);
     },
-    [onMediaChange],
+    [onMediaChange, singleImage],
   );
 
   // Remove a selected item
@@ -147,7 +157,11 @@ export function MediaPicker({
       {selectedItems.length > 0 && (
         <div className="space-y-2">
           <p className="text-xs font-medium text-muted-foreground">
-            {selectedItems.length} selected -- drag to reorder
+            {singleImage && selectedItems.length === 1
+              ? '1 selected'
+              : singleImage
+                ? `${selectedItems.length} selected. Choose a single image.`
+                : `${selectedItems.length} selected -- drag to reorder`}
           </p>
           <div className="flex flex-wrap gap-2">
             {selectedItems.map((item, index) => (
@@ -195,11 +209,17 @@ export function MediaPicker({
         </div>
       )}
 
+      {notice && (
+        <p role="alert" className="text-xs text-destructive">
+          {notice}
+        </p>
+      )}
+
       {/* Upload panel */}
       <MediaUploadPanel
         accountId={accountId}
         onUploadComplete={handleUploadComplete}
-        libraryItems={allItems}
+        libraryItems={singleImage ? allItems.filter((item) => item.mediaType === 'image') : allItems}
         onLibrarySelect={handleLibrarySelect}
         onLibrarySelectionChange={handleLibrarySelectionChange}
         onLibraryItemsChange={applyLibraryChange}

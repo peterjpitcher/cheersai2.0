@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import type { MediaAssetSummary } from "@/lib/library/data";
 import type { MediaAssetInput } from "@/lib/create/schema";
 import { MediaAttachmentSelector } from "@/features/create/media-attachment-selector";
+import { isMetaPlatform } from "@/lib/platforms/registry";
 
 interface PlannerContentMediaEditorProps {
   contentId: string;
@@ -19,6 +20,8 @@ interface PlannerContentMediaEditorProps {
   }>;
   mediaLibrary: MediaAssetSummary[];
   placement?: "feed" | "story";
+  /** Where the post goes: Facebook and Instagram posts carry one image. */
+  platform?: string | null;
   returnToPlannerAfterSave?: boolean;
   disableRouterRefresh?: boolean;
   onUpdated?: (contentId: string) => void;
@@ -30,6 +33,7 @@ export function PlannerContentMediaEditor({
   initialMedia,
   mediaLibrary,
   placement = "feed",
+  platform,
   returnToPlannerAfterSave = false,
   disableRouterRefresh = false,
   onUpdated,
@@ -49,6 +53,7 @@ export function PlannerContentMediaEditor({
   const [shouldReturnToPlanner, setShouldReturnToPlanner] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isStory = placement === "story";
+  const singleImage = !isStory && isMetaPlatform(platform);
   // Assets already on the post when the editor opened. These may since have been
   // hidden in the library, so they can be kept without passing the library-based
   // pre-checks — the server re-validates authoritatively.
@@ -187,11 +192,14 @@ export function PlannerContentMediaEditor({
         onLibraryUpdate={handleLibraryUpdate}
         emptyHint="Upload media to your Library and attach it here."
         placement={placement}
+        singleImage={singleImage}
       />
       <p className="text-xs text-muted-foreground">
         {isStory
           ? "Stories publish a single 9:16 image. We’ll use the story derivative automatically."
-          : "Posts require at least one attachment before publishing."}
+          : singleImage
+            ? "Facebook and Instagram posts carry one image."
+            : "Posts require at least one attachment before publishing."}
       </p>
       {error ? <p className="text-xs text-rose-500">{error}</p> : null}
       <div

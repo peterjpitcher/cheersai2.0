@@ -21,7 +21,7 @@ export function isPublishedJobStatus(status: unknown): boolean {
  * now: the live worker marks the job 'in_progress', the v2 handler 'publishing'.
  * Deleting such a post could leave a live post untracked or a send failing.
  */
-export const IN_FLIGHT_STATUSES: readonly string[] = ['publishing', 'in_progress'];
+export const IN_FLIGHT_STATUSES: readonly string[] = ['publishing', 'in_progress', 'uncertain'];
 
 export function isInFlightStatus(status: unknown): boolean {
   return typeof status === 'string' && IN_FLIGHT_STATUSES.includes(status);

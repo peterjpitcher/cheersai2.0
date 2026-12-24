@@ -5,6 +5,8 @@ import { unstable_rethrow } from 'next/navigation';
 import { DateTime } from 'luxon';
 
 import { requireAuthContext } from '@/lib/auth/server';
+import { assertEditable, claimForEdit, EDIT_REFUSALS, readPublishJobs } from '@/lib/content/assert-editable';
+import { getPublishReadinessIssues } from '@/lib/publishing/preflight';
 import { contentBriefSubmissionSchema } from '@/features/create/schemas/content-schemas';
 import { resolvePreviewCandidates } from '@/lib/library/data';
 import { getContentForCalendar } from '@/lib/content/queries';
@@ -327,18 +329,32 @@ export async function scheduleContent(
       return { error: 'Schedule date must be in the future' };
     }
 
-    const { error } = await supabase
+    const { data: post, error: postError } = await supabase
       .from('content_items')
-      .update({
-        scheduled_at: scheduledAt,
-        status: 'scheduled',
-        updated_at: new Date().toISOString(),
-      })
+      .select('status, deleted_at, platform, placement')
       .eq('id', contentId)
-      .eq('account_id', accountId);
+      .eq('account_id', accountId)
+      .maybeSingle<{ status: string; deleted_at: string | null; platform: CreatablePlatform; placement: 'feed' | 'story' | null }>();
+    if (postError || !post) {
+      return { error: CONTENT_MESSAGES.scheduleFailed };
+    }
+    const refusal = assertEditable({ ...post, jobs: await readPublishJobs(supabase, contentId) });
+    if (refusal) {
+      return { error: refusal };
+    }
+    const issues = await getPublishReadinessIssues({
+      supabase,
+      accountId,
+      contentId,
+      platform: post.platform,
+      placement: post.placement ?? 'feed',
+    });
+    if (issues.length) {
+      return { error: issues.map((issue) => issue.message).join(' ') };
+    }
 
-    if (error) {
-      return { error: error.message };
+    if (!(await claimForEdit(supabase, accountId, contentId, { scheduled_at: scheduledAt, status: 'scheduled' }))) {
+      return { error: EDIT_REFUSALS.changed };
     }
 
     revalidatePath('/planner');
@@ -365,17 +381,8 @@ export async function approveForQueue(
   try {
     const { supabase, accountId } = await requireEntitledContext('publish');
 
-    const { error } = await supabase
-      .from('content_items')
-      .update({
-        status: 'approved',
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', contentId)
-      .eq('account_id', accountId);
-
-    if (error) {
-      return { error: error.message };
+    if (!(await claimForEdit(supabase, accountId, contentId, { status: 'approved' }))) {
+      return { error: EDIT_REFUSALS.changed };
     }
 
     revalidatePath('/planner');

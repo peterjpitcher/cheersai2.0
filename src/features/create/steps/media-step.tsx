@@ -4,7 +4,7 @@ import { useCallback, type Dispatch, type SetStateAction } from 'react';
 import { ImagePlus } from 'lucide-react';
 
 import { MediaPicker } from '@/features/create/media/media-picker';
-import { CarouselUploader, type CarouselImage } from '@/features/create/carousel-uploader';
+import { isMetaPlatform } from '@/lib/platforms/registry';
 import type { MediaAssetSummary } from '@/lib/library/data';
 
 // ---------------------------------------------------------------------------
@@ -70,12 +70,16 @@ export function MediaStep({
     );
   }
 
+  const singleImage = platforms.some(isMetaPlatform);
+
   return (
     <div className="space-y-6">
       <div className="space-y-1">
         <h3 className="text-lg font-semibold text-foreground">Attach Media</h3>
         <p className="text-sm text-muted-foreground">
-          Add images or graphics to your content. Upload new files or select from your media library.
+          {singleImage
+            ? 'Add one image. Facebook and Instagram posts carry a single image. Upload a new file or select from your media library.'
+            : 'Add images or graphics to your content. Upload new files or select from your media library.'}
         </p>
       </div>
 
@@ -86,21 +90,8 @@ export function MediaStep({
         accountId={accountId}
         libraryItems={libraryItems}
         onLibraryItemsChange={onLibraryItemsChange}
+        singleImage={singleImage}
       />
-
-      {platforms.includes('instagram') && selectedMediaIds.length >= 2 && (
-        <div className="space-y-2">
-          <h4 className="text-sm font-medium text-foreground">Instagram Carousel Order</h4>
-          <p className="text-xs text-muted-foreground">
-            Drag to reorder images for your Instagram carousel post.
-          </p>
-          <CarouselUploader
-            images={selectedMediaIds.map((id) => ({ id, url: '' }))}
-            onChange={(imgs: CarouselImage[]) => onMediaChange(imgs.map((img) => img.id))}
-            maxImages={10}
-          />
-        </div>
-      )}
 
       {selectedMediaIds.length > 0 && (
         <p className="text-xs text-muted-foreground text-center">

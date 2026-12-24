@@ -34,6 +34,8 @@ interface MediaAttachmentSelectorProps {
    * accept a single ready image with a 1080x1920 derivative.
    */
   placement?: "feed" | "story";
+  /** One image only, for posts going to Facebook or Instagram. */
+  singleImage?: boolean;
 }
 
 /**
@@ -52,6 +54,10 @@ export function isStoryAssetSelectable(asset: MediaAssetSummary): boolean {
 
 function isFeedAssetSelectable(asset: MediaAssetSummary): boolean {
   return asset.processedStatus === "ready";
+}
+
+function isImageAssetSelectable(asset: MediaAssetSummary): boolean {
+  return isFeedAssetSelectable(asset) && asset.mediaType === "image";
 }
 
 function mergeSelections(existing: MediaAssetInput[], additions: MediaAssetInput[]) {
@@ -80,9 +86,11 @@ export function MediaAttachmentSelector({
   emptyHint = "Upload media in the Library to attach it here.",
   onLibraryUpdate,
   placement = "feed",
+  singleImage = false,
 }: MediaAttachmentSelectorProps) {
   const pinterest = useAuth()?.features?.pinterest === true;
   const isStoryPlacement = placement === "story";
+  const takesOneImage = isStoryPlacement || singleImage;
   const selectedIds = useMemo(() => new Set(selected.map((item) => item.assetId)), [selected]);
   const assetById = useMemo(() => new Map(assets.map((asset) => [asset.id, asset])), [assets]);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -187,7 +195,7 @@ export function MediaAttachmentSelector({
       // A story publishes exactly one image, and the grid appends each new pick,
       // so keep the most recent one rather than silently building a selection
       // the publish worker would reject.
-      const effectiveIds = isStoryPlacement ? nextIds.slice(-1) : nextIds;
+      const effectiveIds = takesOneImage ? nextIds.slice(-1) : nextIds;
       const next = effectiveIds.flatMap((assetId) => {
         const asset = assetById.get(assetId);
         const existing = existingById.get(assetId);
@@ -204,7 +212,7 @@ export function MediaAttachmentSelector({
       });
       onChange(next);
     },
-    [assetById, isStoryPlacement, onChange, selected],
+    [assetById, takesOneImage, onChange, selected],
   );
 
   const removeAsset = (assetId: string) => {
@@ -306,6 +314,10 @@ export function MediaAttachmentSelector({
         if (summary) {
           uploadedSummaries.push(summary);
           onLibraryUpdate?.((prev) => [summary, ...prev.filter((asset) => asset.id !== summary.id)]);
+          if (takesOneImage && summary.mediaType !== "image") {
+            errorMessage = `${file.name} is a video. It is in your library, but this post takes an image.`;
+            continue;
+          }
           selectionAdditions.push({
             assetId: summary.id,
             mediaType: summary.mediaType,
@@ -322,7 +334,7 @@ export function MediaAttachmentSelector({
     if (selectionAdditions.length) {
       // A story carries one image, so an upload replaces the selection rather
       // than adding to it.
-      const nextSelection = isStoryPlacement
+      const nextSelection = takesOneImage
         ? selectionAdditions.slice(-1)
         : mergeSelections(selected, selectionAdditions);
       if (nextSelection !== selected) {
@@ -364,7 +376,7 @@ export function MediaAttachmentSelector({
             ref={fileInputRef}
             type="file"
             accept={UPLOAD_ACCEPT}
-            multiple={!isStoryPlacement}
+            multiple={!takesOneImage}
             onChange={(event) => void handleFiles(event.target.files)}
             className="hidden"
           />
@@ -433,11 +445,14 @@ export function MediaAttachmentSelector({
         selectLabel="Attach"
         selectedLabel="Selected"
         getPreviewUrl={(asset) => asset.previewUrl ?? previewUrls.get(asset.id)}
-        isAssetSelectable={isStoryPlacement ? isStoryAssetSelectable : isFeedAssetSelectable}
+        isAssetSelectable={
+          isStoryPlacement ? isStoryAssetSelectable : singleImage ? isImageAssetSelectable : isFeedAssetSelectable
+        }
         getUnavailableLabel={(asset) => {
           if (asset.processedStatus === "skipped") return "Unsupported";
           if (asset.processedStatus !== "ready") return "Processing";
           if (isStoryPlacement && asset.mediaType !== "image") return "Not for stories";
+          if (singleImage && asset.mediaType !== "image") return "Images only";
           if (isStoryPlacement && !isStoryAssetSelectable(asset)) return "No story crop";
           return null;
         }}

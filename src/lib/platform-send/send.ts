@@ -597,6 +597,15 @@ async function sendOne(ctx: RunContext, { job: found, sender }: DueJob): Promise
     { unchangedSince: job.updated_at },
   );
   if (!claimed) return;
+
+  // Deleted while it was being claimed: give the claim back before any request.
+  // An unreadable post is not sent either.
+  const after = await readItems(ctx, [job.content_item_id]);
+  const post = after?.get(job.content_item_id);
+  if (!post || post.deleted_at) {
+    await transition(ctx, job, 'sending', { state: 'pending', claimed_at: null, attempts: job.attempts });
+    return;
+  }
   await audit(ctx, job, 'publish_attempt', { attempts });
 
   let result: SendResult;

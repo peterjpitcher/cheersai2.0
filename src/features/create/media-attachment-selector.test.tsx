@@ -179,3 +179,28 @@ describe("MediaAttachmentSelector story placement", () => {
     expect(onChange.mock.calls.at(-1)?.[0]).toHaveLength(2);
   });
 });
+
+describe("MediaAttachmentSelector for a Facebook or Instagram post", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("keeps the newest pick only and will not select a video", () => {
+    const onChange = vi.fn();
+    render(
+      <MediaAttachmentSelector
+        assets={[asset(), asset({ id: "m2" })]}
+        selected={[{ assetId: "m1", mediaType: "image" }]}
+        onChange={onChange}
+        label="Attachments"
+        singleImage
+      />,
+    );
+
+    pickerGridProps.current?.onSelectionChange?.(["m1", "m2"]);
+
+    expect(onChange.mock.calls[0][0].map((item: MediaAssetInput) => item.assetId)).toEqual(["m2"]);
+    expect(pickerGridProps.current?.isAssetSelectable?.(asset({ mediaType: "video" }))).toBe(false);
+    expect(pickerGridProps.current?.isAssetSelectable?.(asset())).toBe(true);
+  });
+});

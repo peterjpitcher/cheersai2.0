@@ -13,7 +13,6 @@ import { evaluateTemporalDrift, type TemporalDriftResult } from "@/lib/publishin
 import { requireAuthContext } from "@/lib/auth/server";
 import { DEFAULT_TIMEZONE } from "@/lib/constants";
 import { beforePromotionWindow, promotionWindowMessage, storedPromotionWindow } from "@/lib/management-app/promotion-window";
-import { BANNER_EDITABLE_STATUSES } from "@/lib/scheduling/banner-config";
 import { validateBannerText } from "@/lib/banner/text";
 import { listMediaAssets } from "@/lib/library/data";
 import { isSchemaMissingError } from "@/lib/supabase/errors";
@@ -31,6 +30,23 @@ import { retryPlatformSendJob } from '@/lib/platform-send/data';
 import { isSendPlatform } from '@/lib/platform-send/model';
 import { sendMediaProblem } from '@/lib/publishing/send-media';
 import { readSendJobForSchedule } from '@/lib/platform-send/planner';
+import {
+  assertEditable,
+  claimForEdit,
+  EDIT_REFUSALS,
+  EDITABLE_CONTENT_STATUSES,
+  readPublishJobs,
+  SENDING_JOB_STATUSES,
+  SENT_JOB_STATUSES,
+  sendingRefusal,
+  UNCONFIRMED_LEFT_ERROR_CODE,
+  UNSENT_JOB_STATUSES,
+  type PublishJobState,
+} from '@/lib/content/assert-editable';
+import { ID_CHUNK, postIdsWithSentJobs } from '@/lib/content/sent-posts';
+import { jobToRearm, rearmPublishJob } from '@/lib/content/publish-job-rearm';
+import { hasTimePassed, metaCaptionLimitIssues, metaFeedMediaIssues, POST_MESSAGES } from '@/lib/publishing/post-rules';
+import { isMetaPlatform } from '@/lib/platforms/registry';
 
 const logger = createLogger("planner");
 
@@ -122,9 +138,53 @@ const SCHEDULE_USER_MESSAGES = new Set([
 
 const JOB_BEING_SENT_MESSAGE = "This post is being sent right now. Wait a minute, then check the planner.";
 
+const APPROVE_PAST_TIME = `${POST_MESSAGES.timePassed} Move the post, then approve it.`;
+const RESTORED_AS_DRAFT = `Its time has passed, so it came back as a draft. Choose a new time, then approve it.`;
+/** The sender's code for a job it refused because the post was hidden or a draft. */
+const REFUSED_JOB_CODE = "CONTENT_NOT_PUBLISHABLE";
+/** Trashed posts read at a time. */
+const TRASH_PAGE = 500;
+/** Statuses a post may be deleted from: anything but one being sent. */
+const DELETABLE_CONTENT_STATUSES = [...EDITABLE_CONTENT_STATUSES, "review", "approved", "posted", "published"];
+
+/**
+ * Why the post may not be changed right now, reading whichever jobs its
+ * platform uses. Throws when a lookup fails, so nothing is written blind.
+ */
+async function editRefusal({
+  supabase,
+  accountId,
+  contentId,
+  content,
+}: {
+  supabase: SupabaseClient;
+  accountId: string;
+  contentId: string;
+  content: { status: string; deleted_at?: string | null; platform?: string | null };
+}): Promise<string | null> {
+  if (isSendPlatform(content.platform as Platform)) {
+    const basic = assertEditable(content);
+    if (basic) return basic;
+    const { refusal } = await readSendJobForSchedule(accountId, contentId, supabase);
+    return refusal;
+  }
+  return assertEditable({ ...content, jobs: await readPublishJobs(supabase, contentId) });
+}
+
+/** After a write: did the sender take the post while it was being saved? */
+async function sendStartedSince(
+  args: Parameters<typeof editRefusal>[0],
+): Promise<boolean> {
+  if (isSendPlatform(args.content.platform as Platform)) {
+    const { refusal } = await readSendJobForSchedule(args.accountId, args.contentId, args.supabase);
+    return Boolean(refusal);
+  }
+  const jobs = await readPublishJobs(args.supabase, args.contentId);
+  return jobs.some((job) => SENDING_JOB_STATUSES.includes(job.status) || SENT_JOB_STATUSES.includes(job.status));
+}
+
 const SLOT_INCREMENT_MINUTES = 30;
 const MINUTES_PER_DAY = 24 * 60;
-const MEDIA_EDITABLE_STATUSES = new Set<string>(BANNER_EDITABLE_STATUSES);
 const FAILURE_NOTIFICATION_CATEGORIES = [
   "publish_failed",
   "story_publish_failed",
@@ -132,14 +192,6 @@ const FAILURE_NOTIFICATION_CATEGORIES = [
   "story_publish_retry",
   "publish_failed_immediate",
 ] as const;
-
-/**
- * Job statuses approval may put back in the queue. A draft can carry a job
- * that was stopped when it went back to draft (screening changed, brand
- * offboarded, or refused by the publish worker). A succeeded or in-progress
- * job is left alone so a post is never sent twice.
- */
-const REARMABLE_JOB_STATUSES = ["queued", "failed", "held"] as const;
 
 /**
  * The fields that put a publish job back in the queue for a new time. The old
@@ -270,7 +322,7 @@ export async function approveDraftContent(payload: unknown) {
 
   const { data: content, error } = await supabase
     .from("content_items")
-    .select("id, status, scheduled_for, account_id, placement, platform")
+    .select("id, status, scheduled_for, account_id, placement, platform, deleted_at")
     .eq("id", contentId)
     .eq("account_id", accountId)
     .maybeSingle<{
@@ -280,6 +332,7 @@ export async function approveDraftContent(payload: unknown) {
       account_id: string;
       placement: "feed" | "story" | null;
       platform: Platform;
+      deleted_at: string | null;
     }>();
 
   if (error) {
@@ -290,11 +343,20 @@ export async function approveDraftContent(payload: unknown) {
     throw new Error("Content item not found");
   }
 
+  if (content.deleted_at) {
+    return { error: EDIT_REFUSALS.deleted } as const;
+  }
+
   // A platform this brand may not publish to (switched off, or not built yet):
   // leave the post as it is.
   if (content.status !== "draft" || isBlockedPlatform(content.platform, features)) {
     revalidatePath("/planner");
     return { status: content.status, scheduledFor: content.scheduled_for ?? null } as const;
+  }
+
+  // Approving a post whose time has gone would send it at once.
+  if (content.scheduled_for && hasTimePassed(content.scheduled_for)) {
+    return { error: APPROVE_PAST_TIME } as const;
   }
 
   const readinessIssues = await getPublishReadinessIssues({
@@ -322,40 +384,38 @@ export async function approveDraftContent(payload: unknown) {
   // queue at the approved time, or the post would sit "scheduled" and never go.
   // The jobs are read before anything is written, so a failed lookup leaves
   // the draft as it was and pressing approve again simply retries.
-  const { data: existingJobs, error: existingJobsError } = await supabase
-    .from("publish_jobs")
-    .select("id, status")
-    .eq("content_item_id", contentId)
-    .returns<Array<{ id: string; status: string }>>();
-
-  if (existingJobsError) {
-    throw existingJobsError;
+  const jobs = await readPublishJobs(supabase, contentId);
+  // A draft whose job is under way or done must not be armed, or reported as scheduled.
+  const jobRefusal = assertEditable({ status: content.status, jobs });
+  if (jobRefusal) {
+    return { error: jobRefusal } as const;
   }
-
-  const jobs = existingJobs ?? [];
-  const allRearmable = jobs.every((job) => (REARMABLE_JOB_STATUSES as readonly string[]).includes(job.status));
+  const target = jobToRearm(jobs);
 
   // The post becomes "scheduled" before its job is armed: the publish worker
   // refuses a job whose post is not scheduled (CONTENT_NOT_PUBLISHABLE).
-  const { error: updateError } = await supabase
+  const { data: approved, error: updateError } = await supabase
     .from("content_items")
     .update({ status: "scheduled", updated_at: nowIso })
-    .eq("id", contentId);
+    .eq("id", contentId)
+    .eq("account_id", accountId)
+    .eq("status", "draft")
+    .is("deleted_at", null)
+    .select("id");
 
   if (updateError) {
     throw updateError;
   }
+  if (!approved?.length) {
+    return { error: EDIT_REFUSALS.changed } as const;
+  }
 
+  let taken = false;
   try {
-    if (jobs.length && allRearmable) {
-      const { error: rearmError } = await supabase
-        .from("publish_jobs")
-        .update(rearmedPublishJobFields((scheduledFor ?? new Date()).toISOString(), nowIso))
-        .in("id", jobs.map((job) => job.id));
-
-      if (rearmError) {
-        throw rearmError;
-      }
+    if (target) {
+      // No row means the sender has the job, so the post stays as it is.
+      const dueIso = (scheduledFor ?? new Date()).toISOString();
+      taken = !(await rearmPublishJob(supabase, target, rearmedPublishJobFields(dueIso, nowIso)));
     } else if (!jobs.length) {
       const { data: variantRow, error: variantError } = await supabase
         .from("content_variants")
@@ -377,6 +437,7 @@ export async function approveDraftContent(payload: unknown) {
         contentItemId: contentId,
         accountId,
         platform: content.platform,
+        placement: content.placement ?? "feed",
         scheduledAt: scheduledFor ?? new Date(),
       });
     }
@@ -388,11 +449,15 @@ export async function approveDraftContent(payload: unknown) {
       .from("content_items")
       .update({ status: "draft", updated_at: new Date().toISOString() })
       .eq("id", contentId)
-      .eq("account_id", accountId);
+      .eq("account_id", accountId)
+      .eq("status", "scheduled");
     if (revertError) {
       console.error("[planner] could not put a post back to draft after a failed approval", revertError);
     }
     throw armError;
+  }
+  if (taken) {
+    return { error: EDIT_REFUSALS.sending } as const;
   }
 
   return announceApproval(supabase, accountId, contentId, scheduledFor ? scheduledFor.toISOString() : null);
@@ -452,14 +517,20 @@ async function approveAppSentPost({
     return { error: refusal } as const;
   }
 
-  const { error: updateError } = await supabase
+  const { data: approved, error: updateError } = await supabase
     .from("content_items")
     .update({ status: "scheduled", scheduled_for: scheduledIso ?? nowIso, updated_at: nowIso })
     .eq("id", contentId)
-    .eq("account_id", accountId);
+    .eq("account_id", accountId)
+    .eq("status", "draft")
+    .is("deleted_at", null)
+    .select("id");
 
   if (updateError) {
     throw updateError;
+  }
+  if (!approved?.length) {
+    return { error: EDIT_REFUSALS.changed } as const;
   }
 
   if (job?.state === "failed") {
@@ -560,58 +631,103 @@ export async function deletePlannerContent(payload: unknown) {
       ok: true as const,
       contentId,
       deletedAt: content.deleted_at,
+      posted: content.status === "posted" || content.status === "published",
     };
   }
 
-  // LinkedIn and Pinterest have no publish job: the send job says whether it is out, or may be.
+  // A post that is being sent cannot be taken back by any button. A sent one
+  // can be hidden, but not "cancelled". LinkedIn and Pinterest have no publish
+  // job: their send job says whether the post is out, or may be.
+  let posted = content.status === "posted" || content.status === "published";
+  // Jobs that may record a send, so are never removed with the post.
+  let recordIds: string[] = [];
   if (isSendPlatform(content.platform)) {
+    if (content.status === "publishing") {
+      return { error: EDIT_REFUSALS.sending } as const;
+    }
     const { job, refusal } = await readSendJobForSchedule(accountId, contentId, supabase);
-    // A post being sent cannot be taken back by any button. A sent or unconfirmed
-    // one cannot be "cancelled", but can still be moved to the trash.
     if (refusal && (onlyIfUnpublished || job?.state === "sending")) {
       return { error: refusal } as const;
     }
+    posted = posted || job?.state === "sent";
+  } else {
+    const jobs = await readPublishJobs(supabase, contentId);
+    const refusal = sendingRefusal(jobs) ?? (content.status === "publishing" ? EDIT_REFUSALS.sending : null);
+    if (refusal) {
+      return { error: refusal } as const;
+    }
+    recordIds = jobs.filter((job) => job.error_code === UNCONFIRMED_LEFT_ERROR_CODE).map((job) => job.id);
+    posted = posted || jobs.some((job) => SENT_JOB_STATUSES.includes(job.status));
   }
-
-  if (onlyIfUnpublished) {
-    // A page opened earlier can still show the button after the worker has
-    // started, so check the post and its jobs now, not what the page showed.
-    if (["publishing", "posted"].includes(content.status)) {
-      return { error: "This post is being published or has already gone out, so it can no longer be cancelled." } as const;
-    }
-    const { data: activeJobs, error: activeJobsError } = await supabase
-      .from("publish_jobs")
-      .select("id")
-      .eq("content_item_id", contentId)
-      .in("status", ["in_progress", "succeeded"])
-      .limit(1)
-      .returns<Array<{ id: string }>>();
-    if (activeJobsError) {
-      throw activeJobsError;
-    }
-    if (activeJobs?.length) {
-      return { error: "This post is being sent right now, so it can no longer be cancelled." } as const;
-    }
+  if (onlyIfUnpublished && posted) {
+    return { error: EDIT_REFUSALS.sent } as const;
   }
 
   const deletedAtIso = new Date().toISOString();
 
-  const { error: updateError } = await supabase
+  const { data: deletedRows, error: updateError } = await supabase
     .from("content_items")
     .update({ deleted_at: deletedAtIso, updated_at: deletedAtIso })
-    .eq("id", contentId);
+    .eq("id", contentId)
+    .eq("account_id", accountId)
+    .in("status", onlyIfUnpublished ? [...EDITABLE_CONTENT_STATUSES] : DELETABLE_CONTENT_STATUSES)
+    .is("deleted_at", null)
+    .select("id");
 
   if (updateError) {
     throw updateError;
   }
+  if (!deletedRows?.length) {
+    return { error: EDIT_REFUSALS.changed } as const;
+  }
 
-  const { error: jobError } = await supabase
+  // Only jobs that have sent nothing go. The record of a sent post is kept.
+  let removal = supabase
     .from("publish_jobs")
     .delete()
-    .eq("content_item_id", contentId);
+    .eq("content_item_id", contentId)
+    .in("status", [...UNSENT_JOB_STATUSES]);
+  if (recordIds.length) {
+    removal = removal.not("id", "in", `(${recordIds.join(",")})`);
+  }
+  const { error: jobError } = await removal;
 
   if (jobError) {
     throw jobError;
+  }
+
+  // The sender may have taken the post between the read and the delete: then it
+  // is going out, so it is put back.
+  const putBack = async (): Promise<void> => {
+    const { error: undoError } = await supabase
+      .from("content_items")
+      .update({ deleted_at: null, updated_at: new Date().toISOString() })
+      .eq("id", contentId)
+      .eq("account_id", accountId);
+    if (undoError) {
+      throw undoError;
+    }
+  };
+  if (isSendPlatform(content.platform)) {
+    const { job } = await readSendJobForSchedule(accountId, contentId, supabase);
+    if (job?.state === "sending" || (onlyIfUnpublished && job?.state === "sent")) {
+      await putBack();
+      return { error: job.state === "sent" ? EDIT_REFUSALS.sent : EDIT_REFUSALS.sending } as const;
+    }
+  } else {
+    const remaining = await readPublishJobs(supabase, contentId);
+    if (sendingRefusal(remaining)) {
+      await putBack();
+      // The sender may have refused the post while it was hidden: queue it again.
+      const after = await readPublishJobs(supabase, contentId);
+      const refused = after.find((job) => job.status === "failed" && job.error_code === REFUSED_JOB_CODE);
+      if (refused && content.status !== "publishing" && !sendingRefusal(after)) {
+        const dueIso = content.scheduled_for ?? new Date().toISOString();
+        await rearmPublishJob(supabase, refused, rearmedPublishJobFields(dueIso, new Date().toISOString()));
+        return { error: EDIT_REFUSALS.changed } as const;
+      }
+      return { error: sendingRefusal(after) ?? EDIT_REFUSALS.sending } as const;
+    }
   }
 
   const tournamentId = await syncTournamentFixtureGeneratedState({
@@ -645,6 +761,7 @@ export async function deletePlannerContent(payload: unknown) {
     ok: true as const,
     contentId,
     deletedAt: deletedAtIso,
+    posted,
   };
 }
 
@@ -675,6 +792,11 @@ export async function archivePlannerFailure(payload: unknown) {
 
   if (content.status !== "failed") {
     throw new Error("Only failed posts can be archived from this action.");
+  }
+
+  const unanswered = sendingRefusal(await readPublishJobs(supabase, contentId));
+  if (unanswered) {
+    return { error: unanswered } as const;
   }
 
   const nowIso = new Date().toISOString();
@@ -762,10 +884,10 @@ export async function updatePlannerContentMedia(payload: unknown) {
 
   const { data: content, error: fetchError } = await supabase
     .from("content_items")
-    .select("id, account_id, placement, status, platform")
+    .select("id, account_id, placement, status, platform, deleted_at")
     .eq("id", contentId)
     .eq("account_id", accountId)
-    .maybeSingle<{ id: string; account_id: string; placement: "feed" | "story"; status: string; platform: string | null }>();
+    .maybeSingle<{ id: string; account_id: string; placement: "feed" | "story"; status: string; platform: string | null; deleted_at: string | null }>();
 
   if (fetchError) {
     throw fetchError;
@@ -775,8 +897,9 @@ export async function updatePlannerContentMedia(payload: unknown) {
     throw new Error("Content item not found");
   }
 
-  if (!MEDIA_EDITABLE_STATUSES.has(content.status)) {
-    throw new Error("This post can no longer be edited.");
+  const refusal = await editRefusal({ supabase, accountId, contentId, content });
+  if (refusal) {
+    return { error: refusal };
   }
 
   const mediaIds = Array.from(new Set(media.map((item) => item.assetId)));
@@ -846,6 +969,11 @@ export async function updatePlannerContentMedia(payload: unknown) {
     }
   }
 
+  if (content.placement !== "story" && isMetaPlatform(content.platform as Platform)) {
+    const [issue] = metaFeedMediaIssues(mediaIds.map((id) => assetById.get(id)?.media_type));
+    if (issue) return { error: issue.message };
+  }
+
   let canWriteAttachments = true;
   const { data: libraryRows, error: libraryError } = await supabase
     .from("media_library")
@@ -865,6 +993,10 @@ export async function updatePlannerContentMedia(payload: unknown) {
   const librarySet = new Set((libraryRows ?? []).map((row) => row.id));
   if (canWriteAttachments && newlyAttachedIds.some((id) => !librarySet.has(id))) {
     throw new Error("Some media assets are not ready for planner attachments.");
+  }
+
+  if (!(await claimForEdit(supabase, accountId, contentId))) {
+    return { error: EDIT_REFUSALS.changed };
   }
 
   const { error: variantError } = await supabase
@@ -914,18 +1046,12 @@ export async function updatePlannerContentMedia(payload: unknown) {
     }
   }
 
-  const nowIso = new Date().toISOString();
-  const { error: updateError } = await supabase
-    .from("content_items")
-    .update({ updated_at: nowIso })
-    .eq("id", contentId);
-
-  if (updateError) {
-    throw updateError;
-  }
-
   // Banners are derived at publish time, so changing media no longer requires
   // resetting any persisted banner state.
+
+  if (await sendStartedSince({ supabase, accountId, contentId, content })) {
+    return { error: EDIT_REFUSALS.startedWhileSaving };
+  }
 
   revalidatePath(`/planner/${contentId}`);
   revalidatePath("/planner");
@@ -978,55 +1104,104 @@ export async function restorePlannerContent(payload: unknown) {
       ok: true as const,
       status: content.status,
       scheduledFor: content.scheduled_for ?? null,
+      notice: null,
     };
   }
 
   const nowIso = new Date().toISOString();
 
-  const { error: updateError } = await supabase
+  // A restored post must not go out late or half ready: anything that would be
+  // queued again is checked first, and comes back as a draft if it cannot go.
+  // Every lookup happens before the write, so a failed one changes nothing.
+  let status: string = content.status;
+  let notice: string | null = null;
+  let jobs: PublishJobState[] = [];
+  // Whether a job may be queued again: never for a post being sent, sent or unanswered.
+  let mayQueue = false;
+  if (content.status === "scheduled" || content.status === "queued") {
+    let sent = false;
+    if (isSendPlatform(content.platform)) {
+      const { job } = await readSendJobForSchedule(accountId, contentId, supabase);
+      sent = job?.state === "sent" || job?.state === "sending" || job?.state === "uncertain";
+    } else {
+      jobs = await readPublishJobs(supabase, contentId);
+      sent = Boolean(sendingRefusal(jobs)) || jobs.some(
+        (job) => SENT_JOB_STATUSES.includes(job.status) || job.error_code === UNCONFIRMED_LEFT_ERROR_CODE,
+      );
+    }
+    if (!sent) {
+      if (content.scheduled_for && hasTimePassed(content.scheduled_for)) {
+        status = "draft";
+        notice = RESTORED_AS_DRAFT;
+      } else {
+        const issues = await getPublishReadinessIssues({
+          supabase,
+          accountId,
+          contentId,
+          platform: content.platform as CreatablePlatform,
+          placement: content.placement ?? "feed",
+          alreadyApproved: true,
+        });
+        if (issues.length) {
+          status = "draft";
+          notice = `It came back as a draft. ${issues.map((issue) => issue.message).join(" ")}`;
+        } else {
+          mayQueue = !isSendPlatform(content.platform);
+        }
+      }
+    }
+  }
+
+  const { data: restoredRows, error: updateError } = await supabase
     .from("content_items")
-    .update({ deleted_at: null, updated_at: nowIso })
-    .eq("id", contentId);
+    .update({ deleted_at: null, updated_at: nowIso, ...(status === content.status ? {} : { status }) })
+    .eq("id", contentId)
+    .eq("account_id", accountId)
+    .eq("status", content.status)
+    .not("deleted_at", "is", null)
+    .select("id");
 
   if (updateError) {
     throw updateError;
   }
+  if (!restoredRows?.length) {
+    throw new Error(EDIT_REFUSALS.changed);
+  }
 
-  if ((content.status === "scheduled" || content.status === "publishing") && !isSendPlatform(content.platform)) {
-    const { data: existingJob } = await supabase
-      .from("publish_jobs")
+  // A job left behind goes back in the queue; one is made only if there is none.
+  const queueing = mayQueue && status === "scheduled";
+  const leftover = queueing ? jobToRearm(jobs) : null;
+  if (leftover) {
+    const dueIso = content.scheduled_for ?? nowIso;
+    if (!(await rearmPublishJob(supabase, leftover, rearmedPublishJobFields(dueIso, nowIso)))) {
+      notice = EDIT_REFUSALS.sending;
+    }
+  } else if (queueing && !jobs.length) {
+    const { data: variantRow, error: variantError } = await supabase
+      .from("content_variants")
       .select("id")
       .eq("content_item_id", contentId)
-      .is("resolved_at", null)
+      .order("updated_at", { ascending: false })
       .limit(1)
-      .maybeSingle();
+      .maybeSingle<{ id: string }>();
 
-    if (!existingJob) {
-      const { data: variantRow, error: variantError } = await supabase
-        .from("content_variants")
-        .select("id")
-        .eq("content_item_id", contentId)
-        .order("updated_at", { ascending: false })
-        .limit(1)
-        .maybeSingle<{ id: string }>();
-
-      if (variantError) {
-        throw variantError;
-      }
-
-      if (!variantRow) {
-        throw new Error("Variant missing for content item");
-      }
-
-      const scheduledFor = content.scheduled_for ? new Date(content.scheduled_for) : null;
-
-      await enqueueAndDispatch({
-        contentItemId: contentId,
-        accountId,
-        platform: content.platform,
-        scheduledAt: scheduledFor ?? new Date(),
-      });
+    if (variantError) {
+      throw variantError;
     }
+
+    if (!variantRow) {
+      throw new Error("Variant missing for content item");
+    }
+
+    const scheduledFor = content.scheduled_for ? new Date(content.scheduled_for) : null;
+
+    await enqueueAndDispatch({
+      contentItemId: contentId,
+      accountId,
+      platform: content.platform,
+      placement: content.placement ?? "feed",
+      scheduledAt: scheduledFor ?? new Date(),
+    });
   }
 
   const tournamentId = await syncTournamentFixtureGeneratedState({
@@ -1058,9 +1233,26 @@ export async function restorePlannerContent(payload: unknown) {
 
   return {
     ok: true as const,
-    status: content.status,
+    status,
     scheduledFor: content.scheduled_for ?? null,
+    notice,
   };
+}
+
+const KEPT_POST_MESSAGE =
+  "This post has already gone out, so its record is kept. It stays where it was posted.";
+
+/** Trashed posts that went out, or may have: these are never deleted for good. */
+async function keptPostIds(
+  supabase: SupabaseClient,
+  accountId: string,
+  rows: Array<{ id: string; status: string }>,
+): Promise<Set<string>> {
+  const kept = new Set(
+    rows.filter((row) => ["posted", "published", "publishing"].includes(row.status)).map((row) => row.id),
+  );
+  for (const id of await postIdsWithSentJobs(supabase, rows.map((row) => row.id), accountId)) kept.add(id);
+  return kept;
 }
 
 export async function permanentlyDeletePlannerContent(payload: unknown) {
@@ -1069,7 +1261,7 @@ export async function permanentlyDeletePlannerContent(payload: unknown) {
 
   const { data: content, error: contentFetchError } = await supabase
     .from("content_items")
-    .select("id, account_id, deleted_at, prompt_context")
+    .select("id, account_id, status, deleted_at, prompt_context")
     .eq("id", contentId)
     .eq("account_id", accountId)
     .maybeSingle();
@@ -1086,10 +1278,15 @@ export async function permanentlyDeletePlannerContent(payload: unknown) {
     throw new Error("Only items in trash can be deleted permanently.");
   }
 
+  if ((await keptPostIds(supabase, accountId, [content])).has(contentId)) {
+    return { error: KEPT_POST_MESSAGE } as const;
+  }
+
   const { error: jobError } = await supabase
     .from("publish_jobs")
     .delete()
-    .eq("content_item_id", contentId);
+    .eq("content_item_id", contentId)
+    .in("status", [...UNSENT_JOB_STATUSES]);
 
   if (jobError) {
     throw jobError;
@@ -1099,7 +1296,8 @@ export async function permanentlyDeletePlannerContent(payload: unknown) {
     .from("content_items")
     .delete()
     .eq("id", contentId)
-    .eq("account_id", accountId);
+    .eq("account_id", accountId)
+    .not("deleted_at", "is", null);
 
   if (deleteError) {
     throw deleteError;
@@ -1142,46 +1340,61 @@ export async function permanentlyDeleteAllTrashedPlannerContent(payload?: unknow
   permanentDeleteAllSchema.parse(payload ?? {});
   const { supabase, accountId } = await requireAuthContext();
 
-  const { data: trashedRows, error: trashedFetchError } = await supabase
-    .from("content_items")
-    .select("id, prompt_context")
-    .eq("account_id", accountId)
-    .not("deleted_at", "is", null)
-    .returns<Array<{ id: string; prompt_context: unknown }>>();
-
-  if (trashedFetchError) {
-    throw trashedFetchError;
+  // Read in pages: one answer holds 1,000 rows at most.
+  const trashedRows: Array<{ id: string; status: string; prompt_context: unknown }> = [];
+  for (let from = 0; ; from += TRASH_PAGE) {
+    const { data: page, error: trashedFetchError } = await supabase
+      .from("content_items")
+      .select("id, status, prompt_context")
+      .eq("account_id", accountId)
+      .not("deleted_at", "is", null)
+      .order("id", { ascending: true })
+      .range(from, from + TRASH_PAGE - 1)
+      .returns<Array<{ id: string; status: string; prompt_context: unknown }>>();
+    if (trashedFetchError) {
+      throw trashedFetchError;
+    }
+    trashedRows.push(...(page ?? []));
+    if ((page ?? []).length < TRASH_PAGE) break;
   }
 
-  const contentIds = (trashedRows ?? []).map((row) => row.id);
+  const kept = await keptPostIds(supabase, accountId, trashedRows);
+  const deletable = trashedRows.filter((row) => !kept.has(row.id));
+  const contentIds = deletable.map((row) => row.id);
   if (!contentIds.length) {
     return {
       ok: true as const,
       deletedCount: 0,
+      keptCount: kept.size,
     };
   }
 
-  const { error: jobError } = await supabase
-    .from("publish_jobs")
-    .delete()
-    .in("content_item_id", contentIds);
+  for (let start = 0; start < contentIds.length; start += ID_CHUNK) {
+    const chunk = contentIds.slice(start, start + ID_CHUNK);
+    const { error: jobError } = await supabase
+      .from("publish_jobs")
+      .delete()
+      .in("content_item_id", chunk)
+      .in("status", [...UNSENT_JOB_STATUSES]);
 
-  if (jobError) {
-    throw jobError;
-  }
+    if (jobError) {
+      throw jobError;
+    }
 
-  const { error: deleteError } = await supabase
-    .from("content_items")
-    .delete()
-    .eq("account_id", accountId)
-    .not("deleted_at", "is", null);
+    const { error: deleteError } = await supabase
+      .from("content_items")
+      .delete()
+      .eq("account_id", accountId)
+      .in("id", chunk)
+      .not("deleted_at", "is", null);
 
-  if (deleteError) {
-    throw deleteError;
+    if (deleteError) {
+      throw deleteError;
+    }
   }
 
   const tournamentIds = new Set<string>();
-  for (const row of trashedRows ?? []) {
+  for (const row of deletable) {
     const tournamentId = await syncTournamentFixtureGeneratedState({
       supabase,
       accountId,
@@ -1218,6 +1431,7 @@ export async function permanentlyDeleteAllTrashedPlannerContent(payload?: unknow
   return {
     ok: true as const,
     deletedCount: contentIds.length,
+    keptCount: kept.size,
   };
 }
 
@@ -1229,7 +1443,7 @@ export async function updatePlannerContentBody(payload: unknown) {
 
   const { data: content, error: fetchError } = await supabase
     .from("content_items")
-    .select("id, account_id, placement")
+    .select("id, account_id, placement, status, platform, deleted_at")
     .eq("id", contentId)
     .eq("account_id", accountId)
     .maybeSingle();
@@ -1248,6 +1462,18 @@ export async function updatePlannerContentBody(payload: unknown) {
   }
 
   const resolvedBody = requiresBody ? trimmedBody : "";
+
+  const refusal = await editRefusal({ supabase, accountId, contentId, content });
+  if (refusal) {
+    return { error: refusal } as const;
+  }
+  if (requiresBody && isMetaPlatform(content.platform)) {
+    const [issue] = metaCaptionLimitIssues(content.platform, resolvedBody);
+    if (issue) return { error: issue.message } as const;
+  }
+  if (!(await claimForEdit(supabase, accountId, contentId))) {
+    return { error: EDIT_REFUSALS.changed } as const;
+  }
 
   const { data: existingVariant, error: variantFetchError } = await supabase
     .from("content_variants")
@@ -1282,15 +1508,10 @@ export async function updatePlannerContentBody(payload: unknown) {
     }
   }
 
-  const nowIso = new Date().toISOString();
-  const { error: contentUpdateError } = await supabase
-    .from("content_items")
-    .update({ updated_at: nowIso })
-    .eq("id", contentId);
-
-  if (contentUpdateError) {
-    throw contentUpdateError;
+  if (await sendStartedSince({ supabase, accountId, contentId, content })) {
+    return { error: EDIT_REFUSALS.startedWhileSaving } as const;
   }
+  const nowIso = new Date().toISOString();
 
   revalidatePath(`/planner/${contentId}`);
   revalidatePath("/planner");
@@ -1308,10 +1529,10 @@ export async function updatePlannerContentSchedule(payload: unknown) {
 
   const { data: content, error: contentError } = await supabase
     .from("content_items")
-    .select("id, status, placement, platform, campaign_id, account_id, prompt_context")
+    .select("id, status, scheduled_for, placement, platform, campaign_id, account_id, prompt_context, deleted_at")
     .eq("id", contentId)
     .eq("account_id", accountId)
-    .maybeSingle<{ id: string; status: string; placement: "feed" | "story"; platform: Platform; campaign_id: string | null; account_id: string; prompt_context: Record<string, unknown> | null }>();
+    .maybeSingle<{ id: string; status: string; scheduled_for: string | null; placement: "feed" | "story"; platform: Platform; campaign_id: string | null; account_id: string; prompt_context: Record<string, unknown> | null; deleted_at: string | null }>();
 
   if (contentError) {
     throw contentError;
@@ -1323,6 +1544,10 @@ export async function updatePlannerContentSchedule(payload: unknown) {
 
   if (["publishing", "posted"].includes(content.status)) {
     throw new Error("This post has already been processed and can no longer be rescheduled.");
+  }
+
+  if (content.deleted_at) {
+    return { error: EDIT_REFUSALS.deleted } as const;
   }
 
   if (isBlockedPlatform(content.platform, features)) {
@@ -1350,7 +1575,7 @@ export async function updatePlannerContentSchedule(payload: unknown) {
   let desiredStart: DateTime = desiredSlot.startOf("minute");
 
   if (desiredStart < nowSlot) {
-    throw new Error("That time has already passed. Choose a future time.");
+    return { error: "That time has already passed. Choose a future time." } as const;
   }
 
   // The event-order rule (tasks/SPEC-social-calendar-fill.md) still holds once a
@@ -1413,6 +1638,7 @@ export async function updatePlannerContentSchedule(payload: unknown) {
     // Blocked platforms were turned away above, so this one can be published.
     platform: content.platform as CreatablePlatform,
     placement: content.placement ?? "feed",
+    alreadyApproved: content.status !== "draft",
   });
 
   if (readinessIssues.length) {
@@ -1442,7 +1668,7 @@ export async function updatePlannerContentSchedule(payload: unknown) {
   // has locked the job, so the post's status alone can miss a send under way,
   // and re-arming it would publish the post a second time. Checked before
   // anything is written, so a refusal changes nothing.
-  let existingJobs: Array<{ id: string; status: string }> = [];
+  let existingJobs: PublishJobState[] = [];
   let sendJob: Awaited<ReturnType<typeof readSendJobForSchedule>>["job"] = null;
   if (isSendPlatform(content.platform)) {
     const send = await readSendJobForSchedule(accountId, contentId, supabase);
@@ -1450,22 +1676,13 @@ export async function updatePlannerContentSchedule(payload: unknown) {
       return { error: send.refusal } as const;
     }
     sendJob = send.job;
-  } else if (!isDraft) {
-    const { data: jobRowsBefore, error: jobReadError } = await supabase
-      .from("publish_jobs")
-      .select("id, status")
-      .eq("content_item_id", contentId)
-      .returns<Array<{ id: string; status: string }>>();
-
-    if (jobReadError) {
-      throw jobReadError;
+  } else {
+    existingJobs = await readPublishJobs(supabase, contentId);
+    const underWay = sendingRefusal(existingJobs);
+    if (underWay) {
+      return { error: underWay } as const;
     }
-
-    existingJobs = jobRowsBefore ?? [];
-    if (existingJobs.some((job) => job.status === "in_progress")) {
-      return { error: JOB_BEING_SENT_MESSAGE } as const;
-    }
-    if (existingJobs.some((job) => job.status === "succeeded")) {
+    if (existingJobs.some((job) => SENT_JOB_STATUSES.includes(job.status))) {
       return { error: "This post has already been published." } as const;
     }
   }
@@ -1479,13 +1696,20 @@ export async function updatePlannerContentSchedule(payload: unknown) {
     contentUpdate.status = "scheduled";
   }
 
-  const { error: updateError } = await supabase
+  const { data: movedRows, error: updateError } = await supabase
     .from("content_items")
     .update(contentUpdate)
-    .eq("id", contentId);
+    .eq("id", contentId)
+    .eq("account_id", accountId)
+    .in("status", [...EDITABLE_CONTENT_STATUSES])
+    .is("deleted_at", null)
+    .select("id");
 
   if (updateError) {
     throw updateError;
+  }
+  if (!movedRows?.length) {
+    return { error: EDIT_REFUSALS.changed } as const;
   }
 
   // A draft only moves. Its publish job is armed when it is approved
@@ -1524,24 +1748,36 @@ export async function updatePlannerContentSchedule(payload: unknown) {
     };
   }
 
-  const { data: jobRows, error: jobUpdateError } = await supabase
-    .from("publish_jobs")
-    .update(rearmedPublishJobFields(scheduledIso, nowIso))
-    .eq("content_item_id", contentId)
-    .in("status", [...REARMABLE_JOB_STATUSES])
-    .select("id");
+  const target = jobToRearm(existingJobs);
+  const rearmed = target ? await rearmPublishJob(supabase, target, rearmedPublishJobFields(scheduledIso, nowIso)) : false;
 
-  if (jobUpdateError) {
-    throw jobUpdateError;
-  }
-
-  if (existingJobs.length > 0 && !jobRows?.length) {
-    // The job changed state between the read above and this update: the
-    // worker has just taken it. Never create a second job for the post.
+  if (existingJobs.length > 0 && !rearmed) {
+    // The job changed state since it was read: the sender has just taken it.
+    // Never create a second job, and put back the time the sender is working to.
+    const { error: timeError } = await supabase
+      .from("content_items")
+      .update({ scheduled_for: content.scheduled_for, updated_at: new Date().toISOString() })
+      .eq("id", contentId)
+      .eq("account_id", accountId)
+      .eq("scheduled_for", scheduledIso);
+    if (timeError) {
+      throw timeError;
+    }
+    if (content.status !== "scheduled") {
+      const { error: statusError } = await supabase
+        .from("content_items")
+        .update({ status: content.status, updated_at: new Date().toISOString() })
+        .eq("id", contentId)
+        .eq("account_id", accountId)
+        .eq("status", "scheduled");
+      if (statusError) {
+        throw statusError;
+      }
+    }
     return { error: JOB_BEING_SENT_MESSAGE } as const;
   }
 
-  if (!jobRows?.length) {
+  if (!rearmed) {
     const { data: variantRow, error: variantError } = await supabase
       .from("content_variants")
       .select("id")
@@ -1562,6 +1798,7 @@ export async function updatePlannerContentSchedule(payload: unknown) {
       contentItemId: contentId,
       accountId,
       platform: content.platform,
+      placement: content.placement ?? "feed",
       scheduledAt: new Date(scheduledIso),
     });
   }
@@ -1630,8 +1867,7 @@ export async function publishPlannerContentNow(
   const timezone = accountRow?.timezone ?? DEFAULT_TIMEZONE;
   // The next whole minute, not the current one: the minute could tick over
   // between here and the "already passed" check in updatePlannerContentSchedule.
-  // The worker takes anything due within its lead window, so a minute ahead
-  // still goes out on its next run.
+  // The sender posts at the planned minute, so this goes out within about one.
   //
   // GMT/BST: the schedule action reads this wall-clock time back with Luxon,
   // which resolves the repeated hour after the clocks go back using the offset
@@ -1755,7 +1991,7 @@ export async function updatePlannerBannerConfig(
   // Ownership check: confirm content item belongs to this account and is editable.
   const { data: content, error: fetchError } = await supabase
     .from("content_items")
-    .select("id, account_id, status")
+    .select("id, account_id, status, platform, deleted_at")
     .eq("id", data.contentItemId)
     .eq("account_id", accountId)
     .maybeSingle();
@@ -1769,8 +2005,15 @@ export async function updatePlannerBannerConfig(
     return { error: "We could not find this post. Refresh the page and try again." };
   }
 
-  if (!(BANNER_EDITABLE_STATUSES as readonly string[]).includes(content.status)) {
-    return { error: "This post can no longer be edited." };
+  const guard = { supabase, accountId, contentId: data.contentItemId, content };
+  try {
+    const refusal = await editRefusal(guard);
+    if (refusal) {
+      return { error: refusal };
+    }
+  } catch (guardError) {
+    logger.error("banner settings: post state lookup failed", toLoggableError(guardError), { accountId, contentId: data.contentItemId });
+    return { error: BANNER_SAVE_FAILED };
   }
 
   // Validate the text against the shared charset rules before anything else.
@@ -1793,6 +2036,15 @@ export async function updatePlannerBannerConfig(
   // turning a post back on later cannot resurrect wording the user removed.
   const bannerText = bannerEnabled ? overlay.value : null;
 
+  try {
+    if (!(await claimForEdit(supabase, accountId, data.contentItemId))) {
+      return { error: EDIT_REFUSALS.changed };
+    }
+  } catch (claimError) {
+    logger.error("banner settings: post update failed", toLoggableError(claimError), { accountId, contentId: data.contentItemId });
+    return { error: BANNER_SAVE_FAILED };
+  }
+
   const { error } = await supabase
     .from("content_variants")
     .update({
@@ -1806,6 +2058,15 @@ export async function updatePlannerBannerConfig(
 
   if (error) {
     logger.error("banner settings: save failed", toLoggableError(error), { accountId, contentId: data.contentItemId });
+    return { error: BANNER_SAVE_FAILED };
+  }
+
+  try {
+    if (await sendStartedSince(guard)) {
+      return { error: EDIT_REFUSALS.startedWhileSaving };
+    }
+  } catch (checkError) {
+    logger.error("banner settings: post state lookup failed", toLoggableError(checkError), { accountId, contentId: data.contentItemId });
     return { error: BANNER_SAVE_FAILED };
   }
 

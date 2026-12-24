@@ -620,6 +620,7 @@ export function CreateWizard({ initialDraftId, accountId, onClose }: CreateWizar
                 campaignName={form.getValues('title')}
                 libraryItems={libraryItems}
                 onLibraryItemsChange={setLibraryItems}
+                platforms={form.getValues('platforms') ?? []}
               />
             )}
             {currentStep === 2 && (

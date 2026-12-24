@@ -24,6 +24,7 @@ import {
   updatePlannerContentSchedule,
 } from '@/app/(app)/planner/actions';
 import { BannerOverlay } from '@/features/planner/banner-overlay';
+import { PLATFORM_LABELS } from '@/lib/platforms/registry';
 import { PlannerMediaSwapButton } from '@/features/planner/planner-media-swap-button';
 import { useToast } from '@/components/providers/toast-provider';
 import { useNowMinute } from '@/lib/hooks/use-now-minute';
@@ -66,6 +67,21 @@ const STATUS_COLOURS: Record<string, { fg: string; bg: string }> = {
   published: { fg: 'var(--status-published-fg, #059669)', bg: 'var(--status-published-bg, #d1fae5)' },
   failed: { fg: 'var(--status-failed-fg, #dc2626)', bg: 'var(--status-failed-bg, #fee2e2)' },
 };
+
+function platformName(platform: string | null | undefined): string {
+  return (platform && (PLATFORM_LABELS as Record<string, string>)[platform]) || 'the platform';
+}
+
+/** What deleting will do, which depends on whether the post has gone out. */
+function deleteQuestion(status: string | undefined, platform: string | null | undefined): string {
+  if (status === 'posted') {
+    return `Delete this post here? It stays on ${platformName(platform)}: deleting only hides it in CheersAI.`;
+  }
+  if (status === 'scheduled' || status === 'queued') {
+    return 'Delete this post? It will not be published. It moves to Trash, where you can restore it.';
+  }
+  return 'Delete this post? It moves to Trash, where you can restore it.';
+}
 
 export function PostDrawer({
   contentId,
@@ -172,6 +188,7 @@ function DrawerContent({
   }, [contentId, queryClient, router]);
 
   const handleDelete = useCallback(() => {
+    if (!window.confirm(deleteQuestion(content?.status, content?.platform))) return;
     startTransition(async () => {
       try {
         const result = await deletePlannerContent({ contentId });
@@ -186,10 +203,10 @@ function DrawerContent({
         const handleUndo = () =>
           startTransition(async () => {
             try {
-              await restorePlannerContent({ contentId });
+              const restored = await restorePlannerContent({ contentId });
               await queryClient.invalidateQueries({ queryKey: ['content-detail', contentId] });
               router.refresh();
-              toast.success('Post restored', { description: 'The post is back in your planner.' });
+              toast.success('Post restored', { description: restored?.notice ?? 'The post is back in your planner.' });
             } catch {
               // A thrown server action reaches the browser as technical text: never show it.
               const msg = 'Please try again.';
@@ -198,7 +215,9 @@ function DrawerContent({
           });
 
         toast.success('Post moved to trash', {
-          description: 'Undo within 10 seconds or restore later from the Trash section.',
+          description: result.posted
+            ? `It stays on ${platformName(content?.platform)}. Undo within 10 seconds or restore later from the Trash section.`
+            : 'Undo within 10 seconds or restore later from the Trash section.',
           durationMs: 10_000,
           action: {
             label: 'Undo',
@@ -211,12 +230,16 @@ function DrawerContent({
         toast.error('Could not delete post', { description: msg });
       }
     });
-  }, [contentId, onDeleted, queryClient, router, toast]);
+  }, [content, contentId, onDeleted, queryClient, router, toast]);
 
   const handleArchiveFailure = useCallback(() => {
     startTransition(async () => {
       try {
-        await archivePlannerFailure({ contentId });
+        const result = await archivePlannerFailure({ contentId });
+        if ('error' in result && typeof result.error === 'string') {
+          toast.error('Could not archive failure', { description: result.error });
+          return;
+        }
         queryClient.removeQueries({ queryKey: ['content-detail', contentId] });
         onDeleted();
         router.refresh();
@@ -286,6 +309,7 @@ function DrawerContent({
                 fileName: media.fileName,
               }))}
               placement={content.placement}
+              platform={content.platform}
               buttonLabel={content.media.length > 0 ? 'Edit' : 'Add'}
               ariaLabel={content.media.length > 0 ? 'Edit media' : 'Add media'}
               buttonVariant="ghost"
@@ -555,7 +579,11 @@ function InlineCopyEditor({
     if (!trimmed) return;
     startTransition(async () => {
       try {
-        await updatePlannerContentBody({ contentId, body: trimmed });
+        const result = await updatePlannerContentBody({ contentId, body: trimmed });
+        if ('error' in result && result.error) {
+          toast.error('Save failed', { description: result.error });
+          return;
+        }
         toast.success('Copy updated');
         setEditing(false);
         queryClient.invalidateQueries({ queryKey: ['content-detail', contentId] });

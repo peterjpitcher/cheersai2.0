@@ -22,8 +22,8 @@ export function RestoreContentButton({ contentId, className }: RestoreContentBut
   const handleRestore = () => {
     startTransition(async () => {
       try {
-        await restorePlannerContent({ contentId });
-        toast.success("Post restored", { description: "The post is back in your planner." });
+        const restored = await restorePlannerContent({ contentId });
+        toast.success("Post restored", { description: restored?.notice ?? "The post is back in your planner." });
       } catch {
         // A thrown server action reaches the browser as technical text: never show it.
         const message = "Please try again.";
@@ -62,7 +62,11 @@ export function PermanentlyDeleteContentButton({ contentId, className }: Permane
 
     startTransition(async () => {
       try {
-        await permanentlyDeletePlannerContent({ contentId });
+        const result = await permanentlyDeletePlannerContent({ contentId });
+        if (result && "error" in result && result.error) {
+          toast.error("Could not delete", { description: result.error });
+          return;
+        }
         toast.success("Post deleted", { description: "The post has been removed permanently." });
       } catch {
         // A thrown server action reaches the browser as technical text: never show it.
@@ -102,15 +106,18 @@ export function PermanentlyDeleteAllTrashButton({ className }: PermanentlyDelete
     startTransition(async () => {
       try {
         const result = await permanentlyDeleteAllTrashedPlannerContent({});
+        const kept = result.keptCount
+          ? ` ${result.keptCount === 1 ? "1 posted item was" : `${result.keptCount} posted items were`} kept as a record.`
+          : "";
         if (!result.deletedCount) {
-          toast.info("Trash is already empty");
+          toast.info(kept ? "Nothing was deleted" : "Trash is already empty", kept ? { description: kept.trim() } : undefined);
           return;
         }
         toast.success("Trash cleared", {
           description:
-            result.deletedCount === 1
+            (result.deletedCount === 1
               ? "1 post was deleted permanently."
-              : `${result.deletedCount} posts were deleted permanently.`,
+              : `${result.deletedCount} posts were deleted permanently.`) + kept,
         });
       } catch {
         // A thrown server action reaches the browser as technical text: never show it.
