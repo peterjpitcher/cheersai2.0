@@ -48,7 +48,7 @@ describe('<GenerateStep /> caption box', () => {
   it('keeps a space or new line typed at the end', () => {
     render(<Harness />);
     fireEvent.click(screen.getByLabelText('Ready').closest('button')!);
-    const box = () => screen.getByLabelText('Final publish preview') as HTMLTextAreaElement;
+    const box = () => screen.getByLabelText('Final preview') as HTMLTextAreaElement;
 
     fireEvent.change(box(), { target: { value: 'Hello ' } });
     expect(box().value).toBe('Hello ');

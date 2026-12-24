@@ -189,7 +189,7 @@ export function PageChooser({ state }: PageChooserProps) {
         >
           {isPending ? "Connecting…" : "Connect this Page"}
         </button>
-        <Link href="/connections" className="text-sm font-medium underline" style={{ color: "var(--c-ink-2)" }}>
+        <Link href="/connections" className="inline-flex min-h-11 items-center text-sm font-medium underline" style={{ color: "var(--c-ink-2)" }}>
           Cancel
         </Link>
       </div>
@@ -238,7 +238,7 @@ function Refusal({ message, provider, changePage, canStartAgain, focusOnMount = 
         {canStartAgain && provider ? (
           <ChangePageButton provider={provider} changePage={changePage} label="Start again" />
         ) : null}
-        <Link href="/connections" className="text-sm font-medium underline" style={{ color: "var(--c-ink-2)" }}>
+        <Link href="/connections" className="inline-flex min-h-11 items-center text-sm font-medium underline" style={{ color: "var(--c-ink-2)" }}>
           Back to Connections
         </Link>
       </div>

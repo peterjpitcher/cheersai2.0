@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
@@ -16,6 +17,8 @@ import { INVITATIONS_PATH, listPendingInvitationsForUser } from '@/lib/team/invi
 import { cn } from '@/lib/utils';
 import { createLogger } from '@/lib/logging';
 import { toLoggableError } from '@/lib/logging/to-error';
+
+export const metadata: Metadata = { title: 'No access | Cheers' };
 
 const logger = createLogger('no-access');
 

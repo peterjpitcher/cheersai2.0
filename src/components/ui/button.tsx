@@ -89,14 +89,14 @@ const buttonVariants = cva(
         ],
       },
       size: {
-        sm: "h-[26px] px-[10px] text-[12px] rounded-[5px]",
-        md: "h-[32px] px-[12px] text-[13px] rounded-[var(--r-md,6px)]",
-        lg: "h-[40px] px-[18px] text-[14px] rounded-[var(--r-lg,8px)]",
+        sm: "h-[26px] px-[10px] text-[12px] rounded-[5px] max-sm:min-h-11",
+        md: "h-[32px] px-[12px] text-[13px] rounded-[var(--r-md,6px)] max-sm:min-h-11",
+        lg: "h-[40px] px-[18px] text-[14px] rounded-[var(--r-lg,8px)] max-sm:min-h-11",
         /* The public site's button height (48px). */
         xl: "h-12 px-6 text-base rounded-[var(--r-lg,8px)]",
         /* legacy aliases */
-        default: "h-[32px] px-[12px] text-[13px] rounded-[var(--r-md,6px)]",
-        icon: "h-[32px] w-[32px] p-0 rounded-[var(--r-md,6px)] justify-center",
+        default: "h-[32px] px-[12px] text-[13px] rounded-[var(--r-md,6px)] max-sm:min-h-11",
+        icon: "h-[32px] w-[32px] p-0 rounded-[var(--r-md,6px)] justify-center max-sm:min-h-11 max-sm:min-w-11",
       },
     },
     defaultVariants: {

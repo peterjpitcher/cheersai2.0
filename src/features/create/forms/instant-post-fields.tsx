@@ -15,9 +15,9 @@ export function InstantPostFields({ form }: InstantPostFieldsProps): React.JSX.E
   void form;
   return (
     <fieldset className="space-y-4">
-      <legend className="text-sm font-medium text-foreground">Publish Options</legend>
+      <legend className="text-sm font-medium text-foreground">When to post</legend>
       <p className="text-sm text-muted-foreground">
-        Choose when to publish in the Schedule step. By default, your post will be queued for immediate publishing.
+        Choose when it goes out in the Schedule step. By default it posts straight away.
       </p>
     </fieldset>
   );

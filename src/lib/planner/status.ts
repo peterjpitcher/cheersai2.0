@@ -20,7 +20,7 @@ export const STATUS_LABELS: Record<DisplayStatus, string> = {
   draft: 'Draft',
   scheduled: 'Scheduled',
   queued: 'Queued',
-  publishing: 'Publishing',
+  publishing: 'Posting',
   posted: 'Posted',
   failed: 'Failed',
   held: 'Held',

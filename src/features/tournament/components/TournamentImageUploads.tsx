@@ -79,7 +79,7 @@ export function TournamentImageUploads({ tournamentId, disabled = false, onUploa
     <section aria-label="Tournament base images" className="space-y-3">
       <h3 className="text-sm font-medium" style={{ color: 'var(--c-ink)' }}>Base Images</h3>
       <p className="text-xs" style={{ color: 'var(--c-ink-3)' }}>
-        Upload backgrounds for this tournament&apos;s fixture posts. Images are saved immediately for this tournament only and are not added to the Library. Cancelling settings will not undo an upload.
+        Upload backgrounds for this tournament&apos;s game posts. Images are saved immediately for this tournament only and are not added to the Library. Cancelling settings will not undo an upload.
       </p>
       <p className="text-xs" style={{ color: 'var(--c-ink-3)' }}>PNG, JPEG or WebP, up to 4 MB each. Use a square (1:1) image and a story (9:16) image.</p>
       {loading && <p role="status" className="text-sm">Loading tournament images...</p>}

@@ -57,16 +57,16 @@ describe('first-post help article', () => {
     const html = renderToStaticMarkup(await FirstPostHelpPage());
 
     expect(mocks.notFound).not.toHaveBeenCalled();
-    expect(html).toContain('How to publish your first post');
+    expect(html).toContain('How to make your first post');
     for (const label of [
-      'Instant Post',
+      'Instant post',
       'Brief / prompt',
       'Platforms',
-      'Attach Media',
-      'When to publish',
-      'Post Now',
-      'Generate Content',
-      'Final publish preview',
+      'Attach media',
+      'When to post',
+      'Post now',
+      'Generate content',
+      'Final preview',
       'Approve this post',
       'Post approved',
       'Schedule approved',

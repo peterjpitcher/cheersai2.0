@@ -8,7 +8,7 @@ import { useToast } from "@/components/providers/toast-provider";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { resendQuestion } from "@/features/planner/resend-question";
-import { formatUkDateTime } from "@/lib/utils/date";
+import { formatUkShortDateTime } from "@/lib/utils/date";
 
 interface ApproveDraftButtonProps {
   contentId: string;
@@ -69,13 +69,13 @@ export function ApproveDraftButton({ contentId, onApproved, onBeforeApprove, cha
         if (result?.status === "scheduled") {
           toast.success("Draft approved", {
             description: scheduledFor
-              ? `Scheduled for ${formatUkDateTime(scheduledFor)}${channel ? ` ${channel}` : ""}`
-              : `Queued to publish ${channel ? `${channel} ` : ""}as soon as possible.`,
+              ? `Scheduled for ${formatUkShortDateTime(scheduledFor)}${channel ? ` ${channel}` : ""}`
+              : `Queued to be posted ${channel ? `${channel} ` : ""}as soon as possible.`,
           });
         } else {
           toast.info("Draft already processed", {
             description: scheduledFor
-              ? `Current status: ${result?.status} · ${formatUkDateTime(scheduledFor)}`
+              ? `Current status: ${result?.status} · ${formatUkShortDateTime(scheduledFor)}`
               : `Current status: ${result?.status ?? "unknown"}`,
           });
         }

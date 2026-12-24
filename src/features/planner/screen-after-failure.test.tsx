@@ -94,10 +94,10 @@ describe.each([
   });
 
   it('disconnecting a platform', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     disconnectProvider.mockImplementation(fail);
     render(<ConnectionDisconnectButton provider="facebook" />);
     press('Disconnect Facebook');
+    await agree('Disconnect');
     await redrawn();
   });
 });
@@ -128,8 +128,8 @@ describe('after an action throws', () => {
   it('cancelling a post', async () => {
     actions.deletePlannerContent.mockImplementation(thrown);
     render(<CancelPostButton contentId="c1" />);
-    press('Cancel this post');
-    await agree('Cancel this post');
+    press(/cancel|delete/i);
+    await agree('Delete post');
     await redrawn();
   });
 
@@ -178,7 +178,10 @@ describe('after an action throws', () => {
     library.unhideMediaAssets.mockImplementation(thrown);
     render(<HiddenMediaPanel />);
     press('Show hidden media');
-    fireEvent.click(await screen.findByRole('button', { name: /^(show|unhide|restore)\b(?!.*hidden media)/i }));
+    const showAgain = await screen.findByRole('button', { name: /^(show|unhide|restore)\b(?!.*hidden media)/i });
+    // The list can draw a moment before the button is ready to press.
+    await waitFor(() => expect((showAgain as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(showAgain);
     await redrawn();
   });
 

@@ -52,7 +52,7 @@ function deleteConsequence(status: string | undefined, platform: string | null |
     return `It stays on ${platformName(platform)}: deleting only hides it in CheersAI.`;
   }
   if (status === 'scheduled' || status === 'queued') {
-    return 'It will not be published. It moves to Trash, where you can restore it.';
+    return 'It will not be posted. It moves to Trash, where you can restore it.';
   }
   return 'It moves to Trash, where you can restore it.';
 }
@@ -110,7 +110,7 @@ export function PostDrawer({
     <Sheet open={open} onOpenChange={handleOpenChange}>
       <SheetContent side="right" className="w-full overflow-y-auto pb-24 sm:max-w-md">
         <SheetHeader>
-          <SheetTitle>Post Details</SheetTitle>
+          <SheetTitle>Post details</SheetTitle>
           <SheetDescription>
             View and manage this scheduled content item.
           </SheetDescription>

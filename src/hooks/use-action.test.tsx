@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const toastError = vi.fn();
 const report = vi.fn();
-vi.mock('sonner', () => ({ toast: { error: (...a: unknown[]) => toastError(...a) } }));
+vi.mock('@/components/providers/toast-provider', () => ({
+  appToast: { error: (...a: unknown[]) => toastError(...a) },
+}));
 vi.mock('@/lib/sentry/browser', () => ({ reportBrowserError: (...a: unknown[]) => report(...a) }));
 
 const { useAction, UNCONFIRMED_MESSAGE } = await import('@/hooks/use-action');

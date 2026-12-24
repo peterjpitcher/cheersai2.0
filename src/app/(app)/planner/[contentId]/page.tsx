@@ -1,3 +1,5 @@
+import { formatUkLongDateTime } from '@/lib/utils/date';
+import type { Metadata } from 'next';
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DateTime } from "luxon";
@@ -18,6 +20,8 @@ import { Status } from "@/components/ui/status";
 import type { ContentType } from "@/types/content";
 import { PlatformDot } from "@/components/ui/platform-dot";
 import { Button } from "@/components/ui/button";
+
+export const metadata: Metadata = { title: 'Post | Cheers' };
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -104,7 +108,7 @@ export default async function PlannerContentPage({
         </Button>
         <span style={{ color: "var(--c-ink-4)" }}>/</span>
         <span className="text-[13px]" style={{ color: "var(--c-ink-3)" }}>
-          {scheduledLocal ? scheduledLocal.toFormat("d LLL yyyy · HH:mm") : "Unscheduled"}
+          {scheduledLocal ? formatUkLongDateTime(scheduledLocal) : "Unscheduled"}
         </span>
       </nav>
 

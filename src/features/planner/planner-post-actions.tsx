@@ -45,7 +45,7 @@ interface PublishNowButtonProps {
 
 export function PublishNowButton({
   contentId,
-  label = "Publish now",
+  label = "Post now",
   variant = "amber",
   icon = "play",
   confirmMessage,
@@ -76,7 +76,7 @@ export function PublishNowButton({
         }
 
         if ("error" in result && typeof result.error === "string") {
-          toast.error("Could not publish", { description: result.error });
+          toast.error("Could not post", { description: result.error });
           onSettled?.();
           router.refresh();
           return;
@@ -97,17 +97,17 @@ export function PublishNowButton({
           });
         } else if (result.warning) {
           // Advisory only: the post is already on its way.
-          toast.info("Publishing now, but check the copy", { description: result.warning, durationMs: 9000 });
+          toast.info("Posting now, but check the copy", { description: result.warning, durationMs: 9000 });
         } else {
-          toast.success("Publishing now", { description: "It should go out within a couple of minutes." });
+          toast.success("Posting now", { description: "It should go out within a couple of minutes." });
         }
 
         onSettled?.();
       } catch {
         // A thrown server action reaches the browser as technical text: never show it.
         const message = "Please try again.";
-        toast.error("Could not publish", { description: message });
-        router.refresh();
+        toast.error("Could not post", { description: message });
+          router.refresh();
       }
     });
   };
@@ -123,7 +123,7 @@ export function PublishNowButton({
         onClick={handleClick}
         disabled={isPending}
       >
-        {isPending ? "Publishing…" : label}
+        {isPending ? "Posting…" : label}
       </Button>
       {confirmDialog}
     </>
@@ -161,9 +161,9 @@ export function CancelPostButton({ contentId }: CancelPostButtonProps): React.JS
 
   const handleClick = async () => {
     const confirmed = await confirm({
-      title: "Cancel this post?",
-      description: "It will not be published. It moves to Trash, where you can restore it.",
-      confirmLabel: "Cancel this post",
+      title: "Delete this post?",
+      description: "It will not be posted. It moves to Trash, where you can restore it.",
+      confirmLabel: "Delete post",
     });
     if (!confirmed) return;
 
@@ -176,7 +176,7 @@ export function CancelPostButton({ contentId }: CancelPostButtonProps): React.JS
           return;
         }
         toast.success("Post cancelled", {
-          description: "It will not be published. Undo within 10 seconds, or restore it later from Trash in the planner.",
+          description: "It will not be posted. Undo within 10 seconds, or restore it later from Trash in the planner.",
           durationMs: 10_000,
           action: { label: "Undo", onClick: handleUndo },
         });
@@ -194,7 +194,7 @@ export function CancelPostButton({ contentId }: CancelPostButtonProps): React.JS
   return (
     <>
       <Button type="button" variant="danger" size="md" className="max-md:min-h-11" icon={Trash2} onClick={handleClick} disabled={isPending}>
-        {isPending ? "Cancelling…" : "Cancel this post"}
+        {isPending ? "Deleting…" : "Delete post"}
       </Button>
       {confirmDialog}
     </>

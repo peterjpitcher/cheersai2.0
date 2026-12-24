@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useId, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { X, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { createTournament } from '@/app/actions/tournament';
 import { TournamentScheduleDefault, parsePostLeadHours } from './TournamentScheduleDefault';
 import { callFailed } from '@/hooks/use-action';
@@ -21,7 +22,8 @@ function slugify(text: string): string {
 
 export function CreateTournamentModal({ open, onClose }: CreateTournamentModalProps) {
   const router = useRouter();
-  const dialogRef = useRef<HTMLDivElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const id = useId();
   const [sport, setSport] = useState<'football' | 'rugby_union'>('football');
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
@@ -33,18 +35,6 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
   const [postLeadHours, setPostLeadHours] = useState('24');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    document.addEventListener('keydown', handleKeyDown);
-    dialogRef.current?.focus();
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose]);
-
-  if (!open) return null;
 
   function handleNameChange(value: string) {
     setName(value);
@@ -87,43 +77,32 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
   const canCreate = parsePostLeadHours(postLeadHours) !== null && name.trim().length > 0 && slug.length > 0 && postTemplate.trim().length > 0 && platforms.length > 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Create Tournament"
-        tabIndex={-1}
-        className="w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto"
-        style={{
-          backgroundColor: 'var(--c-card)',
-          borderRadius: 'var(--r-xl)',
-          boxShadow: 'var(--sh-lg)',
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent
+        aria-describedby={undefined}
+        className="block w-[calc(100%-1.5rem)] max-w-lg text-left"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          nameRef.current?.focus();
         }}
-        onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between mb-6">
-          <h2
-            className="text-lg font-semibold"
-            style={{ color: 'var(--c-ink)' }}
-          >
-            New Tournament
-          </h2>
-          <button onClick={onClose} aria-label="Close">
-            <X className="min-h-11 h-5 w-5" style={{ color: 'var(--c-ink-3)' }} />
-          </button>
-        </div>
+        <DialogTitle className="mb-6 pr-10 leading-snug" style={{ color: 'var(--c-ink)' }}>
+          New Tournament
+        </DialogTitle>
 
         <div className="space-y-4">
           <label className="block text-sm">Sport<select className="min-h-11 block w-full p-2 text-base sm:text-sm" value={sport} onChange={event => { setSport(event.target.value as 'football' | 'rugby_union'); setPostTemplate('{team_a} v {team_b}\n{date} at {time}\n{booking_url}'); }}><option value="football">Football</option><option value="rugby_union">Rugby union</option></select></label>
           <div>
             <label
+              htmlFor={`${id}-name`}
               className="block text-sm font-medium mb-1"
               style={{ color: 'var(--c-ink)' }}
             >
               Name
             </label>
             <input
+              id={`${id}-name`}
+              ref={nameRef}
               type="text"
               value={name}
               onChange={(e) => handleNameChange(e.target.value)}
@@ -134,12 +113,12 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
                 border: '1px solid var(--c-line)',
                 color: 'var(--c-ink)',
               }}
-              autoFocus
             />
           </div>
 
           <div>
             <label
+              htmlFor={`${id}-slug`}
               className="block text-sm font-medium mb-1"
               style={{ color: 'var(--c-ink)' }}
             >
@@ -147,6 +126,8 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
             </label>
             <input
               type="text"
+              id={`${id}-slug`}
+              aria-describedby={`${id}-slug-help`}
               value={slug}
               onChange={(e) => {
                 setSlug(e.target.value);
@@ -161,6 +142,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
               }}
             />
             <p
+              id={`${id}-slug-help`}
               className="text-xs mt-1"
               style={{ color: 'var(--c-ink-3)' }}
             >
@@ -170,6 +152,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
 
           <div>
             <label
+              htmlFor={`${id}-template`}
               className="block text-sm font-medium mb-1"
               style={{ color: 'var(--c-ink)' }}
             >
@@ -178,6 +161,8 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
             </label>
             {sport === 'rugby_union' && <p className="text-xs mb-2" style={{ color: 'var(--c-ink-3)' }}>Rugby posts use fixed wording from verified game, opening and kitchen details. This custom template and house rules apply to football posts only.</p>}
             <textarea
+              id={`${id}-template`}
+              aria-describedby={`${id}-template-help`}
               value={postTemplate}
               onChange={(e) => setPostTemplate(e.target.value.slice(0, 500))}
               className="min-h-11 w-full px-3 py-2 text-base sm:text-sm h-28 resize-none mono"
@@ -189,6 +174,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
               maxLength={500}
             />
             <p
+              id={`${id}-template-help`}
               className="text-xs mt-1"
               style={{ color: 'var(--c-ink-3)' }}
             >
@@ -198,18 +184,18 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
 
           <TournamentScheduleDefault value={postLeadHours} onChange={setPostLeadHours} />
 
-          <div>
-            <label
+          <fieldset>
+            <legend
               className="block text-sm font-medium mb-2"
               style={{ color: 'var(--c-ink)' }}
             >
               Platforms
-            </label>
+            </legend>
             <div className="flex gap-4">
               {(['instagram', 'facebook'] as const).map((p) => (
                 <label
                   key={p}
-                  className="flex items-center gap-2 text-sm"
+                  className="flex min-h-11 items-center gap-2 text-sm"
                   style={{ color: 'var(--c-ink-2)' }}
                 >
                   <input
@@ -223,11 +209,13 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
                 </label>
               ))}
             </div>
-          </div>
+          </fieldset>
         </div>
 
         {error && (
           <div
+            id={`${id}-error`}
+            role="alert"
             className="mt-4 p-3 text-sm"
             style={{
               borderRadius: 'var(--r-md)',
@@ -252,6 +240,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
           </button>
           <button
             onClick={handleCreate}
+            aria-describedby={error ? `${id}-error` : undefined}
             disabled={saving || !canCreate}
             className="min-h-11 inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 transition-colors"
             style={{
@@ -263,7 +252,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
             Create Tournament
           </button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

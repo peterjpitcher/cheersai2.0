@@ -107,12 +107,12 @@ describe("unsaved caption on the post page", () => {
     expect(screen.getByRole("textbox", { name: /caption/i })).toHaveValue("Words I am still writing");
   });
 
-  it("is mentioned before Publish now sends the saved one", async () => {
+  it("is mentioned before Post now sends the saved one", async () => {
     mocks.publishNow.mockResolvedValue({ error: "no" });
     render(await page(detail()));
     typeCaption("Not saved yet");
 
-    fireEvent.click(screen.getByRole("button", { name: "Publish now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post now" }));
 
     expect(await screen.findByRole("dialog", { name: "Send it now?" })).toHaveTextContent("not saved");
     expect(mocks.publishNow).not.toHaveBeenCalled();

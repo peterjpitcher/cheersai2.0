@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 import { Btn } from '@/components/ui/button';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/providers/toast-provider';
 import { featureFlags } from '@/env';
 import type {
@@ -189,6 +190,7 @@ function handleInputBlur(e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElem
 export function CampaignBriefForm({ isOwner = false }: CampaignBriefFormProps) {
   const router = useRouter();
   const toast = useToast();
+  const { confirm, confirmDialog } = useConfirm();
   // State updates too late to stop a second tap, which would save and publish twice.
   const submittingRef = useRef(false);
 
@@ -491,9 +493,20 @@ export function CampaignBriefForm({ isOwner = false }: CampaignBriefFormProps) {
     };
     const terms: SpendTerms = { budgetType, budgetAmount, startDate, endDate: endDate || null };
     if (submittingRef.current) return;
-    if (isOwner && !window.confirm(`This will spend ${describeSpend(terms, campaignKind)}\n\nPublish?`)) return;
-
+    // Claimed before asking, so a second press cannot start another.
     submittingRef.current = true;
+    if (isOwner) {
+      const agreed = await confirm({
+        title: 'Publish this campaign?',
+        description: `This will spend ${describeSpend(terms, campaignKind)}`,
+        confirmLabel: 'Publish and spend',
+        tone: 'primary',
+      });
+      if (!agreed) {
+        submittingRef.current = false;
+        return;
+      }
+    }
     setIsSubmitting(true);
     try {
       const result: { campaignId: string; publishError?: string } | { error: string } = isOwner
@@ -1199,11 +1212,11 @@ export function CampaignBriefForm({ isOwner = false }: CampaignBriefFormProps) {
               onClick={handleCreateFoodBooking}
               disabled={isSubmitting || Boolean(foodValidationError)}
             >
-              {isSubmitting ? 'Creating campaign...' : 'Create Campaign'}
+              {isSubmitting ? 'Creating campaign...' : 'Create campaign'}
             </Btn>
           ) : (
             <Btn onClick={handleGenerate} disabled={Boolean(validateBriefForm())}>
-              Generate Campaign
+              Generate campaign
             </Btn>
           )}
         </div>
@@ -1226,6 +1239,7 @@ export function CampaignBriefForm({ isOwner = false }: CampaignBriefFormProps) {
   if (formState === 'review' && aiPayload) {
     return (
       <div className="space-y-6">
+        {confirmDialog}
         <div
           className="px-4 py-3"
           style={{
@@ -1308,7 +1322,7 @@ export function CampaignBriefForm({ isOwner = false }: CampaignBriefFormProps) {
             disabled={isSubmitting || missingCreativeCount > 0 || (audienceMode === 'local_interests' && resolvedInterests.length === 0)}
           >
             {isOwner
-              ? (isSubmitting ? 'Publishing to Meta...' : 'Save & Publish')
+              ? (isSubmitting ? 'Publishing to Meta...' : 'Save and publish')
               : (isSubmitting ? 'Saving...' : 'Save draft for an owner')}
           </Btn>
         </div>

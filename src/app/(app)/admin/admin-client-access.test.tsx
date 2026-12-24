@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const setSuperAdmin = vi.fn();
 const revokeMembership = vi.fn(async () => ({ success: true }));
 const assignMembership = vi.fn(async (): Promise<{ success: boolean; notice?: string }> => ({ success: true }));
 const inviteUser = vi.fn();
+const clearBookingIngestKey = vi.fn(async () => ({ success: true }));
 
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }), unstable_rethrow: () => {} }));
@@ -15,6 +16,7 @@ vi.mock('@/app/(app)/admin/actions', () => ({
   createBrand: vi.fn(),
   generateBookingKey: vi.fn(),
   disableBookingKey: vi.fn(),
+  clearBookingIngestKey: () => clearBookingIngestKey(),
   inviteUser: (...args: unknown[]) => inviteUser(...args),
   offboardBrandAction: vi.fn(),
   purgeBrandAction: vi.fn(),
@@ -65,6 +67,24 @@ describe('admin user row', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add as member' }));
 
     await waitFor(() => expect(assignMembership).toHaveBeenCalledWith('u2', 'b2', 'member'));
+  });
+});
+
+describe('booking keys', () => {
+  const brand = { accountId: 'b1', name: 'The Crown', archivedAt: null, features: {}, bookingIngestConfigured: true, billing: { state: 'comped', heldPosts: 0, override: null, subscription: null } } as never;
+
+  it('are disabled only after agreeing, and never on Cancel', async () => {
+    render(<AdminClient brands={[brand]} users={[]} ingestEndpoint="https://example.test/ingest" />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Disable booking ingestion for this brand?' });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(clearBookingIngestKey).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Disable' }));
+    await waitFor(() => expect(clearBookingIngestKey).toHaveBeenCalledTimes(1));
   });
 });
 

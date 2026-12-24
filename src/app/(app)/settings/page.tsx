@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { unstable_rethrow } from "next/navigation";
 
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -24,6 +25,8 @@ import { ScrollToHash } from "@/components/layout/scroll-to-hash";
 import { createLogger } from "@/lib/logging";
 import { toLoggableError } from "@/lib/logging/to-error";
 import type { Settled } from "@/lib/supabase/read";
+
+export const metadata: Metadata = { title: 'Settings | Cheers' };
 
 const logger = createLogger("settings");
 
@@ -109,7 +112,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
       }}
     >
       <div className="space-y-1">
-        <h3 className="text-xl font-semibold" style={{ color: "var(--c-ink)" }}>Billing</h3>
+        <h2 className="text-xl font-semibold" style={{ color: "var(--c-ink)" }}>Billing</h2>
         <p className="text-sm" style={{ color: "var(--c-ink-3)" }}>
           Your plan, payments and invoices. Prices exclude VAT.
         </p>
@@ -143,7 +146,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         }}
       >
         <div className="space-y-1">
-          <h3 className="text-xl font-semibold" style={{ color: "var(--c-ink)" }}>Brand voice</h3>
+          <h2 className="text-xl font-semibold" style={{ color: "var(--c-ink)" }}>Brand voice</h2>
           <p className="text-sm" style={{ color: "var(--c-ink-3)" }}>
             Control tone, key phrases, and platform signatures that guide AI outputs.
           </p>
@@ -160,7 +163,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         }}
       >
         <div className="space-y-1">
-          <h3 className="text-xl font-semibold" style={{ color: "var(--c-ink)" }}>Posting defaults</h3>
+          <h2 className="text-xl font-semibold" style={{ color: "var(--c-ink)" }}>Posting defaults</h2>
           <p className="text-sm" style={{ color: "var(--c-ink-3)" }}>
             Define scheduling rules, banner defaults, and email alerts for issues.
           </p>
@@ -178,7 +181,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         }}
       >
         <div className="space-y-1">
-          <h3 className="text-xl font-semibold" style={{ color: "var(--c-ink)" }}>Team</h3>
+          <h2 className="text-xl font-semibold" style={{ color: "var(--c-ink)" }}>Team</h2>
           <p className="text-sm" style={{ color: "var(--c-ink-3)" }}>
             Owners manage billing, people and connections. Members create and schedule posts.
           </p>
@@ -200,9 +203,9 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         }}
       >
         <div className="space-y-1">
-          <h3 className="text-xl font-semibold" style={{ color: "var(--c-ink)" }}>Management app connection</h3>
+          <h2 className="text-xl font-semibold" style={{ color: "var(--c-ink)" }}>Management app connection</h2>
           <p className="text-sm" style={{ color: "var(--c-ink-3)" }}>
-            Configure the API credentials used to import event and promotion inputs into Create.
+            Connect your booking system so you can import events and promotions.
           </p>
         </div>
         {managementConnection.ok ? (
@@ -247,7 +250,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         }}
       >
         <div className="space-y-1">
-          <h3 className="text-xl font-semibold" style={{ color: "var(--c-ink)" }}>Your password</h3>
+          <h2 className="text-xl font-semibold" style={{ color: "var(--c-ink)" }}>Your password</h2>
           <p className="text-sm" style={{ color: "var(--c-ink-3)" }}>
             For your own sign-in, {user.email}. It is the same for every venue you belong to.
           </p>

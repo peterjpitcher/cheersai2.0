@@ -24,25 +24,30 @@ vi.mock("@/components/providers/toast-provider", () => ({
 import { ConnectionDisconnectButton } from "./connection-disconnect-button";
 
 describe("ConnectionDisconnectButton", () => {
-  let confirmSpy: ReturnType<typeof vi.spyOn>;
-
   beforeEach(() => {
     vi.clearAllMocks();
-    confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
   });
 
   afterEach(() => {
-    confirmSpy.mockRestore();
     cleanup();
   });
 
-  it("does nothing when the owner cancels the confirmation", () => {
-    confirmSpy.mockReturnValue(false);
-    render(<ConnectionDisconnectButton provider="facebook" />);
+  /** Press the button, then the named button in the question it asks. */
+  const press = async (opener: string, answer = "Disconnect") => {
+    fireEvent.click(screen.getByRole("button", { name: opener }));
+    fireEvent.click(await screen.findByRole("button", { name: answer }));
+  };
 
+  it.each(["Cancel", "Escape"])("does nothing when the owner answers with %s", async (answer) => {
+    render(<ConnectionDisconnectButton provider="facebook" />);
     fireEvent.click(screen.getByRole("button", { name: "Disconnect Facebook" }));
 
-    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining("scheduled Facebook posts will fail until you reconnect"));
+    const dialog = await screen.findByRole("dialog", { name: "Disconnect Facebook?" });
+    expect(dialog.textContent).toContain("scheduled Facebook posts will fail until you reconnect");
+    if (answer === "Escape") fireEvent.keyDown(dialog, { key: "Escape" });
+    else fireEvent.click(screen.getByRole("button", { name: answer }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(disconnectProviderMock).not.toHaveBeenCalled();
   });
 
@@ -50,7 +55,7 @@ describe("ConnectionDisconnectButton", () => {
     disconnectProviderMock.mockResolvedValue({ success: true });
     render(<ConnectionDisconnectButton provider="instagram" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Disconnect Instagram" }));
+    await press("Disconnect Instagram");
 
     await waitFor(() => expect(toastSuccessMock).toHaveBeenCalledWith("Instagram disconnected"));
     expect(disconnectProviderMock).toHaveBeenCalledWith("instagram");
@@ -61,7 +66,7 @@ describe("ConnectionDisconnectButton", () => {
     disconnectProviderMock.mockResolvedValue({ success: false, error: "We could not disconnect this account. Please try again." });
     render(<ConnectionDisconnectButton provider="facebook" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Disconnect Facebook" }));
+    await press("Disconnect Facebook");
 
     await waitFor(() =>
       expect(toastErrorMock).toHaveBeenCalledWith("Could not disconnect Facebook", {
@@ -76,7 +81,7 @@ describe("ConnectionDisconnectButton", () => {
     disconnectProviderMock.mockRejectedValue(new Error("An error occurred in the Server Components render."));
     render(<ConnectionDisconnectButton provider="facebook" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Disconnect Facebook" }));
+    await press("Disconnect Facebook");
 
     await waitFor(() =>
       expect(toastErrorMock).toHaveBeenCalledWith("Could not disconnect Facebook", {

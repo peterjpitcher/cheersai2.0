@@ -218,7 +218,7 @@ describe("<PostDrawer /> story caption gating", () => {
     const copyHeading = await screen.findByText("Copy");
     const copySection = copyHeading.parentElement!;
     expect(within(copySection).queryByRole("button", { name: /edit/i })).toBeNull();
-    expect(screen.getByText(/stories publish without captions/i)).toBeInTheDocument();
+    expect(screen.getByText(/stories are posted without captions/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /add copy/i })).toBeNull();
   });
 
@@ -262,7 +262,7 @@ describe("<PostDrawer /> deleting", () => {
 
   it.each([
     ["posted", "It stays on Instagram"],
-    ["scheduled", "It will not be published"],
+    ["scheduled", "It will not be posted"],
   ] as const)("asks before deleting a %s item, and does nothing when the answer is no", async (status, wording) => {
     renderDrawer(makeContent({ status }));
 

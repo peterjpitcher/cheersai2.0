@@ -183,7 +183,7 @@ describe("listMediaAssets storyPreviewUrl", () => {
     }));
   });
 
-  it("gives a portrait original with no story derivative no story preview", async () => {
+  it("gives a portrait original with no story size no story preview", async () => {
     const { listMediaAssets } = await import("./data");
     mockReturns.mockResolvedValue({
       data: [assetRow({ aspect_class: "story" })],
@@ -196,7 +196,7 @@ describe("listMediaAssets storyPreviewUrl", () => {
     expect(asset.storyPreviewUrl).toBeUndefined();
   });
 
-  it("gives a story-named original with no story derivative no story preview", async () => {
+  it("gives a story-named original with no story size no story preview", async () => {
     const { listMediaAssets } = await import("./data");
     mockReturns.mockResolvedValue({
       data: [
@@ -213,7 +213,7 @@ describe("listMediaAssets storyPreviewUrl", () => {
     expect(asset.storyPreviewUrl).toBeUndefined();
   });
 
-  it("points the story preview at the story derivative when one exists", async () => {
+  it("points the story preview at the story size when one exists", async () => {
     const { listMediaAssets } = await import("./data");
     mockReturns.mockResolvedValue({
       data: [
@@ -233,7 +233,7 @@ describe("listMediaAssets storyPreviewUrl", () => {
     expect(asset.storyPreviewUrl).toBe("https://signed.test/derived/asset-1/story.jpg");
   });
 
-  it("resolves a bucket-prefixed story derivative path", async () => {
+  it("resolves a bucket-prefixed story size path", async () => {
     const { listMediaAssets } = await import("./data");
     mockReturns.mockResolvedValue({
       data: [
@@ -270,7 +270,7 @@ describe("orderPreviewCandidatesForPlacement", () => {
     expect(ordered[0].path).toBe("derived/a/story.jpg");
   });
 
-  it("has no story candidate when the asset has no story derivative", async () => {
+  it("has no story candidate when the asset has no story size", async () => {
     const { orderPreviewCandidatesForPlacement } = await import("./data");
 
     const candidates = [{ path: "orig/a.jpg", shape: "square" as const }];

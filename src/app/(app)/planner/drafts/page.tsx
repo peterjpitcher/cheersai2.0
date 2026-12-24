@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { unstable_rethrow } from 'next/navigation';
 
@@ -10,6 +11,8 @@ import { toLoggableError } from '@/lib/logging/to-error';
 import { loadDrafts } from '@/lib/planner/trash';
 import { cn } from '@/lib/utils';
 import { formatUkShortDateTime } from '@/lib/utils/date';
+
+export const metadata: Metadata = { title: 'Drafts | Cheers' };
 
 /** Every saved draft, to carry on with or delete. */
 export default async function DraftsPage({

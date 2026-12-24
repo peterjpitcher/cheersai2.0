@@ -43,7 +43,7 @@ export function ConnectionOAuthButton({ provider, hasAccessToken, label: ownLabe
           toast.error(failedTitle, { description: result?.error ?? TRY_AGAIN });
           return;
         }
-        toast.success("Redirecting to provider…");
+        toast.success("Opening the sign-in page…");
         window.location.href = result.redirectUrl;
       } catch {
         // A thrown server action reaches the browser as technical text: never show it.

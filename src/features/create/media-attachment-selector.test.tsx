@@ -99,7 +99,7 @@ describe("MediaAttachmentSelector — attached-but-hidden media", () => {
 });
 
 describe("isStoryAssetSelectable", () => {
-  it("accepts a ready image with a story derivative", () => {
+  it("accepts a ready image with a story size", () => {
     expect(isStoryAssetSelectable(asset())).toBe(true);
   });
 
@@ -107,11 +107,11 @@ describe("isStoryAssetSelectable", () => {
     expect(isStoryAssetSelectable(asset({ mediaType: "video" }))).toBe(false);
   });
 
-  it("rejects an image with no story derivative", () => {
+  it("rejects an image with no story size", () => {
     expect(isStoryAssetSelectable(asset({ derivedVariants: {} }))).toBe(false);
   });
 
-  it("rejects an image whose story derivative is an empty path", () => {
+  it("rejects an image whose story size is an empty path", () => {
     expect(isStoryAssetSelectable(asset({ derivedVariants: { story: "" } }))).toBe(false);
   });
 

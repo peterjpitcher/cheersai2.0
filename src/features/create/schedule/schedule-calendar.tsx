@@ -56,7 +56,7 @@ interface ScheduleCalendarProps {
   onMonthChange?: (monthKey: string) => void;
   readOnly?: boolean;
   /**
-   * Default time (HH:MM) to use when the user clicks "Add custom slot" on a day
+   * Default time (HH:MM) to use when the user clicks "Add a time" on a day
    * with no existing suggestion. Defaults to DEFAULT_POST_TIME ("11:00") for
    * feed-style content; pass STORY_POST_TIME ("07:00") when the form is
    * configured for stories only so manually-added story slots default to 7am.
@@ -269,9 +269,9 @@ export function ScheduleCalendar({
     <section className="space-y-4">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h4 className="text-lg font-semibold" style={{ color: 'var(--c-ink)' }}>Schedule preview</h4>
+          <h3 className="text-lg font-semibold" style={{ color: 'var(--c-ink)' }}>Schedule preview</h3>
           <p className="text-xs" style={{ color: 'var(--c-ink-3)' }}>
-            Click suggested slots to add them. Existing posts appear with platform/status chips so you can avoid clashes.
+            Pick a suggested time or add your own. Posts you already have show on their day, so you can avoid clashes.
           </p>
         </div>
         <div className="flex gap-2">
@@ -284,7 +284,7 @@ export function ScheduleCalendar({
           >
             Previous
           </button>
-          <div className="rounded-full border px-4 py-1 text-xs font-semibold" style={{ borderColor: 'var(--c-line)', color: 'var(--c-ink)' }}>
+          <div className="flex items-center rounded-full border px-4 py-1 text-xs font-semibold" style={{ borderColor: 'var(--c-line)', color: 'var(--c-ink)' }}>
             {monthLabel}
           </div>
           <button
@@ -306,7 +306,7 @@ export function ScheduleCalendar({
         })}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-7">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-7 sm:gap-3">
         {weeks.flat().map((day) => {
           const isoDate = day.date.toISODate();
           if (!isoDate) return null;
@@ -324,12 +324,14 @@ export function ScheduleCalendar({
           const hasSelected = day.selected.length > 0;
           // Nothing can be added to a day that has gone, so a phone leaves an empty one out.
           const isPast = day.date < today;
+          // On a phone a day with nothing on it is one line, so a month is a short scroll.
+          const isBare = !hasSelected && !day.existing.length && !day.suggestions.length && !isPending;
           const hideOnPhone = !hasSelected && (!day.isCurrentMonth || (isPast && !day.existing.length));
 
           return (
             <div
               key={isoDate}
-              className={`${hideOnPhone ? "hidden sm:flex" : "flex"} min-h-[220px] flex-col gap-3 rounded-2xl border p-4 transition`}
+              className={`${hideOnPhone ? "hidden sm:flex" : "flex"} ${isBare ? "max-sm:items-center max-sm:justify-between sm:flex-col" : "flex-col"} gap-3 rounded-2xl border p-4 transition max-sm:px-4 max-sm:py-2 sm:min-h-[220px]`}
               style={
                 hasSelected
                   ? { borderColor: 'var(--c-claret)', backgroundColor: 'var(--c-claret-soft)' }
@@ -367,10 +369,10 @@ export function ScheduleCalendar({
                       return (
                     <li
                       key={item.id}
-                      className="flex flex-col gap-3 rounded-xl border bg-white/95 p-3 shadow-sm"
+                      className="flex gap-3 rounded-xl border bg-white/95 p-3 shadow-sm max-sm:items-center max-sm:p-2 sm:flex-col"
                       style={{ borderColor: 'var(--c-line)' }}
                     >
-                      <div className="space-y-2">
+                      <div className="space-y-2 max-sm:w-14 max-sm:shrink-0">
                         {preview ? (
                           preview.mediaType === "image" ? (
                             <MediaFrameRawImage
@@ -394,7 +396,7 @@ export function ScheduleCalendar({
                           </div>
                         )}
                       </div>
-                      <div className="space-y-2">
+                      <div className="space-y-2 max-sm:min-w-0 max-sm:space-y-1">
                         <p className="whitespace-normal break-words text-sm font-semibold leading-snug" style={{ color: 'var(--c-ink)' }}>
                           {name}
                         </p>
@@ -444,7 +446,7 @@ export function ScheduleCalendar({
                           </span>
                         ) : (
                           <span className="text-[10px]" style={{ color: 'var(--c-claret)' }}>
-                            {showTimes ? "Custom slot" : "Custom date"}
+                            {showTimes ? "Your time" : "Your date"}
                           </span>
                         )}
                       </div>
@@ -476,7 +478,7 @@ export function ScheduleCalendar({
                         className="w-full rounded-xl border border-dashed bg-white px-3 py-2 text-left text-[11px] font-semibold"
                         style={{ borderColor: 'var(--c-ink-3)', color: 'var(--c-ink)' }}
                       >
-                        {showTimes ? "Suggested slot" : "Suggested date"} · {suggestion.label}
+                        {showTimes ? "Suggested time" : "Suggested date"} · {suggestion.label}
                         {showTimes ? ` · ${suggestion.time ?? DEFAULT_POST_TIME}` : ""}
                       </div>
                     ) : (
@@ -487,7 +489,7 @@ export function ScheduleCalendar({
                         className="w-full rounded-xl border px-3 py-2 text-left text-[11px] font-semibold text-white transition hover:opacity-90 max-sm:min-h-11 max-sm:text-sm"
                         style={{ borderColor: 'var(--c-orange)', backgroundColor: 'var(--c-orange)' }}
                       >
-                        Add {showTimes ? "suggested slot" : "suggested date"} · {suggestion.label}
+                        Add {showTimes ? "suggested time" : "suggested date"} · {suggestion.label}
                         {showTimes ? ` · ${suggestion.time ?? DEFAULT_POST_TIME}` : ""}
                       </button>
                     ),
@@ -495,7 +497,7 @@ export function ScheduleCalendar({
 
                 {readOnly ? (
                   <div className="rounded-xl border border-dashed bg-white px-3 py-2 text-[11px] font-semibold" style={{ borderColor: 'var(--c-line)', color: 'var(--c-ink-3)' }}>
-                    Enable manual editing to add custom {showTimes ? "slots" : "dates"}.
+                    Enable manual editing to add your own {showTimes ? "times" : "dates"}.
                   </div>
                 ) : isPast ? null : isPending ? (
                   <div className="relative space-y-1.5 rounded-xl border bg-white px-3 py-2 text-[11px]" style={{ borderColor: 'var(--c-line)' }}>
@@ -561,11 +563,11 @@ export function ScheduleCalendar({
                   <button
                     type="button"
                     onClick={() => handleAdd(isoDate)}
-                    aria-label={`${showTimes ? "Add custom slot" : "Add reminder date"} for ${day.date.toFormat("d MMM")}`}
-                    className="w-full rounded-xl border px-3 py-2 text-[11px] font-semibold text-white transition hover:opacity-90 max-sm:min-h-11 max-sm:text-sm"
-                    style={{ borderColor: 'var(--c-orange)', backgroundColor: 'var(--c-orange)' }}
+                    aria-label={`${showTimes ? "Add a time" : "Add a date"} for ${day.date.toFormat("d MMM")}`}
+                    className="w-full rounded-xl border px-3 py-2 text-[11px] font-semibold transition hover:opacity-90 max-sm:min-h-11 max-sm:text-sm"
+                    style={{ borderColor: 'var(--c-orange)', color: 'var(--c-orange)', backgroundColor: 'var(--c-card)' }}
                   >
-                    {showTimes ? "Add custom slot" : "Add reminder date"}
+                    {showTimes ? "Add a time" : "Add a date"}
                   </button>
                 )}
               </div>

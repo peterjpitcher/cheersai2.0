@@ -4,20 +4,15 @@ import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import { disconnectProvider } from "@/app/(app)/connections/actions";
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useToast } from "@/components/providers/toast-provider";
-import type { MetaPlatform } from '@/lib/platforms/registry';
+import { PLATFORM_LABELS, type MetaPlatform } from '@/lib/platforms/registry';
 
 interface ConnectionDisconnectButtonProps {
   provider: MetaPlatform | "gbp" | "linkedin" | "pinterest";
 }
 
-const PLATFORM_NAMES = {
-  facebook: "Facebook",
-  instagram: "Instagram",
-  gbp: "Google",
-  linkedin: "LinkedIn",
-  pinterest: "Pinterest",
-} as const;
+const PLATFORM_NAMES = { ...PLATFORM_LABELS, gbp: "Google" } as const;
 
 const TRY_AGAIN = "Please try again.";
 
@@ -27,10 +22,14 @@ export function ConnectionDisconnectButton({ provider }: ConnectionDisconnectBut
   const toast = useToast();
   const platform = PLATFORM_NAMES[provider];
 
-  const handleClick = () => {
-    const confirmed = window.confirm(
-      `Disconnect ${platform}? CheersAI will delete its access, and scheduled ${platform} posts will fail until you reconnect.`,
-    );
+  const { confirm, confirmDialog } = useConfirm();
+
+  const handleClick = async () => {
+    const confirmed = await confirm({
+      title: `Disconnect ${platform}?`,
+      description: `CheersAI will delete its access, and scheduled ${platform} posts will fail until you reconnect.`,
+      confirmLabel: "Disconnect",
+    });
     if (!confirmed) return;
 
     startTransition(async () => {
@@ -51,9 +50,11 @@ export function ConnectionDisconnectButton({ provider }: ConnectionDisconnectBut
   };
 
   return (
+    <>
+    {confirmDialog}
     <button
       type="button"
-      onClick={handleClick}
+      onClick={() => void handleClick()}
       disabled={isPending}
       aria-label={`Disconnect ${platform}`}
       className="min-h-11 rounded-full border px-4 py-2 text-sm font-semibold transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
@@ -61,5 +62,6 @@ export function ConnectionDisconnectButton({ provider }: ConnectionDisconnectBut
     >
       {isPending ? "Disconnecting…" : "Disconnect"}
     </button>
+    </>
   );
 }

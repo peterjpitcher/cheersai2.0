@@ -23,7 +23,7 @@ describe('resolvePreviewCandidates', () => {
     ]);
   });
 
-  it('prefers the story derivative for story placements', () => {
+  it('prefers the story size for story placements', () => {
     const candidates = resolvePreviewCandidates({ ...input, placement: 'story' });
 
     expect(candidates[0]).toEqual({

@@ -14,7 +14,7 @@ import {
   updateManagementConnectionSettings,
 } from "@/app/(app)/settings/actions";
 import { Button } from "@/components/ui/button";
-import { formatUkDateTime } from "@/lib/utils/date";
+import { formatUkShortDateTime } from "@/lib/utils/date";
 
 interface ManagementConnectionFormProps {
   data: ManagementConnectionSummary;
@@ -98,8 +98,9 @@ export function ManagementConnectionForm({ data }: ManagementConnectionFormProps
 
         <div className="grid gap-4 md:grid-cols-2">
           <div>
-            <label className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Base URL</label>
+            <label htmlFor="management-base-url" className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Base URL</label>
             <input
+              id="management-base-url"
               type="url"
               placeholder="https://management.orangejelly.co.uk"
               className="mt-2 w-full p-3 text-sm focus:outline-none"
@@ -112,8 +113,9 @@ export function ManagementConnectionForm({ data }: ManagementConnectionFormProps
           </div>
 
           <div>
-            <label className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>API key</label>
+            <label htmlFor="management-api-key" className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>API key</label>
             <input
+              id="management-api-key"
               type="password"
               placeholder={data.hasApiKey ? "Stored key present (leave blank to keep)" : "anch_..."}
               className="mt-2 w-full p-3 text-sm focus:outline-none"
@@ -146,7 +148,7 @@ export function ManagementConnectionForm({ data }: ManagementConnectionFormProps
           </p>
           {data.lastTestedAt ? (
             <p>
-              Last test: {formatUkDateTime(data.lastTestedAt)} ·
+              Last test: {formatUkShortDateTime(data.lastTestedAt)} ·
               {" "}
               {data.lastTestStatus === "ok" ? "Passed" : "Failed"}
             </p>

@@ -29,7 +29,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { ASSET_IN_USE_MESSAGES } from "@/lib/library/asset-use";
 import type { MediaAssetSummary, MediaCursor, MediaFilter } from "@/lib/library/data";
 import { normaliseTag } from "@/lib/library/tags";
-import { formatUkDate } from "@/lib/utils/date";
+import { formatUkLongDate } from "@/lib/utils/date";
 import { ownerMessage } from "@/lib/errors/owner-message";
 
 /* ------------------------------------------------------------------ */
@@ -634,10 +634,10 @@ export function MediaAssetGridClient({
       <header className="space-y-1">
         <p className="eyebrow">Library</p>
         <h1 className="text-[22px] font-semibold leading-tight text-[var(--c-ink)]">
-          {displayCount} {isFiltered ? "matching " : ""}asset{displayCount !== 1 ? "s" : ""}
+          {displayCount} {isFiltered ? "matching " : ""}{displayCount === 1 ? "item" : "items"}
         </h1>
         <p className="text-[14px] text-[var(--c-ink-2)]">
-          Upload media assets and reuse them across campaigns and posts.
+          Upload pictures and videos, and use them in any post or campaign.
         </p>
       </header>
 
@@ -856,7 +856,7 @@ export function MediaAssetGridClient({
                         {/* Status */}
                         <div className="flex items-center justify-between">
                           <span className="text-[10px] text-[var(--c-ink-4)]">
-                            {formatUkDate(asset.uploadedAt)}
+                            {formatUkLongDate(asset.uploadedAt)}
                           </span>
                           <span className="text-[10px] font-medium uppercase text-[var(--c-ink-3)]">
                             {statusLabel}
@@ -873,10 +873,10 @@ export function MediaAssetGridClient({
               <section key={tag} className="space-y-3">
                 <header className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
-                    <h4 className="text-[13px] font-semibold text-[var(--c-ink)]">
+                    <h2 className="text-[13px] font-semibold text-[var(--c-ink)]">
                       {isUntagged ? UNTITLED_MEDIA_TAG : `#${tag}`}{" "}
                       <span className="text-[12px] font-normal text-[var(--c-ink-3)]">{items.length}</span>
-                    </h4>
+                    </h2>
                     {selectedInGroup > 0 && (
                       <span className="rounded-full bg-[var(--c-orange-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--c-orange)]">
                         {selectedInGroup} selected

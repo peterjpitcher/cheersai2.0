@@ -30,6 +30,6 @@ export async function loadMetaAccess(
     logger.error('could not load the Meta Ads token', toLoggableError(tokenError), { accountId });
     // This one is already written for the owner, and says to reconnect.
     if (tokenError instanceof Error && tokenError.name === 'MetaAdTokenDecryptError') return { error: tokenError.message };
-    return { error: ownerMessage(tokenError, 'Could not load the Meta Ads token. Reconnect Meta Ads in Connections.') };
+    return { error: ownerMessage(tokenError, 'Could not load your Meta Ads sign-in. Reconnect Meta Ads in Connections.') };
   }
 }

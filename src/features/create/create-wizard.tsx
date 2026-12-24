@@ -56,11 +56,11 @@ import { META_PLATFORMS } from '@/lib/platforms/registry';
 const STEP_LABELS = ['Brief', 'Media', 'Schedule', 'Generate'] as const;
 
 const CONTENT_TYPE_LABELS: Record<string, string> = {
-  instant_post: 'Instant Post',
+  instant_post: 'Instant post',
   story: 'Story',
   event: 'Event',
   promotion: 'Promotion',
-  weekly_recurring: 'Weekly Recurring',
+  weekly_recurring: 'Weekly post',
 };
 
 const STEP_ANIMATION = {
@@ -1018,7 +1018,7 @@ export function CreateWizard({ initialDraftId, initialDate, accountId, onClose, 
                     finishedRef.current = false;
                     void save(buildDraftState());
                   } else {
-                    toast.success('Content queued for publishing');
+                    toast.success('Queued to be posted');
                     if ('notice' in result && result.notice) toast.info(result.notice);
                     onClose();
                   }

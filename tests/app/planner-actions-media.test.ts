@@ -262,7 +262,7 @@ describe("updatePlannerContentMedia", () => {
     });
   });
 
-  it("rejects story images without a story derivative", async () => {
+  it("rejects story images without a story size", async () => {
     const { supabase } = createSupabaseMock({
       content_items: [
         { data: { id: contentId, account_id: "account-1", placement: "story", status: "scheduled" }, error: null },
@@ -277,7 +277,7 @@ describe("updatePlannerContentMedia", () => {
 
     const { updatePlannerContentMedia } = await import("@/app/(app)/planner/actions");
     await expect(updatePlannerContentMedia({ contentId, media: [{ assetId: mediaIdA }] })).resolves.toMatchObject({
-      error: expect.stringContaining("Selected media is still processing story derivatives. Try again once ready."),
+      error: expect.stringContaining("The story image is still being prepared. Try again in a moment."),
     });
   });
 });

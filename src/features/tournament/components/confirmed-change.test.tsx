@@ -20,7 +20,7 @@ const refresh = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh }), unstable_rethrow: () => {} }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
 const actions = vi.hoisted(() => ({ updateFixture: vi.fn(), publishNowFixture: vi.fn(), saveAndGenerateFixture: vi.fn() }));
-vi.mock('@/components/providers/toast-provider', () => ({ useToast: () => toast }));
+vi.mock('@/components/providers/toast-provider', () => ({ useToast: () => toast, appToast: toast }));
 vi.mock('@/lib/sentry/browser', () => ({ reportBrowserError: vi.fn() }));
 
 afterEach(() => {

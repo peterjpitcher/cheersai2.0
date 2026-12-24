@@ -4,6 +4,7 @@ import {
   APP_NAV_ITEMS,
   MOBILE_NAV_ITEMS,
   getOverflowItems,
+  userNavItems,
   isNavActive,
   visibleNavItems,
 } from './app-nav';
@@ -104,5 +105,17 @@ describe('visibleNavItems', () => {
     expect(ids).toContain('campaigns');
     expect(ids).not.toContain('tournaments');
     expect(ids).toEqual(expect.arrayContaining(['planner', 'create', 'library', 'connections', 'settings']));
+  });
+});
+
+describe('every entry reaches the phone', () => {
+  it.each([true, false])('bar and More together match the desktop list (super admin: %s)', (isSuperAdmin) => {
+    const desktop = userNavItems(ALL_ON, isSuperAdmin).map((item) => item.id);
+    const phone = [
+      ...MOBILE_NAV_ITEMS.filter((item) => !item.isOverflow).map((item) => item.id),
+      ...getOverflowItems(ALL_ON, isSuperAdmin).map((item) => item.id),
+    ];
+    expect([...phone].sort()).toEqual([...desktop].sort());
+    expect(phone.includes('admin')).toBe(isSuperAdmin);
   });
 });

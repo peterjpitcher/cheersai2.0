@@ -3,7 +3,7 @@ import { STATS_DAYS, type LinkPageStats } from "@/lib/link-in-bio/stats";
 function Counts({ title, rows }: { title: string; rows: Array<{ label: string; count: number }> }) {
   return (
     <div className="min-w-0 space-y-2">
-      <h5 className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>{title}</h5>
+      <h4 className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>{title}</h4>
       <ul className="space-y-1 text-sm" style={{ color: "var(--c-ink-3)" }}>
         {rows.map((row) => (
           <li key={row.label} className="flex justify-between gap-3">
@@ -25,7 +25,7 @@ export function LinkInBioNumbers({ stats }: { stats: LinkPageStats }) {
       className="space-y-4 p-4"
       style={{ border: "1px solid var(--c-line)", borderRadius: "var(--r-xl)", backgroundColor: "var(--c-paper)" }}
     >
-      <h4 className="text-base font-semibold" style={{ color: "var(--c-ink)" }}>Last {STATS_DAYS} days</h4>
+      <h3 className="text-base font-semibold" style={{ color: "var(--c-ink)" }}>Last {STATS_DAYS} days</h3>
       {stats.status === "error" ? (
         <p role="alert" className="text-sm" style={{ color: "var(--c-claret)" }}>
           The numbers could not be loaded. Refresh the page to try again.

@@ -61,7 +61,7 @@ export function MediaStep({
           <ImagePlus className="size-8 text-muted-foreground" aria-hidden="true" />
         </div>
         <div className="space-y-1">
-          <h3 className="text-lg font-semibold text-foreground">Media Library</h3>
+          <h2 className="text-lg font-semibold text-foreground">Media library</h2>
           <p className="text-sm text-muted-foreground">
             Unable to load media library. Please try refreshing the page.
           </p>
@@ -75,7 +75,7 @@ export function MediaStep({
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <h3 className="text-lg font-semibold text-foreground">Attach Media</h3>
+        <h2 className="text-lg font-semibold text-foreground">Attach media</h2>
         <p className="text-sm text-muted-foreground">
           {singleImage
             ? 'Add one image. Facebook and Instagram posts carry a single image. Upload a new file or select from your media library.'

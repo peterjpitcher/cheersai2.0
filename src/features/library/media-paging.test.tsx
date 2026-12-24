@@ -54,7 +54,7 @@ describe('the library grid', () => {
       />,
     );
 
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('500 assets');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('500 items');
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
 
     expect(await screen.findByAltText('older.jpg')).toBeInTheDocument();

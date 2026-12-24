@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Suspense } from 'react';
 
@@ -10,6 +11,8 @@ import { MetaConversionSetup } from '@/features/campaigns/MetaConversionSetup';
 import { MetaBookingsWarning } from '@/features/notifications/meta-bookings-warning';
 import { getCampaignDashboard } from './actions';
 import { getAdAccountSetupStatus } from '../connections/actions-ads';
+
+export const metadata: Metadata = { title: 'Campaigns | Cheers' };
 
 export default async function CampaignsPage() {
   const [ctx, dashboard, adStatus] = await Promise.all([

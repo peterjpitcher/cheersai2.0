@@ -12,13 +12,11 @@ import { toDesignStatus, type CalendarDisplayItem } from '@/features/planner/cal
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { getDisplayTitle, getPostPlatforms } from '@/lib/content/display-helpers';
 import { isGoogleTile, type ChannelKey } from '@/lib/google-posts/tile';
+import { PLATFORM_LABELS } from '@/lib/platforms/registry';
 import { cn } from '@/lib/utils';
 
 const CHANNEL_NAMES: Record<ChannelKey, string> = {
-  facebook: 'Facebook',
-  instagram: 'Instagram',
-  linkedin: 'LinkedIn',
-  pinterest: 'Pinterest',
+  ...PLATFORM_LABELS,
   google: 'Google',
 };
 

@@ -137,7 +137,7 @@ describe('scheduling LinkedIn for a switched-on brand', () => {
     return input;
   }
 
-  it('writes a scheduled post with no publish job, also for publish now', async () => {
+  it('writes a scheduled post with no publish job, also for post now', async () => {
     const { db, writes } = recordingDb({ linkedIn: true });
 
     const result = await scheduleContentBatch(db, 'acc-1', linkedInBatch(['linkedin']));

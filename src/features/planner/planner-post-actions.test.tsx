@@ -47,29 +47,29 @@ describe("<PublishNowButton />", () => {
     mocks.publishPlannerContentNow.mockReturnValue(new Promise((r) => { resolve = r; }));
 
     render(<PublishNowButton contentId={CONTENT_ID} />);
-    fireEvent.click(screen.getByRole("button", { name: "Publish now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post now" }));
 
-    const busy = await screen.findByRole("button", { name: "Publishing…" });
+    const busy = await screen.findByRole("button", { name: "Posting…" });
     expect(busy).toBeDisabled();
     expect(mocks.publishPlannerContentNow).toHaveBeenCalledWith({ contentId: CONTENT_ID });
 
     resolve({ ok: true, scheduledFor: "2026-09-27T08:01:00.000Z", timezone: "Europe/London", warning: null });
 
-    await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith("Publishing now", {
+    await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith("Posting now", {
       description: "It should go out within a couple of minutes.",
     }));
     // The action redraws the page it was pressed on.
     expect(mocks.refresh).not.toHaveBeenCalled();
-    expect(await screen.findByRole("button", { name: "Publish now" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Post now" })).toBeEnabled();
   });
 
   it("shows the reason when the post cannot be sent, and asks for the page again", async () => {
     mocks.publishPlannerContentNow.mockResolvedValue({ error: "Connect Facebook before scheduling this post." });
 
     render(<PublishNowButton contentId={CONTENT_ID} />);
-    fireEvent.click(screen.getByRole("button", { name: "Publish now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post now" }));
 
-    await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith("Could not publish", {
+    await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith("Could not post", {
       description: "Connect Facebook before scheduling this post.",
     }));
     expect(mocks.toast.success).not.toHaveBeenCalled();
@@ -80,9 +80,9 @@ describe("<PublishNowButton />", () => {
     mocks.publishPlannerContentNow.mockRejectedValue(new Error("Content item not found"));
 
     render(<PublishNowButton contentId={CONTENT_ID} />);
-    fireEvent.click(screen.getByRole("button", { name: "Publish now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post now" }));
 
-    await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith("Could not publish", {
+    await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith("Could not post", {
       description: "Please try again.",
     }));
     expect(mocks.refresh).toHaveBeenCalled();
@@ -97,7 +97,7 @@ describe("<PublishNowButton />", () => {
     });
 
     render(<PublishNowButton contentId={CONTENT_ID} />);
-    fireEvent.click(screen.getByRole("button", { name: "Publish now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post now" }));
 
     await waitFor(() => expect(mocks.toast.info).toHaveBeenCalledWith("Scheduled for 09:31", expect.objectContaining({
       description: expect.stringContaining("next free slot"),
@@ -114,9 +114,9 @@ describe("<PublishNowButton />", () => {
     });
 
     render(<PublishNowButton contentId={CONTENT_ID} />);
-    fireEvent.click(screen.getByRole("button", { name: "Publish now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post now" }));
 
-    await waitFor(() => expect(mocks.toast.info).toHaveBeenCalledWith("Publishing now, but check the copy", expect.objectContaining({
+    await waitFor(() => expect(mocks.toast.info).toHaveBeenCalledWith("Posting now, but check the copy", expect.objectContaining({
       description: 'The copy says "tomorrow", which is no longer true.',
     })));
     expect(mocks.refresh).not.toHaveBeenCalled();
@@ -131,17 +131,17 @@ describe("<PublishNowButton />", () => {
 
 /** Presses the button, then the named button in the question that follows. */
 async function cancelAndConfirm(): Promise<void> {
-  fireEvent.click(screen.getByRole("button", { name: "Cancel this post" }));
-  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel this post" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete post" }));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete post" }));
 }
 
 describe("<CancelPostButton />", () => {
   it("does nothing when the owner backs out of the confirmation", async () => {
     render(<CancelPostButton contentId={CONTENT_ID} />);
-    fireEvent.click(screen.getByRole("button", { name: "Cancel this post" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete post" }));
 
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("It will not be published. It moves to Trash, where you can restore it.");
+    expect(dialog).toHaveTextContent("It will not be posted. It moves to Trash, where you can restore it.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(mocks.deletePlannerContent).not.toHaveBeenCalled();
     expect(mocks.push).not.toHaveBeenCalled();

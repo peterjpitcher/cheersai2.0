@@ -9,7 +9,7 @@ import { Clock } from 'lucide-react';
 import { requireAuthContext } from '@/lib/auth/server';
 import { publishFailureText } from '@/lib/publishing/failure-messages';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
-import { formatUkDateTime } from '@/lib/utils/date';
+import { formatUkShortDateTime } from '@/lib/utils/date';
 
 interface SendStatusNoticeProps {
   contentId: string;
@@ -48,7 +48,7 @@ export async function SendStatusNotice({ contentId, platform, placement, lastErr
     : held
     ? 'This post is on hold.'
     : job?.next_attempt_at
-      ? `Retrying at ${formatUkDateTime(job.next_attempt_at)}`
+      ? `Retrying at ${formatUkShortDateTime(job.next_attempt_at)}`
       : 'The last try did not work. We are trying again.';
 
   return (

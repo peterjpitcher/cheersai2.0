@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useId, useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { X, Loader2, Check, Copy, Eye, EyeOff, RefreshCw, Code } from 'lucide-react';
+import { Loader2, Check, Copy, Eye, EyeOff, RefreshCw, Code } from 'lucide-react';
 import type { Tournament } from '@/types/tournament';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import {
   updateTournament,
   updateTournamentStatus,
@@ -38,9 +39,9 @@ export function TournamentSettingsModal({
   const [imagesUploading, setImagesUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const { run, confirmDialog } = useConfirmedChange();
+  const { run, confirm, confirmDialog } = useConfirmedChange();
   const toast = useToast();
-  const dialogRef = useRef<HTMLDivElement>(null);
+  const id = useId();
 
   const [deleteConfirm, setDeleteConfirm] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -49,16 +50,6 @@ export function TournamentSettingsModal({
   const [feedKeyVisible, setFeedKeyVisible] = useState(false);
   const [feedLoading, setFeedLoading] = useState(false);
   const [feedCopied, setFeedCopied] = useState<'key' | 'url' | 'snippet' | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !e.defaultPrevented && !imagesUploading) onClose();
-    }
-    document.addEventListener('keydown', handleKeyDown);
-    dialogRef.current?.focus();
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose, imagesUploading]);
 
   useEffect(() => {
     if (!open) return;
@@ -75,8 +66,6 @@ export function TournamentSettingsModal({
     setDeleteConfirm('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, tournament.id]);
-
-  if (!open) return null;
 
   async function handleSave() {
     const leadHours = parsePostLeadHours(postLeadHours);
@@ -134,9 +123,11 @@ export function TournamentSettingsModal({
 
   async function handleGenerateFeedKey() {
     if (feedApiKey) {
-      const confirmed = window.confirm(
-        'Regenerating the API key will immediately invalidate the current key. Any brand sites using the old key will stop working. Continue?',
-      );
+      const confirmed = await confirm({
+        title: 'Replace the feed key?',
+        description: 'The current key stops working straight away. Any website still using it stops getting your games until you give it the new key.',
+        confirmLabel: 'Replace key',
+      });
       if (!confirmed) return;
     }
     setFeedLoading(true);
@@ -157,9 +148,11 @@ export function TournamentSettingsModal({
   }
 
   async function handleDisableFeedKey() {
-    const confirmed = window.confirm(
-      'Disabling the API feed will immediately stop serving data to any brand sites using this key. Continue?',
-    );
+    const confirmed = await confirm({
+      title: 'Turn off the feed?',
+      description: 'The feed key is removed. Any website using this feed stops getting your games straight away.',
+      confirmLabel: 'Turn off feed',
+    });
     if (!confirmed) return;
     setFeedLoading(true);
     setError(null);
@@ -205,42 +198,27 @@ export function TournamentSettingsModal({
   return (
     <>
     {confirmDialog}
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3" onClick={() => { if (!imagesUploading) onClose(); }}>
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Tournament Settings"
-        tabIndex={-1}
-        className="w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto"
-        style={{
-          backgroundColor: 'var(--c-card)',
-          borderRadius: 'var(--r-xl)',
-          boxShadow: 'var(--sh-lg)',
-        }}
-        onClick={(e) => e.stopPropagation()}
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !imagesUploading) onClose(); }}>
+      <DialogContent
+        aria-describedby={undefined}
+        // The shared close button is the last child: show that it is off while pictures upload.
+        className={`block w-[calc(100%-1.5rem)] max-w-lg text-left ${imagesUploading ? '[&>button:last-child]:pointer-events-none [&>button:last-child]:opacity-30' : ''}`}
       >
-        <div className="flex items-center justify-between mb-6">
-          <h2
-            className="text-lg font-semibold"
-            style={{ color: 'var(--c-ink)' }}
-          >
-            Tournament Settings
-          </h2>
-          <button onClick={onClose} disabled={imagesUploading} aria-label="Close settings" className="flex min-h-11 min-w-11 items-center justify-center">
-            <X className="h-5 w-5" style={{ color: 'var(--c-ink-3)' }} />
-          </button>
-        </div>
+        <DialogTitle className="mb-6 pr-10 leading-snug" style={{ color: 'var(--c-ink)' }}>
+          Tournament Settings
+        </DialogTitle>
 
         <div className="space-y-4">
           <div>
             <label
+              htmlFor={`${id}-name`}
               className="block text-sm font-medium mb-1"
               style={{ color: 'var(--c-ink)' }}
             >
               Name
             </label>
             <input
+              id={`${id}-name`}
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -255,6 +233,7 @@ export function TournamentSettingsModal({
 
           <div>
             <label
+              htmlFor={`${id}-rules`}
               className="block text-sm font-medium mb-1"
               style={{ color: 'var(--c-ink)' }}
             >
@@ -262,6 +241,7 @@ export function TournamentSettingsModal({
               <span style={{ color: 'var(--c-ink-3)' }}>({houseRulesText.length}/200)</span>
             </label>
             <textarea
+              id={`${id}-rules`}
               value={houseRulesText}
               onChange={(e) => setHouseRulesText(e.target.value.slice(0, 200))}
               className="min-h-11 w-full px-3 py-2 text-base sm:text-sm h-20 resize-none"
@@ -276,6 +256,7 @@ export function TournamentSettingsModal({
 
           <div>
             <label
+              htmlFor={`${id}-template`}
               className="block text-sm font-medium mb-1"
               style={{ color: 'var(--c-ink)' }}
             >
@@ -284,6 +265,7 @@ export function TournamentSettingsModal({
             </label>
             {tournament.sport === 'rugby_union' && <p className="text-xs mb-2" style={{ color: 'var(--c-ink-3)' }}>Rugby posts use fixed wording from verified game, opening and kitchen details. This custom template and house rules apply to football posts only.</p>}
             <textarea
+              id={`${id}-template`}
               value={postTemplate}
               onChange={(e) => setPostTemplate(e.target.value.slice(0, 500))}
               className="min-h-11 w-full px-3 py-2 text-base sm:text-sm h-32 resize-none mono"
@@ -299,13 +281,13 @@ export function TournamentSettingsModal({
 
           <TournamentScheduleDefault value={postLeadHours} onChange={setPostLeadHours} />
 
-          <div>
-            <label
+          <fieldset>
+            <legend
               className="block text-sm font-medium mb-2"
               style={{ color: 'var(--c-ink)' }}
             >
               Platforms
-            </label>
+            </legend>
             <div className="flex gap-4">
               {(['instagram', 'facebook'] as const).map((p) => (
                 <label
@@ -324,17 +306,17 @@ export function TournamentSettingsModal({
                 </label>
               ))}
             </div>
-          </div>
+          </fieldset>
 
           <TournamentImageUploads key={tournament.id} tournamentId={tournament.id} disabled={saving || deleting} onUploadingChange={setImagesUploading} />
 
-          <div>
-            <label
+          <fieldset>
+            <legend
               className="block text-sm font-medium mb-2"
               style={{ color: 'var(--c-ink)' }}
             >
               Status
-            </label>
+            </legend>
             <div className="flex gap-2">
               {(['draft', 'active', 'archived'] as const).map((s) => (
                 <button
@@ -356,7 +338,7 @@ export function TournamentSettingsModal({
                 </button>
               ))}
             </div>
-          </div>
+          </fieldset>
         </div>
 
         {/* API Feed Section */}
@@ -364,17 +346,17 @@ export function TournamentSettingsModal({
           className="pt-4 mt-4"
           style={{ borderTop: '1px solid var(--c-line)' }}
         >
-          <label
+          <h3
             className="block text-sm font-medium mb-2"
             style={{ color: 'var(--c-ink)' }}
           >
             API Feed
-          </label>
+          </h3>
           <p
             className="text-xs mb-3"
             style={{ color: 'var(--c-ink-3)' }}
           >
-            Enable a public JSON feed so your brand website can display fixture data.
+            Enable a public JSON feed so your brand website can display game data.
           </p>
 
           <div className="space-y-3">
@@ -397,18 +379,20 @@ export function TournamentSettingsModal({
             {feedApiKey && (
               <>
                 <div>
-                  <span
+                  <label
+                    htmlFor={`${id}-feed-key`}
                     className="text-xs font-medium"
                     style={{ color: 'var(--c-ink-3)' }}
                   >
                     API Key
-                  </span>
+                  </label>
                   <div className="flex items-center gap-1 mt-1">
                     <input
+                      id={`${id}-feed-key`}
                       type="text"
                       readOnly
                       value={feedKeyVisible ? feedApiKey : '••••••••••••••••••••••••••••••••'}
-                      className="min-h-11 flex-1 px-3 py-1.5 text-xs mono"
+                      className="min-h-11 min-w-0 flex-1 px-3 py-1.5 text-base sm:text-xs mono"
                       style={{
                         borderRadius: 'var(--r-md)',
                         border: '1px solid var(--c-line)',
@@ -444,18 +428,20 @@ export function TournamentSettingsModal({
                 </div>
 
                 <div>
-                  <span
+                  <label
+                    htmlFor={`${id}-feed-url`}
                     className="text-xs font-medium"
                     style={{ color: 'var(--c-ink-3)' }}
                   >
                     Endpoint
-                  </span>
+                  </label>
                   <div className="flex items-center gap-1 mt-1">
                     <input
+                      id={`${id}-feed-url`}
                       type="text"
                       readOnly
                       value={`${typeof window !== 'undefined' ? window.location.origin : ''}/api/feed/${tournament.id}`}
-                      className="min-h-11 flex-1 px-3 py-1.5 text-xs mono"
+                      className="min-h-11 min-w-0 flex-1 px-3 py-1.5 text-base sm:text-xs mono"
                       style={{
                         borderRadius: 'var(--r-md)',
                         border: '1px solid var(--c-line)',
@@ -535,13 +521,14 @@ export function TournamentSettingsModal({
           className="pt-4 mt-4"
           style={{ borderTop: '1px solid var(--c-line)' }}
         >
-          <label
+          <h3
             className="block text-sm font-medium mb-2"
             style={{ color: 'var(--c-claret)' }}
           >
             Delete Tournament
-          </label>
+          </h3>
           <p
+            id={`${id}-delete-help`}
             className="text-xs mb-3"
             style={{ color: 'var(--c-ink-3)' }}
           >
@@ -550,9 +537,11 @@ export function TournamentSettingsModal({
           <input
             type="text"
             value={deleteConfirm}
+            aria-label="Type the tournament name to delete it"
+            aria-describedby={error ? `${id}-delete-help ${id}-error` : `${id}-delete-help`}
             onChange={(e) => setDeleteConfirm(e.target.value)}
             placeholder={tournament.name}
-            className="min-h-11 w-full px-3 py-2 text-base sm:text-base sm:text-sm mb-2"
+            className="min-h-11 w-full px-3 py-2 text-base sm:text-sm mb-2"
             style={{
               borderRadius: 'var(--r-md)',
               border: '1px solid var(--c-claret-soft)',
@@ -561,6 +550,7 @@ export function TournamentSettingsModal({
           />
           <button
             onClick={handleDeleteTournament}
+            aria-describedby={error ? `${id}-error` : undefined}
             disabled={deleteConfirm !== tournament.name || deleting || saving || imagesUploading}
             className="inline-flex min-h-11 items-center gap-2 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 transition-colors"
             style={{
@@ -581,6 +571,8 @@ export function TournamentSettingsModal({
 
         {error && (
           <div
+            id={`${id}-error`}
+            role="alert"
             className="mt-4 p-3 text-sm"
             style={{
               borderRadius: 'var(--r-md)',
@@ -606,6 +598,7 @@ export function TournamentSettingsModal({
           </button>
           <button
             onClick={handleSave}
+            aria-describedby={error ? `${id}-error` : undefined}
             disabled={saving || imagesUploading || parsePostLeadHours(postLeadHours) === null || !name.trim() || !postTemplate.trim() || platforms.length === 0}
             className="inline-flex min-h-11 items-center gap-2 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 transition-colors"
             style={{
@@ -617,8 +610,8 @@ export function TournamentSettingsModal({
             Save Changes
           </button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
     </>
   );
 }

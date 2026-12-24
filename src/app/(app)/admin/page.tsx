@@ -1,9 +1,12 @@
+import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 
 import { AdminClient } from '@/app/(app)/admin/admin-client';
 import { env } from '@/env';
 import { getAdminOverview } from '@/lib/admin/data';
 import { requireAuthContext } from '@/lib/auth/server';
+
+export const metadata: Metadata = { title: 'Admin | Cheers' };
 
 export const dynamic = 'force-dynamic';
 

@@ -9,19 +9,15 @@
 import { useEffect } from 'react';
 
 import { useToast } from '@/components/providers/toast-provider';
+import { PLATFORM_LABELS } from '@/lib/platforms/registry';
 import type { ConnectionHealthSummary } from '@/types/providers';
 
 interface ConnectionHealthToastProps {
   summaries: ConnectionHealthSummary[];
 }
 
-const PLATFORM_LABELS: Record<string, string> = {
-  facebook: 'Facebook',
-  instagram: 'Instagram',
-  gbp: 'Google',
-  linkedin: 'LinkedIn',
-  pinterest: 'Pinterest',
-};
+/** Google's connection is not one of the post platforms, so it is named here. */
+const PROVIDER_NAMES: Record<string, string> = { ...PLATFORM_LABELS, gbp: 'Google' };
 
 const SESSION_KEY = 'cheersai_connection_toast_shown';
 
@@ -44,7 +40,7 @@ export function ConnectionHealthToast({ summaries }: ConnectionHealthToastProps)
 
     // Show toast for each unhealthy connection (max 3)
     unhealthy.slice(0, 3).forEach(conn => {
-      const label = PLATFORM_LABELS[conn.provider] ?? conn.provider;
+      const label = PROVIDER_NAMES[conn.provider] ?? conn.provider;
       const title = conn.health === 'red'
         ? `${label} needs reconnecting`
         : `Reconnect ${label} soon`;

@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { unstable_rethrow } from 'next/navigation';
 
@@ -13,6 +14,8 @@ import { createLogger } from '@/lib/logging';
 import { toLoggableError } from '@/lib/logging/to-error';
 import { loadTrash } from '@/lib/planner/trash';
 import { formatUkShortDate, formatUkShortDateTime } from '@/lib/utils/date';
+
+export const metadata: Metadata = { title: 'Trash | Cheers' };
 
 /** Deleted posts: restore them, or remove them for good. */
 export default async function TrashPage(): Promise<React.JSX.Element> {

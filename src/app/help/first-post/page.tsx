@@ -11,7 +11,7 @@ import { CONTACT } from '@/lib/legal/company';
 const LINK = 'font-medium text-orange-hi underline underline-offset-[3px]';
 
 // ---------------------------------------------------------------------------
-// "How to publish your first post" (tasks/SPEC-self-serve-signup.md, P10).
+// "How to make your first post" (tasks/SPEC-self-serve-signup.md, P10).
 // The steps and labels follow the create wizard as built (src/features/
 // create/steps): Brief, Media, Schedule, Generate. Linked from the planner's
 // "Get set up" checklist and the Help Centre. Hidden (not found) while the
@@ -21,8 +21,8 @@ const LINK = 'font-medium text-orange-hi underline underline-offset-[3px]';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'How to publish your first post | Cheers',
-  description: 'Create, approve and publish your first Facebook or Instagram post with Cheers.',
+  title: 'How to make your first post | Cheers',
+  description: 'Create, approve and post your first Facebook or Instagram post with Cheers.',
   alternates: { canonical: '/help/first-post' },
 };
 
@@ -58,7 +58,7 @@ export default async function FirstPostHelpPage(): Promise<React.JSX.Element> {
           Help Centre
         </Link>
       }
-      title="How to publish your first post"
+      title="How to make your first post"
       intro={
         <p className="text-lg leading-relaxed">
           Cheers writes the words for you. You check them, approve them and choose when the post goes out.
@@ -98,7 +98,7 @@ export default async function FirstPostHelpPage(): Promise<React.JSX.Element> {
             </Step>
             <Step number={2} title="Brief: say what the post is about">
               <p>
-                <Label>Instant Post</Label> is already chosen, which is right for a one-off post. Give it a short{' '}
+                <Label>Instant post</Label> is already chosen, which is right for a one-off post. Give it a short{' '}
                 <Label>Title</Label>, then write a line or two under{' '}
                 <Label>Brief / prompt</Label>, for example: &ldquo;Quiz night this Thursday from 8pm, free entry, prizes
                 for the top three teams.&rdquo;
@@ -110,24 +110,24 @@ export default async function FirstPostHelpPage(): Promise<React.JSX.Element> {
             </Step>
             <Step number={3} title="Media: add a photo">
               <p>
-                Use <Label>Attach Media</Label> to upload a photo or pick one from your library. It is optional for
+                Use <Label>Attach media</Label> to upload a photo or pick one from your library. It is optional for
                 Facebook and needed for Instagram. Then select <Label>Next</Label>.
               </p>
             </Step>
             <Step number={4} title="Schedule: choose when it goes out">
               <p>
-                Under <Label>When to publish</Label>, choose <Label>Post Now</Label> to send it straight away, or{' '}
+                Under <Label>When to post</Label>, choose <Label>Post now</Label> to send it straight away, or{' '}
                 <Label>Schedule</Label> to pick a day and time. Times are UK time. Then select <Label>Next</Label>.
               </p>
             </Step>
             <Step number={5} title="Generate: check the words and approve">
               <p>
-                Select <Label>Generate Content</Label>. Cheers writes a version for each platform. Read each{' '}
-                <Label>Final publish preview</Label> and change any words you like, or use the buttons such as{' '}
+                Select <Label>Generate content</Label>. Cheers writes a version for each platform. Read each{' '}
+                <Label>Final preview</Label> and change any words you like, or use the buttons such as{' '}
                 <Label>Make shorter</Label> or <Label>Stronger CTA</Label> to have it rewritten.
               </p>
               <p>
-                When you are happy, select <Label>Approve this post</Label> on each version you want to publish, then{' '}
+                When you are happy, select <Label>Approve this post</Label> on each version you want to post, then{' '}
                 <Label>Post approved</Label> (or <Label>Schedule approved</Label> if you chose a time).{' '}
                 <Label>Save as Draft</Label> keeps it for later instead.
               </p>
@@ -141,8 +141,8 @@ export default async function FirstPostHelpPage(): Promise<React.JSX.Element> {
           </h2>
           <p>
             Cheers takes you back to the planner. The post&rsquo;s badge shows <Label>Scheduled</Label> or{' '}
-            <Label>Publishing</Label>, then <Label>Posted</Label>{' '}once Facebook or Instagram confirms it went out. The
-            &ldquo;Publish your first post&rdquo; step in <Label>Get set up</Label> then ticks off.
+            <Label>Posting</Label>, then <Label>Posted</Label>{' '}once Facebook or Instagram confirms it went out. The
+            &ldquo;Make your first post&rdquo; step in <Label>Get set up</Label> then ticks off.
           </p>
         </section>
 

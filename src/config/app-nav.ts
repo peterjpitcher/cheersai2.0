@@ -53,14 +53,23 @@ export const MOBILE_NAV_ITEMS: MobileNavItem[] = [
 ];
 
 /**
+ * Every entry this user may open: the brand's own, then Admin for a super
+ * admin. The top bar and the phone menu both read this, so neither can miss one.
+ */
+export function userNavItems(features?: BrandFeatures | null, isSuperAdmin?: boolean): NavItem[] {
+  const items = visibleNavItems(APP_NAV_ITEMS, features);
+  return isSuperAdmin ? [...items, ADMIN_NAV_ITEM] : items;
+}
+
+/**
  * Returns nav items that appear in the desktop/full nav but not in the mobile bottom bar.
  * These are displayed inside the mobile overflow "More" menu.
  */
-export function getOverflowItems(features?: BrandFeatures | null): NavItem[] {
+export function getOverflowItems(features?: BrandFeatures | null, isSuperAdmin?: boolean): NavItem[] {
   const mobileIds = new Set(
     MOBILE_NAV_ITEMS.filter((item) => !item.isOverflow).map((item) => item.id),
   );
-  return visibleNavItems(APP_NAV_ITEMS, features).filter((item) => !mobileIds.has(item.id));
+  return userNavItems(features, isSuperAdmin).filter((item) => !mobileIds.has(item.id));
 }
 
 /**

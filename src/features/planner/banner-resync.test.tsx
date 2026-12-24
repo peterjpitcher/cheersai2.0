@@ -75,13 +75,13 @@ describe("the strip text box", () => {
   });
 
   it("gives the reason for a refusal and asks for the post to be read again", async () => {
-    mocks.save.mockResolvedValue({ error: "This post has already been published." });
+    mocks.save.mockResolvedValue({ error: "This post has already been posted." });
     render(controls("OLD"));
     fireEvent.change(box(), { target: { value: "New" } });
 
     fireEvent.blur(box());
 
     await waitFor(() => expect(changed).toHaveBeenCalled());
-    expect(mocks.error).toHaveBeenCalledWith("This post has already been published.");
+    expect(mocks.error).toHaveBeenCalledWith("This post has already been posted.");
   });
 });

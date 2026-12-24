@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { Suspense } from 'react';
 
 import { AuthAside } from '@/components/auth/auth-card';
@@ -5,6 +6,8 @@ import { HERO } from '@/content/homepage';
 
 import { LoginForm } from './login-form';
 import { NoAccountLine, NoAccountPlaceholder } from './no-account-line';
+
+export const metadata: Metadata = { title: 'Sign in | Cheers' };
 
 /**
  * `/login`. The form is a client component (login-form.tsx). The panel beside

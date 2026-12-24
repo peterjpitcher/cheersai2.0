@@ -14,7 +14,7 @@ describe('rugby fixture editor', () => {
     fireEvent.change(screen.getByLabelText('TV channel (optional)'), { target: { value: 'Synthetic channel' } });
     fireEvent.change(screen.getByLabelText('Screen allocation (optional)'), { target: { value: 'Main' } });
     fireEvent.change(screen.getByLabelText('Broadcast verification'), { target: { value: 'confirmed' } });
-    fireEvent.click(screen.getByLabelText('Showing at venue: approve match bookings'));
+    fireEvent.click(screen.getByLabelText('Showing at venue: approve bookings for this game'));
     fireEvent.change(screen.getByLabelText('Detailed screen setup'), { target: { value: 'confirmed' } });
     fireEvent.click(screen.getByText('Check current opening and food service'));
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Kitchen service 12:00 to 19:00'));
@@ -32,7 +32,7 @@ describe('rugby fixture editor', () => {
     const generate = vi.fn().mockResolvedValue({ success: true });
     render(<FixtureModal open sport="rugby_union" onClose={() => {}} onSave={save} onSaveAndGenerate={generate} title="Edit game" initial={{ matchNumber: 1, round: 'league_round', teamA: 'Italy', teamB: 'South Africa', teamsConfirmed: true, kickOffAt: '2026-11-07T11:40:00Z', showing: false, screeningDecision: 'not_showing', linearChannel: null, screenLabel: null, plannedEndAt: null, commentary: 'unconfirmed', broadcastDecision: 'confirmed' }} />);
     expect((screen.getByRole('button', { name: 'Save & Generate' }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByLabelText('Showing at venue: approve match bookings'));
+    fireEvent.click(screen.getByLabelText('Showing at venue: approve bookings for this game'));
     expect((screen.getByRole('button', { name: 'Save & Generate' }) as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Save & Generate' }));
     await waitFor(() => expect(generate).toHaveBeenCalledOnce());
@@ -44,7 +44,7 @@ describe('rugby fixture editor', () => {
   it('withdraws booking approval explicitly when showing is unchecked', async () => {
     const save = vi.fn().mockResolvedValue({ success: true });
     render(<FixtureModal open sport="rugby_union" onClose={() => {}} onSave={save} title="Edit game" initial={{ matchNumber: 1, teamA: 'Italy', teamB: 'South Africa', kickOffAt: '2026-11-07T11:40:00Z', showing: true, screeningDecision: 'confirmed', screeningConfirmedAt: '2026-09-05T10:00:00Z' }} />);
-    fireEvent.click(screen.getByLabelText('Showing at venue: approve match bookings'));
+    fireEvent.click(screen.getByLabelText('Showing at venue: approve bookings for this game'));
     fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
     await waitFor(() => expect(save).toHaveBeenCalledOnce());
     expect(save.mock.calls[0][0]).toMatchObject({ showing: false, screeningDecision: 'not_showing', screeningConfirmedAt: null });

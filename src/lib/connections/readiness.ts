@@ -76,7 +76,7 @@ export function deriveConnectionReadiness({
     issues.push({
       code: "connection_missing",
       severity: "error",
-      message: `Connect ${PROVIDER_LABELS[provider]} before publishing.`,
+      message: `Connect ${PROVIDER_LABELS[provider]} before posting.`,
     });
   }
 
@@ -93,7 +93,7 @@ export function deriveConnectionReadiness({
     issues.push({
       code: "token_missing",
       severity: "error",
-      message: `${PROVIDER_LABELS[provider]} access token is missing.`,
+      message: `${PROVIDER_LABELS[provider]} sign-in is missing. Reconnect it.`,
     });
   }
 
@@ -101,7 +101,7 @@ export function deriveConnectionReadiness({
     issues.push({
       code: "metadata_missing",
       severity: "error",
-      message: `${PROVIDER_LABELS[provider]} is missing required publishing metadata.`,
+      message: `${PROVIDER_LABELS[provider]} is missing details needed for posting. Reconnect it.`,
     });
   }
 
@@ -124,13 +124,13 @@ export function deriveConnectionReadiness({
         issues.push({
           code: "token_expired",
           severity: "error",
-          message: `${PROVIDER_LABELS[provider]} access token has expired.`,
+          message: `${PROVIDER_LABELS[provider]} sign-in has expired.`,
         });
       } else if (timeUntilExpiry <= EXPIRY_WARNING_MS) {
         issues.push({
           code: "token_expiring",
           severity: "warning",
-          message: `${PROVIDER_LABELS[provider]} access token expires within ${EXPIRY_WARNING_DAYS} days.`,
+          message: `${PROVIDER_LABELS[provider]} sign-in expires within ${EXPIRY_WARNING_DAYS} days.`,
         });
       }
     }
@@ -138,7 +138,7 @@ export function deriveConnectionReadiness({
     issues.push({
       code: "token_expiry_unknown",
       severity: "warning",
-      message: `${PROVIDER_LABELS[provider]} token expiry is unknown.`,
+      message: `${PROVIDER_LABELS[provider]} sign-in end date is not known.`,
     });
   }
 

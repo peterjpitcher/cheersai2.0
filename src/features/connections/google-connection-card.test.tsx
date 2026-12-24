@@ -93,7 +93,7 @@ describe("GoogleConnectionCard", () => {
         locationTitle: null,
         hasAccessToken: false,
         hasRefreshToken: false,
-        issues: [{ code: "connection_missing", severity: "error", message: "Connect Google before publishing." }],
+        issues: [{ code: "connection_missing", severity: "error", message: "Connect Google before it can be posted." }],
       }),
     );
 
@@ -101,7 +101,7 @@ describe("GoogleConnectionCard", () => {
 
     expect(screen.getAllByText("Not connected").length).toBeGreaterThan(0);
     // Never having connected is not shown as an error.
-    expect(screen.queryByText("Connect Google before publishing.")).toBeNull();
+    expect(screen.queryByText("Connect Google before it can be posted.")).toBeNull();
     expect(screen.queryByText(/location is linked/)).toBeNull();
     expect(screen.getByTestId("oauth-button-gbp").getAttribute("data-stored")).toBe("false");
     expect(screen.queryByTestId("disconnect-button-gbp")).toBeNull();

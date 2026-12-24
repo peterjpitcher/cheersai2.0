@@ -1,5 +1,6 @@
 'use client';
 
+import { PLATFORM_LABELS } from '@/lib/platforms/registry';
 import { useState, useMemo } from 'react';
 import { DateTime } from 'luxon';
 
@@ -38,7 +39,6 @@ const RANGE_OPTIONS: Array<{ label: string; value: RangePreset }> = [
   { label: '90 days', value: '90d' },
 ];
 
-const PLATFORM_LABELS: Record<string, string> = { facebook: 'Facebook', instagram: 'Instagram' };
 const CONTENT_TYPE_LABELS: Record<string, string> = {
   instant_post: 'One-off post',
   event: 'Event',
@@ -47,7 +47,7 @@ const CONTENT_TYPE_LABELS: Record<string, string> = {
   story: 'Story',
   unknown: 'Other',
 };
-const platformLabel = (value: string): string => PLATFORM_LABELS[value] ?? value;
+const platformLabel = (value: string): string => (PLATFORM_LABELS as Record<string, string>)[value] ?? value;
 const contentTypeLabel = (value: string): string => CONTENT_TYPE_LABELS[value] ?? value.replaceAll('_', ' ');
 
 /** A failed read says so, so it never looks like there is nothing to show. */
@@ -69,8 +69,8 @@ function LoadError({ onRetry }: { onRetry: () => void }) {
 /**
  * Analytics dashboard with 4 tabbed views:
  * 1. Overview - summary cards + engagement chart
- * 2. By Platform - platform comparison bar chart (ANLY-03)
- * 3. By Content Type - content type comparison (ANLY-03)
+ * 2. By platform - platform comparison bar chart (ANLY-03)
+ * 3. By content type - content type comparison (ANLY-03)
  * 4. Best Times - 7x24 heatmap (ANLY-04)
  *
  * Empty states handled per ANLY-06.
@@ -135,9 +135,9 @@ export function AnalyticsDashboard() {
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="h-auto flex-wrap max-md:[&_button]:min-h-11">
           <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="platform">By Platform</TabsTrigger>
-          <TabsTrigger value="content-type">By Content Type</TabsTrigger>
-          <TabsTrigger value="best-times">Best Times</TabsTrigger>
+          <TabsTrigger value="platform">By platform</TabsTrigger>
+          <TabsTrigger value="content-type">By content type</TabsTrigger>
+          <TabsTrigger value="best-times">Best times</TabsTrigger>
         </TabsList>
 
         {/* Overview tab */}
@@ -154,7 +154,7 @@ export function AnalyticsDashboard() {
               {missingReachNote ? <p className="text-sm text-muted-foreground">{missingReachNote}</p> : null}
               <Card>
                 <CardHeader>
-                  <CardTitle>Engagement Over Time</CardTitle>
+                  <CardTitle>Engagement over time</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <EngagementChart
@@ -167,7 +167,7 @@ export function AnalyticsDashboard() {
           )}
         </TabsContent>
 
-        {/* By Platform tab */}
+        {/* By platform tab */}
         <TabsContent value="platform">
           {query.isError ? (
             <LoadError onRetry={() => void query.refetch()} />
@@ -181,7 +181,7 @@ export function AnalyticsDashboard() {
           ) : (
             <Card>
               <CardHeader>
-                <CardTitle>Platform Comparison</CardTitle>
+                <CardTitle>Platform comparison</CardTitle>
               </CardHeader>
               <CardContent>
                 <PlatformComparisonChart
@@ -193,7 +193,7 @@ export function AnalyticsDashboard() {
           )}
         </TabsContent>
 
-        {/* By Content Type tab */}
+        {/* By content type tab */}
         <TabsContent value="content-type">
           {query.isError ? (
             <LoadError onRetry={() => void query.refetch()} />
@@ -207,7 +207,7 @@ export function AnalyticsDashboard() {
           ) : (
             <Card>
               <CardHeader>
-                <CardTitle>Content Type Comparison</CardTitle>
+                <CardTitle>Content type comparison</CardTitle>
               </CardHeader>
               <CardContent>
                 <PlatformComparisonChart
@@ -233,7 +233,7 @@ export function AnalyticsDashboard() {
           ) : (
             <Card>
               <CardHeader>
-                <CardTitle>Best Posting Times</CardTitle>
+                <CardTitle>Best posting times</CardTitle>
               </CardHeader>
               <CardContent>
                 <BestTimeHeatmap

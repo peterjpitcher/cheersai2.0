@@ -205,6 +205,7 @@ export function MediaAssetEditor({
       <input
         ref={nameInputRef}
         type="text"
+        aria-label="File name"
         value={name}
         onChange={(event) => setName(event.target.value)}
         onBlur={(e) => { e.currentTarget.style.borderColor = ""; e.currentTarget.style.boxShadow = ""; closeNameEditor(true); }}
@@ -223,6 +224,7 @@ export function MediaAssetEditor({
       <input
         ref={tagsInputRef}
         type="text"
+        aria-label="Tags, separated by commas"
         value={tagsInput}
         onChange={(event) => setTagsInput(event.target.value)}
         onBlur={(e) => { e.currentTarget.style.borderColor = ""; e.currentTarget.style.boxShadow = ""; closeTagsEditor(true); }}
@@ -241,7 +243,7 @@ export function MediaAssetEditor({
             </span>
           ))
         ) : (
-          <span className="text-slate-400">Add tags</span>
+          <span className="text-slate-500">Add tags</span>
         )}
       </div>
     );
@@ -251,7 +253,7 @@ export function MediaAssetEditor({
   const actions = (
     <div className="space-y-1.5 pt-1">
       {footerSlot ? <div className="w-full">{footerSlot}</div> : null}
-      <div className="flex flex-wrap items-center justify-end gap-1.5 max-md:gap-1">
+      <div className="flex items-center justify-end gap-1.5 max-md:justify-between max-md:gap-0">
         <button
           type="button"
           onClick={() => (isTagsEditing ? closeTagsEditor(true) : setIsTagsEditing(true))}

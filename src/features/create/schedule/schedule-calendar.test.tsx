@@ -36,7 +36,7 @@ describe("ScheduleCalendar", () => {
       />,
     );
 
-    fireEvent.click(screen.getByLabelText("Add custom slot for 21 May"));
+    fireEvent.click(screen.getByLabelText("Add a time for 21 May"));
     fireEvent.click(screen.getByRole("button", { name: "In 10 min · 20:29" }));
 
     expect(onAddSlot).toHaveBeenCalledWith({ date: "2026-05-21", time: "20:29" });
@@ -59,7 +59,7 @@ describe("ScheduleCalendar", () => {
     // The week's earlier days are shown, but nothing can be added to one that has gone.
     expect(screen.getByText("18 May")).toBeInTheDocument();
     expect(screen.queryByText("4 May")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Add custom slot for 18 May")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Add custom slot for 24 May")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Add a time for 18 May")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Add a time for 24 May")).toBeInTheDocument();
   });
 });

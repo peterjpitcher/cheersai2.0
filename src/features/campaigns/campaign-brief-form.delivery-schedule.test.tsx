@@ -211,8 +211,8 @@ describe('CampaignBriefForm: evergreen delivery schedule', () => {
       'Delivery: Tuesday to Friday, 09:00 to 14:00, UK time (16 delivery days in these dates)',
     )).toBeInTheDocument();
 
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    fireEvent.click(screen.getByRole('button', { name: /save & publish/i }));
+    fireEvent.click(screen.getByRole('button', { name: /save and publish/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish and spend' }));
     await waitFor(() => expect(saveAndPublishMock).toHaveBeenCalledTimes(1));
     expect(saveAndPublishMock.mock.calls[0][1]).toMatchObject({
       campaignKind: 'evergreen',
@@ -264,20 +264,23 @@ describe('CampaignBriefForm: who can publish', () => {
     await screen.findByText('AI rationale');
   }
 
-  it('publishes nothing when the owner cancels the spend confirmation', async () => {
+  it.each(['Cancel', 'Escape'])('publishes nothing when the owner answers the spend question with %s', async (answer) => {
     await review(true);
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
 
-    fireEvent.click(screen.getByRole('button', { name: /save & publish/i }));
+    fireEvent.click(screen.getByRole('button', { name: /save and publish/i }));
+    const dialog = await screen.findByRole('dialog', { name: 'Publish this campaign?' });
+    expect(dialog.textContent).toContain('This will spend');
+    if (answer === 'Escape') fireEvent.keyDown(dialog, { key: 'Escape' });
+    else fireEvent.click(screen.getByRole('button', { name: answer }));
 
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('This will spend'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(saveAndPublishMock).not.toHaveBeenCalled();
   });
 
   it('offers a member a draft and no publish button', async () => {
     await review(false);
 
-    expect(screen.queryByRole('button', { name: /save & publish/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /save and publish/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /save draft for an owner/i })).toBeInTheDocument();
   });
 });

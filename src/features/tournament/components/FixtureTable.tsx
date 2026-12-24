@@ -155,7 +155,7 @@ export function FixtureTable({ tournament, fixtures, canGenerate, contentStatuse
               color: sortBy === 'match' ? 'var(--c-ink)' : 'var(--c-ink-3)',
             }}
           >
-            Match #
+            Game #
           </button>
         </div>
       </div>
@@ -201,7 +201,7 @@ export function FixtureTable({ tournament, fixtures, canGenerate, contentStatuse
             className="py-12 text-center text-sm"
             style={{ color: 'var(--c-ink-3)' }}
           >
-            No fixtures match the current filter.
+            No games in this view.
           </div>
         )}
       </div>

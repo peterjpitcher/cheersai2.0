@@ -98,11 +98,11 @@ test('an owner can create and schedule a post', async () => {
   await expect(page).toHaveURL(/draft=/);
   await expectNoSidewaysScroll();
   await next.click();
-  await expect(page.getByRole('radiogroup', { name: 'Publish mode' })).toBeVisible();
+  await expect(page.getByRole('radiogroup', { name: 'When to post' })).toBeVisible();
   await expectNoSidewaysScroll();
   await next.click();
 
-  await page.getByRole('button', { name: 'Generate Content' }).click();
+  await page.getByRole('button', { name: 'Generate content' }).click();
   await page.getByRole('button', { name: 'Approve this post' }).click();
   await expectNoSidewaysScroll();
   await page.getByRole('button', { name: 'Schedule approved (1)' }).click();

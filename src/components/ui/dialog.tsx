@@ -30,16 +30,57 @@ const DialogOverlay = React.forwardRef<
 ));
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
+/**
+ * A message raised over an open dialog or drawer sits outside it. Pressing it
+ * must not count as pressing away, which would close what is open.
+ */
+export function keepOpenForToasts(event: { target: EventTarget | null; preventDefault: () => void }): void {
+    if (event.target instanceof Element && event.target.closest("[data-toast-region]")) {
+        event.preventDefault();
+    }
+}
+
+/**
+ * Puts focus back where it was when a dialog or drawer closes. Radix only does
+ * that for one opened by its own trigger; most here are opened from state.
+ */
+export function useReturnFocus(
+    onOpenAutoFocus?: (event: Event) => void,
+    onCloseAutoFocus?: (event: Event) => void,
+): { onOpenAutoFocus: (event: Event) => void; onCloseAutoFocus: (event: Event) => void } {
+    const opener = React.useRef<HTMLElement | null>(null);
+    return {
+        onOpenAutoFocus: (event) => {
+            opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            onOpenAutoFocus?.(event);
+        },
+        onCloseAutoFocus: (event) => {
+            onCloseAutoFocus?.(event);
+            const target = opener.current;
+            if (event.defaultPrevented || !target?.isConnected || target === document.body) return;
+            event.preventDefault();
+            target.focus();
+        },
+    };
+}
+
 const DialogContent = React.forwardRef<
     React.ElementRef<typeof DialogPrimitive.Content>,
     React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+>(({ className, children, onInteractOutside, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
+    const returnFocus = useReturnFocus(onOpenAutoFocus, onCloseAutoFocus);
+    return (
     <DialogPortal>
         <DialogOverlay />
         <DialogPrimitive.Content
             ref={ref}
+            {...returnFocus}
+            onInteractOutside={(event) => {
+                keepOpenForToasts(event);
+                onInteractOutside?.(event);
+            }}
             className={cn(
-                "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border border-[var(--c-line)] bg-[var(--c-card)] p-6 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%]",
+                "fixed left-[50%] top-[50%] z-50 grid max-h-[90dvh] w-full max-w-lg overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 border border-[var(--c-line)] bg-[var(--c-card)] p-6 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%]",
                 className
             )}
             style={{
@@ -56,7 +97,8 @@ const DialogContent = React.forwardRef<
             </DialogPrimitive.Close>
         </DialogPrimitive.Content>
     </DialogPortal>
-));
+    );
+});
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
 const DialogHeader = ({

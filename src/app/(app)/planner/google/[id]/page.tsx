@@ -1,3 +1,5 @@
+import { formatUkLongDateTime } from '@/lib/utils/date';
+import type { Metadata } from 'next';
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DateTime } from "luxon";
@@ -10,6 +12,8 @@ import { PlatformDot } from "@/components/ui/platform-dot";
 import { Button } from "@/components/ui/button";
 import { requireAuthContext } from "@/lib/auth/server";
 import { readGooglePostDetail } from "@/lib/google-posts/post-detail";
+
+export const metadata: Metadata = { title: 'Google post | Cheers' };
 
 /**
  * A Google post's own page (tasks/SPEC-gbp-separate-posts.md, decisions D14
@@ -48,7 +52,7 @@ export default async function GooglePostPage({
         </Button>
         <span className="text-[var(--c-ink-4)]">/</span>
         <span className="text-[13px] text-[var(--c-ink-3)]">
-          {when ? when.toFormat("d LLL yyyy · HH:mm") : "No time set"}
+          {when ? formatUkLongDateTime(when) : "No time set"}
         </span>
       </nav>
 

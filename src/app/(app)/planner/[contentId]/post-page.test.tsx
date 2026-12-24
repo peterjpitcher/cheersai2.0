@@ -61,10 +61,10 @@ vi.mock("@/components/media/media-frame", () => ({
   resolveMediaPlacement: () => "feed",
 }));
 vi.mock("@/features/planner/planner-post-actions", () => ({
-  PublishNowButton: ({ label = "Publish now", confirmMessage }: { label?: string; confirmMessage?: string }) => (
+  PublishNowButton: ({ label = "Post now", confirmMessage }: { label?: string; confirmMessage?: string }) => (
     <button type="button" data-confirm={confirmMessage}>{label}</button>
   ),
-  CancelPostButton: () => <button type="button">Cancel this post</button>,
+  CancelPostButton: () => <button type="button">Delete post</button>,
 }));
 
 function makeDetail(overrides: Partial<PlannerContentDetail> = {}): PlannerContentDetail {
@@ -123,11 +123,11 @@ afterEach(() => {
 });
 
 describe("planner post page actions", () => {
-  it("offers Cancel and Publish now on a scheduled post, and none of the removed buttons", async () => {
+  it("offers Cancel and Post now on a scheduled post, and none of the removed buttons", async () => {
     await renderPage(makeDetail({ status: "scheduled" }));
 
     const footer = screen.getByRole("contentinfo");
-    expect(within(footer).getAllByRole("button").map((b) => b.textContent)).toEqual(["Cancel this post", "Publish now"]);
+    expect(within(footer).getAllByRole("button").map((b) => b.textContent)).toEqual(["Delete post", "Post now"]);
     for (const label of REMOVED) {
       expect(buttonLabels()).not.toContain(label);
     }
@@ -140,7 +140,7 @@ describe("planner post page actions", () => {
     expect(screen.getByRole("button", { name: "Try again now" })).toBeInTheDocument();
 
     const footer = screen.getByRole("contentinfo");
-    expect(within(footer).getAllByRole("button").map((b) => b.textContent)).toEqual(["Cancel this post"]);
+    expect(within(footer).getAllByRole("button").map((b) => b.textContent)).toEqual(["Delete post"]);
     for (const label of REMOVED) {
       expect(buttonLabels()).not.toContain(label);
     }
@@ -150,8 +150,8 @@ describe("planner post page actions", () => {
     await renderPage(makeDetail({ status }));
 
     const footer = screen.getByRole("contentinfo");
-    expect(within(footer).getAllByRole("button").map((b) => b.textContent)).toEqual(["Cancel this post"]);
-    expect(buttonLabels()).not.toContain("Publish now");
+    expect(within(footer).getAllByRole("button").map((b) => b.textContent)).toEqual(["Delete post"]);
+    expect(buttonLabels()).not.toContain("Post now");
   });
 
   it("says plainly that a post left unconfirmed may be out, and warns before sending it again", async () => {
@@ -174,8 +174,8 @@ describe("planner post page actions", () => {
     await renderPage(makeDetail({ status }));
 
     expect(screen.queryByRole("contentinfo")).toBeNull();
-    expect(buttonLabels()).not.toContain("Cancel this post");
-    expect(buttonLabels()).not.toContain("Publish now");
+    expect(buttonLabels()).not.toContain("Delete post");
+    expect(buttonLabels()).not.toContain("Post now");
   });
 });
 

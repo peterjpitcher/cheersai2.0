@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import Link from 'next/link';
 import { unstable_rethrow } from 'next/navigation';
@@ -24,8 +25,10 @@ import { getFirstPostHelpHref } from '@/lib/help/first-post';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { STATUS_QUERY_ALIASES } from '@/features/planner/status-filter-options';
 import type { PlannerActivityItem } from '@/features/planner/activity-feed';
-import { formatUkDateTime } from '@/lib/utils/date';
+import { formatUkShortDateTime } from '@/lib/utils/date';
 import { publishFailureText } from '@/lib/publishing/failure-messages';
+
+export const metadata: Metadata = { title: 'Planner | Cheers' };
 
 /** Force dynamic rendering — planner shows personalised data (PERF-01) */
 export const dynamic = 'force-dynamic';
@@ -161,7 +164,7 @@ function FailedPostsList({ posts }: { posts: ActiveFailedPost[] }) {
             >
               <span className="font-medium capitalize">{post.platform} {post.placement}</span>
               {post.scheduledFor ? (
-                <span style={{ color: 'var(--c-ink-3)' }}> · {formatUkDateTime(post.scheduledFor)}</span>
+                <span style={{ color: 'var(--c-ink-3)' }}> · {formatUkShortDateTime(post.scheduledFor)}</span>
               ) : null}
               {failureText ? (
                 <span className="mt-1 block" style={{ color: 'var(--c-claret)' }}>

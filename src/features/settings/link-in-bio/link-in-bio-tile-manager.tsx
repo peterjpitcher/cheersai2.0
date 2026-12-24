@@ -232,7 +232,7 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
       {confirmDialog}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h4 className="text-lg font-semibold" style={{ color: "var(--c-ink)" }}>Always-on tiles</h4>
+          <h3 className="text-lg font-semibold" style={{ color: "var(--c-ink)" }}>Always-on tiles</h3>
           <p className="text-sm" style={{ color: "var(--c-ink-3)" }}>
             Showcase evergreen offers or experiences. Tiles appear before scheduled campaigns on the public page.
           </p>
@@ -370,9 +370,9 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
           style={formCardStyle}
         >
           <div className="flex items-center justify-between">
-            <h5 className="text-base font-semibold" style={{ color: "var(--c-ink)" }}>
+            <h4 className="text-base font-semibold" style={{ color: "var(--c-ink)" }}>
               {isCreating ? "New tile" : `Edit tile: ${activeTile?.title ?? ""}`}
-            </h5>
+            </h4>
             <Button type="button" onClick={resetForm} size="sm" variant="outline" className="min-h-11">
               Cancel
             </Button>
@@ -380,8 +380,9 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
           <input type="hidden" {...form.register("id")} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Title</label>
+              <label htmlFor="link-tile-title" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Title</label>
               <input
+              id="link-tile-title"
                 className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
                 style={inputStyle}
                 {...form.register("title")}
@@ -391,8 +392,9 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
               ) : null}
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>CTA label</label>
+              <label htmlFor="link-tile-cta-label" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>CTA label</label>
               <input
+              id="link-tile-cta-label"
                 className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
                 style={inputStyle}
                 placeholder="Book now"
@@ -403,8 +405,9 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
               ) : null}
             </div>
             <div className="space-y-2 sm:col-span-2">
-              <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Subtitle</label>
+              <label htmlFor="link-tile-subtitle" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Subtitle</label>
               <input
+              id="link-tile-subtitle"
                 className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
                 style={inputStyle}
                 placeholder="Optional supporting copy"
@@ -415,8 +418,9 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
               ) : null}
             </div>
             <div className="space-y-2 sm:col-span-2">
-              <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>CTA link</label>
+              <label htmlFor="link-tile-cta-link" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>CTA link</label>
               <input
+              id="link-tile-cta-link"
                 className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
                 style={inputStyle}
                 placeholder="https://"

@@ -33,7 +33,7 @@ function Harness() {
 }
 
 describe('a brief over its limits', () => {
-  it('says so beside each field and opens Advanced Options', async () => {
+  it('says so beside each field and opens More options', async () => {
     render(<Harness />);
 
     await act(async () => {
@@ -42,6 +42,6 @@ describe('a brief over its limits', () => {
 
     expect(screen.getByText('The brief is too long. Keep it under 12000 characters.')).toBeInTheDocument();
     expect(screen.getByText('Keep each proof point under 300 characters.')).toBeInTheDocument();
-    expect(screen.getByText('Advanced Options').closest('details')).toHaveAttribute('open');
+    expect(screen.getByText('More options').closest('details')).toHaveAttribute('open');
   });
 });

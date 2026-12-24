@@ -2,7 +2,7 @@
 
 import { ReactNode, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Toaster } from "sonner";
+import { MotionConfig } from "framer-motion";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 
 import { ToastProvider } from "@/components/providers/toast-provider";
@@ -23,11 +23,12 @@ export function AppProviders({ children, user = null }: AppProvidersProps) {
     <AuthProvider value={user}>
       <BrandGuard accountId={user?.activeAccountId ?? null} />
       <QueryClientProvider client={queryClient}>
-        <ToastProvider>
-          {children}
-        </ToastProvider>
-        {/* Shows the `toast` calls from sonner: useAction. */}
-        <Toaster position="top-center" richColors />
+        {/* Framer Motion follows the device's reduced motion setting. */}
+        <MotionConfig reducedMotion="user">
+          <ToastProvider>
+            {children}
+          </ToastProvider>
+        </MotionConfig>
         {showDevtools ? <ReactQueryDevtools initialIsOpen={false} /> : null}
       </QueryClientProvider>
     </AuthProvider>

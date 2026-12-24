@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/providers/toast-provider';
 import { publishCampaign, pauseCampaign, syncCampaignPerformance } from '@/app/(app)/campaigns/[id]/actions';
 import { checkCampaignOnMeta, resumeCampaign } from '@/app/(app)/campaigns/[id]/lifecycle-actions';
@@ -33,6 +34,7 @@ const GO = { backgroundColor: 'var(--c-orange)', color: 'white' };
 
 export function CampaignActions({ campaignId, status, hasMetaCampaign, isOwner, terms, campaignKind, finished = false, metaOn = false }: CampaignActionsProps) {
   const toast = useToast();
+  const { confirm, confirmDialog } = useConfirm();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [pendingAction, setPendingAction] = useState<ActionName | null>(null);
@@ -58,9 +60,14 @@ export function CampaignActions({ campaignId, status, hasMetaCampaign, isOwner, 
     });
   }
 
-  function confirmSpend(verb: 'Publish' | 'Resume'): boolean {
+  function confirmSpend(verb: 'Publish' | 'Resume'): Promise<boolean> {
     const note = verb === 'Resume' ? ' Any ad paused in Ads Manager is switched back on.' : '';
-    return window.confirm(`This will spend ${describeSpend(terms, campaignKind)}${note}\n\n${verb}?`);
+    return confirm({
+      title: `${verb} this campaign?`,
+      description: `This will spend ${describeSpend(terms, campaignKind)}${note}`,
+      confirmLabel: verb === 'Publish' ? 'Publish and spend' : 'Resume and spend',
+      tone: 'primary',
+    });
   }
 
   const button = (name: ActionName, label: string, busyLabel: string, style: React.CSSProperties, onClick: () => void) => (
@@ -77,6 +84,7 @@ export function CampaignActions({ campaignId, status, hasMetaCampaign, isOwner, 
 
   return (
     <div className="flex flex-wrap justify-end gap-2">
+      {confirmDialog}
       {hasMetaCampaign &&
         button('sync', 'Sync performance', 'Syncing…', QUIET, () =>
           run('sync', () => syncCampaignPerformance(campaignId) as Promise<ActionResult>, 'Performance synced', 'Sync failed'))}
@@ -88,15 +96,15 @@ export function CampaignActions({ campaignId, status, hasMetaCampaign, isOwner, 
           run('pause', () => pauseCampaign(campaignId), 'Campaign paused', 'Pause failed'))}
       {isOwner && status === 'PAUSED' && hasMetaCampaign && !over &&
         button('resume', 'Resume campaign', 'Resuming…', GO, () => {
-          if (confirmSpend('Resume')) {
-            run('resume', () => resumeCampaign(campaignId, terms), 'Campaign resumed', 'Resume failed');
-          }
+          void confirmSpend('Resume').then((yes) => {
+            if (yes) run('resume', () => resumeCampaign(campaignId, terms), 'Campaign resumed', 'Resume failed');
+          });
         })}
       {isOwner && status === 'DRAFT' &&
         button('publish', 'Publish', 'Publishing…', GO, () => {
-          if (confirmSpend('Publish')) {
-            run('publish', () => publishCampaign(campaignId, terms), 'Campaign published to Meta', 'Publish failed');
-          }
+          void confirmSpend('Publish').then((yes) => {
+            if (yes) run('publish', () => publishCampaign(campaignId, terms), 'Campaign published to Meta', 'Publish failed');
+          });
         })}
       {!isOwner && status === 'DRAFT' && (
         <p className="text-sm" style={{ color: 'var(--c-ink-3)' }}>Only an owner can publish this campaign.</p>

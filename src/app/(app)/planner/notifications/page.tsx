@@ -1,9 +1,12 @@
+import type { Metadata } from 'next';
 import Link from "next/link";
 
 import { listNotificationHistory } from "@/lib/planner/notifications";
 import { mapCategoryToLevel } from "@/lib/planner/data";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ActivityCard, type PlannerActivityItem } from "@/features/planner/activity-feed";
+
+export const metadata: Metadata = { title: 'Notifications | Cheers' };
 
 export default async function PlannerNotificationsPage() {
   const notifications = await listNotificationHistory();
@@ -12,7 +15,7 @@ export default async function PlannerNotificationsPage() {
     <div className="flex flex-col gap-6 h-full font-sans">
       <PageHeader
         title="Notification history"
-        description="Recent automation events, publish outcomes, and alerts. Dismissed items are kept. Entries drop off after 100 items."
+        description="What has been posted and anything that needs you. Dismissed items are kept. Entries drop off after 100 items."
         action={
           <Link
             href="/planner"

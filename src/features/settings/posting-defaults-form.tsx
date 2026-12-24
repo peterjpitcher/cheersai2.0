@@ -102,9 +102,10 @@ export function PostingDefaultsForm({ data }: PostingDefaultsFormProps) {
         </legend>
         <div className="grid gap-4 md:grid-cols-2">
           <div>
-            <label className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Timezone</label>
+            <label htmlFor="defaults-timezone" className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Timezone</label>
             <input type="hidden" {...form.register("timezone")} />
             <select
+              id="defaults-timezone"
               className="mt-2 w-full p-3 text-sm focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
               style={inputStyle}
               value={defaultValues.timezone}
@@ -122,8 +123,9 @@ export function PostingDefaultsForm({ data }: PostingDefaultsFormProps) {
             </p>
           </div>
           <div>
-            <label className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Venue location</label>
+            <label htmlFor="defaults-venue-location" className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Venue location</label>
             <input
+              id="defaults-venue-location"
               type="text"
               placeholder="123 High Street, Leatherhead"
               className="mt-2 w-full p-3 text-sm focus:outline-none"
@@ -166,8 +168,9 @@ export function PostingDefaultsForm({ data }: PostingDefaultsFormProps) {
         </div>
         <div className="grid gap-4 md:grid-cols-2">
           <div>
-            <label className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Meta Ads latitude</label>
+            <label htmlFor="defaults-meta-ads-latitude" className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Meta Ads latitude</label>
             <input
+              id="defaults-meta-ads-latitude"
               type="text"
               inputMode="decimal"
               placeholder="51.4625"
@@ -185,8 +188,9 @@ export function PostingDefaultsForm({ data }: PostingDefaultsFormProps) {
             ) : null}
           </div>
           <div>
-            <label className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Meta Ads longitude</label>
+            <label htmlFor="defaults-meta-ads-longitude" className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Meta Ads longitude</label>
             <input
+              id="defaults-meta-ads-longitude"
               type="text"
               inputMode="decimal"
               placeholder="-0.5021"
@@ -206,8 +210,9 @@ export function PostingDefaultsForm({ data }: PostingDefaultsFormProps) {
         </div>
         <div className="grid gap-4 md:grid-cols-2">
           <div>
-            <label className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Facebook Page ID</label>
+            <label htmlFor="defaults-facebook-page-id" className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Facebook Page ID</label>
             <input
+              id="defaults-facebook-page-id"
               type="text"
               placeholder="1234567890"
               className="mt-2 w-full p-3 text-sm focus:outline-none"
@@ -218,8 +223,9 @@ export function PostingDefaultsForm({ data }: PostingDefaultsFormProps) {
         </div>
         <div className="grid gap-4 md:grid-cols-2">
           <div>
-            <label className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Instagram Business ID</label>
+            <label htmlFor="defaults-instagram-business-id" className="text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>Instagram Business ID</label>
             <input
+              id="defaults-instagram-business-id"
               type="text"
               placeholder="1784..."
               className="mt-2 w-full p-3 text-sm focus:outline-none"
@@ -248,10 +254,10 @@ export function PostingDefaultsForm({ data }: PostingDefaultsFormProps) {
                 />
                 <span>
                   <span className="block text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>
-                    Publishing failures
+                    Failed posts
                   </span>
                   <span className="text-xs" style={{ color: "var(--c-ink-3)" }}>
-                    Email me if a post fails after retries.
+                    Email me if a post could not be sent.
                   </span>
                 </span>
               </label>
@@ -270,10 +276,10 @@ export function PostingDefaultsForm({ data }: PostingDefaultsFormProps) {
                 />
                 <span>
                   <span className="block text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>
-                    Token expiry warnings
+                    Connection warnings
                   </span>
                   <span className="text-xs" style={{ color: "var(--c-ink-3)" }}>
-                    Give me a heads-up five days before access expires.
+                    Email me before a connection runs out.
                   </span>
                 </span>
               </label>

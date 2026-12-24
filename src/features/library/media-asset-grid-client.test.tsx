@@ -128,7 +128,7 @@ describe("MediaAssetGridClient upload date", () => {
         availableTags={["promo"]}
       />,
     );
-    const text = screen.getByText(/^\d{2}\/\d{2}\/\d{4}$/).textContent ?? "";
+    const text = screen.getByText(/^\d{1,2} [A-Z][a-z]+ \d{4}$/).textContent ?? "";
     cleanup();
     return text;
   }
@@ -137,7 +137,7 @@ describe("MediaAssetGridClient upload date", () => {
     const utc = renderedUploadDate("UTC");
     const london = renderedUploadDate("Europe/London");
 
-    expect(utc).toBe("06/09/2026");
+    expect(utc).toBe("6 September 2026");
     expect(london).toBe(utc);
   });
 });

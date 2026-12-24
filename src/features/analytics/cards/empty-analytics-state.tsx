@@ -20,15 +20,15 @@ const EMPTY_STATE_CONFIG: Record<
 > = {
   no_published_content: {
     icon: BarChart3,
-    title: 'No content published yet',
+    title: 'Nothing posted yet',
     description:
-      'Create and publish your first post to start tracking performance.',
+      'Create and post your first post to start tracking performance.',
   },
   no_metrics_yet: {
     icon: Clock,
     title: 'Metrics on the way',
     description:
-      'Your content is published but metrics have not been collected yet. Check back in 24-48 hours.',
+      'Your posts are out but the numbers have not been collected yet. Check back in 24-48 hours.',
   },
   platform_not_connected: {
     icon: Unplug,
@@ -56,7 +56,7 @@ export function EmptyAnalyticsState({ reason, platform }: EmptyAnalyticsStatePro
         <div className="mb-4 rounded-full bg-muted p-3">
           <Icon className="h-6 w-6 text-muted-foreground" />
         </div>
-        <h3 className="mb-2 text-sm font-semibold text-foreground">{config.title}</h3>
+        <h2 className="mb-2 text-sm font-semibold text-foreground">{config.title}</h2>
         <p className="max-w-sm text-sm text-muted-foreground">{description}</p>
       </CardContent>
     </Card>

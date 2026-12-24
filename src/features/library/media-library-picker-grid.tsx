@@ -335,10 +335,10 @@ export function MediaLibraryPickerGrid({
           <section key={tag} className="space-y-3">
             <header className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <h4 className="text-[13px] font-semibold text-[var(--c-ink)]">
+                <h3 className="text-[13px] font-semibold text-[var(--c-ink)]">
                   {isUntagged ? UNTITLED_MEDIA_TAG : `#${tag}`}{" "}
                   <span className="text-[12px] font-normal text-[var(--c-ink-3)]">{groupItems.length}</span>
-                </h4>
+                </h3>
                 {selectedInGroup > 0 ? (
                   <span className="rounded-full bg-[var(--c-orange-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--c-orange)]">
                     {selectedInGroup} selected

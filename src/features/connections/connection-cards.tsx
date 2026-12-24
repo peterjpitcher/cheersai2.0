@@ -6,11 +6,7 @@ import { ConnectionOAuthButton } from "@/features/connections/connection-oauth-b
 import { ProviderCard } from "@/features/connections/provider-card";
 import { cardState } from "@/lib/connections/card-state";
 import { listConnectionSummaries } from "@/lib/connections/data";
-
-const PROVIDER_LABELS = {
-  facebook: "Facebook",
-  instagram: "Instagram",
-} as const;
+import { PLATFORM_LABELS } from "@/lib/platforms/registry";
 
 interface ConnectionCardsProps {
   /** Owners only; the server actions enforce it too. */
@@ -42,7 +38,7 @@ export async function ConnectionCards({ canManage, children }: ConnectionCardsPr
         return (
           <ProviderCard
             key={connection.provider}
-            title={PROVIDER_LABELS[connection.provider]}
+            title={PLATFORM_LABELS[connection.provider]}
             state={cardState(connection.hasAccessToken, connection.status)}
             who={connection.displayName}
             lastPosted={connection}

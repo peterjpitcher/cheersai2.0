@@ -62,10 +62,10 @@ describe("a post that may already be out", () => {
     expect(mocks.schedule).toHaveBeenCalledTimes(1);
   });
 
-  it("asks before Publish now", async () => {
+  it("asks before Post now", async () => {
     mocks.publishNow.mockResolvedValueOnce(REFUSED).mockResolvedValue(SENT);
     render(<PublishNowButton contentId="c-1" />);
-    fireEvent.click(screen.getByRole("button", { name: "Publish now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post now" }));
 
     await answer("Send it now");
 
@@ -75,7 +75,7 @@ describe("a post that may already be out", () => {
   it("does not ask twice when the button already asked", async () => {
     mocks.publishNow.mockResolvedValue(SENT);
     render(<PublishNowButton contentId="c-1" confirmResend confirmMessage="Sending it again will post it twice." />);
-    fireEvent.click(screen.getByRole("button", { name: "Publish now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post now" }));
 
     await answer("Send it now");
 

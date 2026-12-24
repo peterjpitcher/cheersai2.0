@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 
@@ -6,6 +7,8 @@ import { mayChoosePassword } from '@/lib/auth/password-link';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 
 import { SetPasswordForm } from './set-password-form';
+
+export const metadata: Metadata = { title: 'Choose a password | Cheers' };
 
 /**
  * Landing page after an invite or password reset link. The person pressed

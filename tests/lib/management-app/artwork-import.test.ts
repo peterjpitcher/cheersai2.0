@@ -407,7 +407,7 @@ describe("importEventArtwork: reuse validity", () => {
   it.each([
     ["hidden by the user", { ...readyAsset, hidden_at: "2026-08-01T00:00:00Z" }],
     ["never finished", { ...readyAsset, processed_status: "processing" }],
-    ["missing its story derivative", { ...readyAsset, derived_variants: { square: "x", landscape: "y" } }],
+    ["missing its story size", { ...readyAsset, derived_variants: { square: "x", landscape: "y" } }],
   ])("re-imports rather than reusing an asset that is %s", async (_label, asset) => {
     // Provenance proves origin, not that the asset still works. Reusing a broken
     // one hands the user something that looks selected and fails at publish.

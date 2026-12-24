@@ -28,7 +28,7 @@ export function BoardChooser({ state }: { state: PinterestBoardChooserState }): 
         >
           {message}
         </p>
-        <Link href="/connections" className="text-sm font-medium underline" style={{ color: 'var(--c-ink-2)' }}>
+        <Link href="/connections" className="inline-flex min-h-11 items-center text-sm font-medium underline" style={{ color: 'var(--c-ink-2)' }}>
           Back to Connections
         </Link>
       </div>
@@ -107,7 +107,7 @@ export function BoardChooser({ state }: { state: PinterestBoardChooserState }): 
         >
           {isPending ? 'Connecting…' : 'Use this board'}
         </button>
-        <Link href="/connections" className="text-sm font-medium underline" style={{ color: 'var(--c-ink-2)' }}>
+        <Link href="/connections" className="inline-flex min-h-11 items-center text-sm font-medium underline" style={{ color: 'var(--c-ink-2)' }}>
           Cancel
         </Link>
       </div>
