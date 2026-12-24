@@ -2,6 +2,10 @@ import { NextResponse } from 'next/server';
 import { syncMetaCampaignPerformance } from '@/lib/campaigns/performance-sync';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { verifyCronAuth } from '@/lib/security/cron-auth';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('sync-meta-campaigns');
 
 export const dynamic = 'force-dynamic';
 
@@ -59,7 +63,7 @@ async function handle(request: Request) {
       await syncMetaCampaignPerformance(campaign.id, { supabase });
       synced++;
     } catch (err) {
-      console.error(`[sync-meta-campaigns] Failed for campaign ${campaign.id}:`, err);
+      logger.error(`Failed for campaign ${campaign.id}`, toLoggableError(err));
       failedCampaignIds.push(campaign.id);
       // Continue to next campaign on error
     }

@@ -6,6 +6,10 @@ import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { clientIpFromHeaders, consumeAuthRateLimit } from '@/lib/auth/rate-limit';
 import { validateSecret } from '@/lib/security/signing';
 import type { TournamentFixture } from '@/types/tournament';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('tournament-feed');
 
 export const dynamic = 'force-dynamic';
 
@@ -47,7 +51,7 @@ async function overLimit(request: Request): Promise<boolean> {
     const decision = await consumeAuthRateLimit('tournament_feed', { email: '', ip: clientIpFromHeaders(request.headers) });
     return decision.status === 'limited';
   } catch (error) {
-    console.error('[tournament-feed] rate limiter unavailable, serving the request', error);
+    logger.error('rate limiter unavailable, serving the request', toLoggableError(error));
     return false;
   }
 }

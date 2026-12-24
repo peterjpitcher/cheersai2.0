@@ -5,6 +5,7 @@ import { logAdminEvent } from '@/lib/admin/audit';
 import { sendEmail } from '@/lib/email/resend';
 import { createLogger } from '@/lib/logging';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
+import { toLoggableError } from '@/lib/logging/to-error';
 
 // ---------------------------------------------------------------------------
 // Operator alerts for self-serve sign-up (tasks/SPEC-self-serve-signup.md
@@ -204,7 +205,7 @@ export async function reportSignupFailure(kind: SignupFailureKind, error: unknow
 
   const to = env.server.OPERATOR_ALERT_EMAIL;
   if (!to) {
-    console.error('[signup] OPERATOR_ALERT_EMAIL is not set; the sign-up failure alert was not sent.');
+    logger.error('OPERATOR_ALERT_EMAIL is not set; the sign-up failure alert was not sent.');
     return;
   }
 
@@ -223,6 +224,6 @@ export async function reportSignupFailure(kind: SignupFailureKind, error: unknow
       ALERT_TIMEOUT_MS,
     );
   } catch (alertError) {
-    console.error('[signup] could not send the sign-up failure alert:', alertError instanceof Error ? alertError.message : alertError);
+    logger.error('could not send the sign-up failure alert', toLoggableError(alertError instanceof Error ? alertError.message : alertError));
   }
 }

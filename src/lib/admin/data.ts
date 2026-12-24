@@ -1,5 +1,6 @@
 import type { BrandFeatures } from '@/lib/auth/types';
 import { resolveEntitlement, type EntitlementState, type StripeSubscriptionStatus } from '@/lib/billing/entitlement';
+import { mustReadAll } from '@/lib/supabase/read';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 
 /**
@@ -54,38 +55,40 @@ interface SubscriptionRow {
 export async function getAdminOverview(): Promise<{ brands: AdminBrand[]; users: AdminUser[] }> {
   const db = createServiceSupabaseClient();
 
+  // Every row of every list: a failed or cut-off read throws, so the page never
+  // shows a brand without its subscription or a user list with people missing.
   const [accounts, snapshots, members, admins, subscriptions, heldJobs] = await Promise.all([
-    db.from('accounts').select('id, business_name, timezone, archived_at, booking_ingest_secret, booking_ingest_secret_hash, paid_ads_enabled, tournaments_enabled, management_import_enabled, google_posts_enabled, linkedin_enabled, pinterest_enabled, billing_override, offboarded_at, purge_after').order('business_name', { ascending: true }),
-    db.from('user_auth_snapshot').select('user_id, email').order('email', { ascending: true }),
-    db.from('account_members').select('account_id, user_id'),
-    db.from('app_admins').select('user_id'),
-    db.from('subscriptions').select('account_id, plan, status, current_period_start, current_period_end, cancel_at_period_end, stripe_state_at'),
-    db.from('publish_jobs').select('account_id').eq('status', 'held'),
+    mustReadAll((from, to) => db.from('accounts').select('id, business_name, timezone, archived_at, booking_ingest_secret, booking_ingest_secret_hash, paid_ads_enabled, tournaments_enabled, management_import_enabled, google_posts_enabled, linkedin_enabled, pinterest_enabled, billing_override, offboarded_at, purge_after').order('business_name', { ascending: true }).order('id').range(from, to), 'the brand list'),
+    mustReadAll((from, to) => db.from('user_auth_snapshot').select('user_id, email').order('email', { ascending: true }).order('user_id').range(from, to), 'the user list'),
+    mustReadAll((from, to) => db.from('account_members').select('account_id, user_id').order('account_id').order('user_id').range(from, to), 'brand memberships'),
+    mustReadAll((from, to) => db.from('app_admins').select('user_id').order('user_id').range(from, to), 'the administrator list'),
+    mustReadAll((from, to) => db.from('subscriptions').select('account_id, plan, status, current_period_start, current_period_end, cancel_at_period_end, stripe_state_at').order('account_id').order('stripe_state_at').range(from, to), 'subscriptions'),
+    mustReadAll((from, to) => db.from('publish_jobs').select('account_id').eq('status', 'held').order('id').range(from, to), 'held posts'),
   ]);
 
   // Newest subscription per brand (by Stripe's own timestamp).
   const subscriptionByAccount = new Map<string, SubscriptionRow>();
-  for (const row of (subscriptions.data ?? []) as SubscriptionRow[]) {
+  for (const row of subscriptions as SubscriptionRow[]) {
     const current = subscriptionByAccount.get(row.account_id);
     if (!current || row.stripe_state_at > current.stripe_state_at) subscriptionByAccount.set(row.account_id, row);
   }
   const heldByAccount = new Map<string, number>();
-  for (const row of (heldJobs.data ?? []) as Array<{ account_id: string }>) {
+  for (const row of heldJobs as Array<{ account_id: string }>) {
     heldByAccount.set(row.account_id, (heldByAccount.get(row.account_id) ?? 0) + 1);
   }
   const now = new Date();
 
-  const adminSet = new Set(((admins.data ?? []) as { user_id: string }[]).map((a) => a.user_id));
+  const adminSet = new Set((admins as { user_id: string }[]).map((a) => a.user_id));
 
   const brandIdsByUser = new Map<string, string[]>();
-  for (const row of (members.data ?? []) as { account_id: string; user_id: string }[]) {
+  for (const row of members as { account_id: string; user_id: string }[]) {
     const list = brandIdsByUser.get(row.user_id) ?? [];
     list.push(row.account_id);
     brandIdsByUser.set(row.user_id, list);
   }
 
   const brands: AdminBrand[] = (
-    (accounts.data ?? []) as {
+    accounts as {
       id: string;
       business_name: string | null;
       timezone: string;
@@ -149,7 +152,7 @@ export async function getAdminOverview(): Promise<{ brands: AdminBrand[]; users:
   });
 
   const users: AdminUser[] = (
-    (snapshots.data ?? []) as { user_id: string; email: string | null }[]
+    snapshots as { user_id: string; email: string | null }[]
   ).map((s) => ({
     userId: s.user_id,
     email: s.email,

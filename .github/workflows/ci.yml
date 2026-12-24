@@ -51,6 +51,8 @@ jobs:
           path: node_modules
           key: modules-node24-${{ hashFiles('package-lock.json') }}
       - run: npm run lint -- --max-warnings=0
+      # Every column the code names must be in the checked-in list of production's columns.
+      - run: npm run check:columns
 
   test:
     needs: install

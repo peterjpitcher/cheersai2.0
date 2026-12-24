@@ -315,6 +315,33 @@ describe('<CreateWizard /> when saving or scheduling fails', () => {
   });
 });
 
+describe('<CreateWizard /> when scheduling does not answer', () => {
+  it('says to check the planner and keeps the wizard open', async () => {
+    platforms.ticked = ['linkedin'];
+    const onClose = vi.fn();
+    vi.mocked(createScheduledBatch).mockRejectedValue(new Error('network'));
+    render(
+      <ToastProvider>
+        <CreateWizard accountId="acc-1" onClose={onClose} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Fill brief' }));
+    next();
+    await screen.findByText(/Step 2 of 4/);
+    next();
+    await screen.findByText(/Step 3 of 4/);
+    fireEvent.click(await screen.findByRole('button', { name: 'Pick a date' }));
+    next();
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate Content' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Approve this post/ }));
+
+    fireEvent.click(screen.getByRole('button', { name: /Schedule approved \(1\)/ }));
+
+    expect(await screen.findByText(/Check the planner before trying again/)).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
 describe('<CreateWizard /> resumed drafts', () => {
   const weekly = { contentType: 'weekly_recurring', title: 'Quiz', daysOfWeek: [2], time: '19:00', endDate: '2027-02-28' };
   const slots = [{ key: 's', date: '2027-01-05', time: '19:00', source: 'suggestion' }];

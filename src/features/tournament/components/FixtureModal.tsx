@@ -6,6 +6,7 @@ import { getFixtureScreeningPreview } from '@/app/actions/tournament';
 import type { FixtureScreeningFields, TournamentSport } from '@/types/tournament';
 import { X, Loader2 } from 'lucide-react';
 import type { TournamentRound } from '@/types/tournament';
+import { callFailed } from '@/hooks/use-action';
 
 const ROUNDS: { value: TournamentRound; label: string }[] = [
   { value: 'group_stage', label: 'Group Stage' },
@@ -150,6 +151,8 @@ export function FixtureModal({
         return;
       }
       onClose();
+    } catch (err) {
+      setError(callFailed(err));
     } finally {
       setSaving(false);
     }
@@ -166,6 +169,8 @@ export function FixtureModal({
         return;
       }
       onClose();
+    } catch (err) {
+      setError(callFailed(err));
     } finally {
       setSaving(false);
     }

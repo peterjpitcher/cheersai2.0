@@ -224,7 +224,13 @@ export async function writeGoogleWordings(
   const rows = (data ?? []) as WaitingRow[];
   if (!rows.length) return summary;
 
-  const { data: account } = await db.from("accounts").select("business_name, display_name").eq("id", brand.accountId).maybeSingle();
+  const { data: account, error: accountError } = await db.from("accounts").select("business_name, display_name").eq("id", brand.accountId).maybeSingle();
+  if (accountError) {
+    // Without the venue name the wording would be written wrongly; the next run tries again.
+    logger.warn("could not read the venue name for the Google wording", { accountId: brand.accountId, error: accountError.message });
+    summary.errors += 1;
+    return summary;
+  }
   const names = account as { business_name: string | null; display_name: string | null } | null;
   const venueName = names?.business_name?.trim() || names?.display_name?.trim() || null;
 

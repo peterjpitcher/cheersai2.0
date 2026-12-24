@@ -42,7 +42,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     .maybeSingle<{ id: string; account_id: string | null; used_at: string | null; created_by: string | null }>();
 
   if (stateError || !oauthState) {
-    console.error("[facebook-ads-callback] state lookup failed", stateError);
+    logger.error("state lookup failed", toLoggableError(stateError));
     return NextResponse.redirect(`${SITE_URL}/connections?ads_error=invalid_state`);
   }
 
@@ -163,10 +163,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         tokenExpiresAt = new Date(Date.now() + expiresIn * 1000).toISOString();
       }
     } else {
-      console.warn(
-        "[facebook-ads-callback] long-lived token exchange failed, using short-lived token",
-        resolveGraphError(longJson),
-      );
+      logger.warn("long-lived token exchange failed, using short-lived token", { detail: resolveGraphError(longJson) });
       const shortExpiresIn = Number(shortJson?.expires_in ?? 0);
       if (Number.isFinite(shortExpiresIn) && shortExpiresIn > 0) {
         tokenExpiresAt = new Date(Date.now() + shortExpiresIn * 1000).toISOString();
@@ -192,7 +189,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       );
 
     if (upsertError) {
-      console.error("[facebook-ads-callback] upsert failed", upsertError);
+      logger.error("upsert failed", toLoggableError(upsertError));
       return NextResponse.redirect(`${SITE_URL}/connections?ads_error=db_error`);
     }
 
@@ -201,16 +198,13 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     try {
       await storeMetaAdAccountToken(supabase, accountId, "access", accessToken);
     } catch (storeError) {
-      console.error(
-        "[facebook-ads-callback] token store failed",
-        storeError instanceof Error ? storeError.message : storeError,
-      );
+      logger.error("token store failed", toLoggableError(storeError instanceof Error ? storeError.message : storeError));
       return NextResponse.redirect(`${SITE_URL}/connections?ads_error=db_error`);
     }
 
     return NextResponse.redirect(`${SITE_URL}/connections?ads_step=select_account`);
   } catch (error) {
-    console.error("[facebook-ads-callback] unexpected error", error);
+    logger.error("unexpected error", toLoggableError(error));
     return NextResponse.redirect(`${SITE_URL}/connections?ads_error=unexpected_error`);
   }
 }

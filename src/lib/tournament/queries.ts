@@ -10,6 +10,7 @@ import type {
   FixtureContentStatus,
   FixtureScreeningFields,
 } from '@/types/tournament';
+import { mustRead } from '@/lib/supabase/read';
 import { PUBLISHED_JOB_STATUSES, isPublishedContentStatus } from '@/lib/tournament/published-status';
 
 // --- snake_case DB row → camelCase TypeScript mappers ---
@@ -89,10 +90,13 @@ export async function getTournamentsByAccount(
 
   const stats = await Promise.all(
     tournaments.map(async (t) => {
-      const { data: fixtures } = await supabase
-        .from('tournament_fixtures')
-        .select('showing, teams_confirmed, content_generated')
-        .eq('tournament_id', t.id);
+      const fixtures = await mustRead(
+        supabase
+          .from('tournament_fixtures')
+          .select('showing, teams_confirmed, content_generated')
+          .eq('tournament_id', t.id),
+        'fixture counts',
+      );
 
       const f = fixtures ?? [];
       return {
@@ -201,12 +205,15 @@ export async function getPublishedPlacements(
       continue;
     }
 
-    const { data: jobs } = await supabase
-      .from('publish_jobs')
-      .select('status')
-      .eq('content_item_id', item.id)
-      .in('status', [...PUBLISHED_JOB_STATUSES])
-      .limit(1);
+    const jobs = await mustRead(
+      supabase
+        .from('publish_jobs')
+        .select('status')
+        .eq('content_item_id', item.id)
+        .in('status', [...PUBLISHED_JOB_STATUSES])
+        .limit(1),
+      'whether a fixture post has gone out',
+    );
 
     if (jobs?.length) {
       published.add(`${item.platform}:${item.placement}`);
@@ -228,12 +235,15 @@ export async function deriveFixtureContentStatuses(
 
   const fixtureIds = generatedFixtures.map((f) => f.id);
 
-  const { data: contentItems } = await supabase
-    .from('content_items')
-    .select('id, status, scheduled_for, prompt_context')
-    .eq('account_id', accountId)
-    .is('deleted_at', null)
-    .contains('prompt_context', { source: 'tournament' });
+  const contentItems = await mustRead(
+    supabase
+      .from('content_items')
+      .select('id, status, scheduled_for, prompt_context')
+      .eq('account_id', accountId)
+      .is('deleted_at', null)
+      .contains('prompt_context', { source: 'tournament' }),
+    'fixture posts',
+  );
 
   const fixtureContentMap = new Map<string, Array<{ status: string; scheduledFor: string | null }>>();
   for (const item of contentItems ?? []) {

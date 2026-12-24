@@ -1,3 +1,4 @@
+import { OwnerError, ownerMessage } from '@/lib/errors/owner-message';
 import { NATIONS_TEMPLATE_VERSION, nationsContentLinks } from '../../../supabase/functions/_shared/nations-content-contract';
 import { projectTournamentFixtures, type ScreenedFixture } from './screening-service';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -222,7 +223,7 @@ export function buildTournamentContentPayload({
     : processedBody;
 
   if (rugbyCopy && placement === 'feed' && rugbyCopy.requiredLines.some(line => !body.includes(line))) {
-    throw new Error('Screening opening or kitchen details were shortened. Review the generated copy before publishing.');
+    throw new OwnerError('Screening opening or kitchen details were shortened. Review the generated copy before publishing.');
   }
   return { body, promptContext };
 }
@@ -444,7 +445,7 @@ export async function generateFixtureContent(
     // Rugby posts once per match day: the day's first game leads a round-up of
     // every promotable game that day, and the others carry no posts of their own.
     dayGames = await resolveMatchDay(supabase, tournament, requestedFixture);
-    if (tournament.status !== 'active' || !dayGames.some(game => game.fixture.id === requestedFixture.id)) throw new Error('Confirm teams, broadcast and screening within existing hours before generating.');
+    if (tournament.status !== 'active' || !dayGames.some(game => game.fixture.id === requestedFixture.id)) throw new OwnerError('Confirm teams, broadcast and screening within existing hours before generating.');
     fixture = dayGames[0].fixture;
     screened = dayGames[0].screened;
   }
@@ -868,6 +869,8 @@ export async function cleanupFailedGeneration(
 // ---------------------------------------------------------------------------
 
 const BULK_CONCURRENCY = 3;
+/** Shown for a post that failed for a reason not written for owners. The log keeps the detail. */
+const POST_FAILED_MESSAGE = 'This post could not be created. Please try again.';
 
 export async function bulkGenerateContent(
   tournament: Tournament,
@@ -986,7 +989,7 @@ export async function bulkGenerateContent(
         teamB: fixture.teamB,
         message,
       });
-      errors.push({ fixtureId: fixture.id, error: message });
+      errors.push({ fixtureId: fixture.id, error: ownerMessage(result.reason, POST_FAILED_MESSAGE) });
     }
   }
 
@@ -1044,12 +1047,13 @@ async function bulkGenerateMatchDays(
       return;
     }
     const message = result.reason instanceof Error ? result.reason.message : String(result.reason);
+    const shown = ownerMessage(result.reason, POST_FAILED_MESSAGE);
     tournamentDebugError('bulk.generate.match-day-failed', result.reason, {
       tournamentId: redactId(tournament.id),
       day: ordered[index][0],
       message,
     });
-    for (const fixture of dayFixtures) errors.push({ fixtureId: fixture.id, error: message });
+    for (const fixture of dayFixtures) errors.push({ fixtureId: fixture.id, error: shown });
   });
 
   tournamentDebug('bulk.generate.complete', {
@@ -1162,7 +1166,7 @@ export async function regenerateMatchDay(
   const supabase = createServiceSupabaseClient();
   const games = await resolveMatchDay(supabase, tournament, fixture);
   if (requireFixture && !games.some(game => game.fixture.id === fixture.id)) {
-    throw new Error(NOT_PROMOTABLE_MESSAGE);
+    throw new OwnerError(NOT_PROMOTABLE_MESSAGE);
   }
 
   const day = matchDayKey(fixture.kickOffAt);

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { finaliseMediaUpload, requestMediaUpload } from '@/app/(app)/library/actions';
+import { unwrapRefusal } from '@/lib/errors/owner-message';
 
 /** The pin size is issued and recorded only for a brand with Pinterest. */
 
@@ -51,7 +52,7 @@ beforeEach(() => {
   state.saved = [];
 });
 
-const request = () => requestMediaUpload({ fileName: 'menu.jpg', mimeType: 'image/jpeg', size: 10 });
+const request = async () => unwrapRefusal(await requestMediaUpload({ fileName: 'menu.jpg', mimeType: 'image/jpeg', size: 10 }));
 const finalise = () =>
   finaliseMediaUpload({
     assetId: '11111111-1111-4111-8111-111111111111',

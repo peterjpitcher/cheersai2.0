@@ -218,10 +218,7 @@ export async function selectAdAccount(
         timezone = json.timezone_name;
       }
     } else {
-      console.warn(
-        "[ads] failed to fetch account details, using defaults",
-        resolveGraphError(json),
-      );
+      logger.warn("failed to fetch account details, using defaults", { detail: resolveGraphError(json) });
     }
 
     const { error: upsertError } = await supabase
@@ -278,11 +275,9 @@ export async function getAdAccountSetupStatus(): Promise<AdAccountSetupStatus> {
     }>();
 
   if (error) {
-    console.error("[ads] failed to load Meta Ads setup status", {
-      accountId,
-      error,
-    });
-    return buildEmptyAdAccountStatus();
+    logger.error("failed to load Meta Ads setup status", toLoggableError(error), { accountId });
+    // "Not connected" would be untrue. The screens show that the read failed.
+    throw error;
   }
 
   if (!data) {
@@ -293,11 +288,10 @@ export async function getAdAccountSetupStatus(): Promise<AdAccountSetupStatus> {
   try {
     tokens = await getMetaAdAccountTokens(supabase, accountId);
   } catch (tokenError) {
-    // An unreadable token is shown as disconnected, which prompts a reconnect.
-    console.error("[ads] failed to load Meta Ads tokens for setup status", {
-      accountId,
-      error: tokenError instanceof Error ? tokenError.message : tokenError,
-    });
+    logger.error("failed to load Meta Ads tokens for setup status", toLoggableError(tokenError instanceof Error ? tokenError.message : tokenError), { accountId });
+    // A token that cannot be decrypted is shown as disconnected, which prompts a reconnect.
+    // A failed read is not a disconnection.
+    if (!(tokenError instanceof Error && tokenError.name === "MetaAdTokenDecryptError")) throw tokenError;
     tokens = { accessToken: null, conversionsApiToken: null };
   }
 
@@ -343,10 +337,7 @@ export async function disconnectAdAccount(): Promise<{ success?: boolean; error?
   try {
     runningCampaigns = await countCampaignsThatCanSpend(supabase, accountId);
   } catch (campaignError) {
-    console.error("[ads] failed to check running campaigns before disconnect", {
-      accountId,
-      error: campaignError instanceof Error ? campaignError.message : campaignError,
-    });
+    logger.error("failed to check running campaigns before disconnect", toLoggableError(campaignError instanceof Error ? campaignError.message : campaignError), { accountId });
     return { error: "Could not check your campaigns, so Meta Ads is still connected. Please try again." };
   }
 
@@ -359,10 +350,7 @@ export async function disconnectAdAccount(): Promise<{ success?: boolean; error?
   try {
     await deleteMetaAdAccountTokens(supabase, [accountId], ["access", "conversions_api"]);
   } catch (tokenError) {
-    console.error("[ads] failed to delete Meta Ads tokens on disconnect", {
-      accountId,
-      error: tokenError instanceof Error ? tokenError.message : tokenError,
-    });
+    logger.error("failed to delete Meta Ads tokens on disconnect", toLoggableError(tokenError instanceof Error ? tokenError.message : tokenError), { accountId });
     return { error: "Could not disconnect Meta Ads. Please try again." };
   }
 
@@ -372,7 +360,7 @@ export async function disconnectAdAccount(): Promise<{ success?: boolean; error?
     .eq("account_id", accountId);
 
   if (updateError) {
-    console.error("[ads] failed to mark Meta Ads disconnected", { accountId, error: updateError });
+    logger.error("failed to mark Meta Ads disconnected", toLoggableError(updateError), { accountId });
     return { error: "Could not disconnect Meta Ads. Please try again." };
   }
 
@@ -464,10 +452,7 @@ async function skipSupersededCapiRecommendations(
     .contains("recommendation_payload", { category: "missing_capi_token" });
 
   if (error) {
-    console.error("[ads] failed to skip superseded CAPI recommendations", {
-      accountId,
-      error,
-    });
+    logger.error("failed to skip superseded CAPI recommendations", toLoggableError(error), { accountId });
   }
 }
 

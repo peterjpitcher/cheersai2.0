@@ -13,6 +13,7 @@ import {
 } from "@/features/settings/schema";
 import { checkManagementConnection } from "@/lib/management-app/connection-check";
 import { MANAGEMENT_KEY_DECRYPT_MESSAGE } from "@/lib/management-app/stored-key";
+import { runAction, type ActionResult } from "@/lib/actions/result";
 import { OwnerRequiredError, requireOwnerContext } from "@/lib/auth/roles";
 import { requireAuthContext } from "@/lib/auth/server";
 import { DEFAULT_TIMEZONE } from "@/lib/constants";
@@ -46,147 +47,165 @@ async function revalidateCurrentLinkInBioPage() {
   }
 }
 
-export async function updateBrandProfile(formData: unknown) {
-  const parsed = brandProfileFormSchema.parse(formData);
-  const { accountId } = await requireAuthContext();
-  const supabase = createServiceSupabaseClient();
+export async function updateBrandProfile(formData: unknown): Promise<ActionResult> {
+  return runAction("save brand voice", "Could not save brand voice. Please try again.", async () => {
+    const parsed = brandProfileFormSchema.parse(formData);
+    const { accountId } = await requireAuthContext();
+    const supabase = createServiceSupabaseClient();
 
-  await supabase
-    .from("brand_profile")
-    .upsert(
-      {
-        account_id: accountId,
-        tone_formal: parsed.toneFormal,
-        tone_playful: parsed.tonePlayful,
-        key_phrases: parsed.keyPhrases,
-        banned_topics: parsed.bannedTopics,
-        banned_phrases: parsed.bannedPhrases,
-        default_hashtags: parsed.defaultHashtags,
-        default_emojis: parsed.defaultEmojis,
-        instagram_signature: parsed.instagramSignature,
-        facebook_signature: parsed.facebookSignature,
-        // Empty means "not set", stored as null so the AI keeps its default pub style.
-        business_type: parsed.businessType || null,
-        business_description: parsed.businessDescription || null,
-      },
-      { onConflict: "account_id" },
-    )
-    .throwOnError();
-
-  revalidatePath("/settings");
-}
-
-export async function updateLinkInBioProfileSettings(formData: unknown) {
-  const parsed = linkInBioProfileFormSchema.parse(formData);
-
-  await upsertLinkInBioProfile({
-    slug: parsed.slug,
-    displayName: parsed.displayName ?? null,
-    bio: parsed.bio ?? null,
-    logoUrl: parsed.logoUrl ?? null,
-    heroMediaId: parsed.heroMediaId ?? null,
-    theme: {
-      primaryColor: parsed.theme.primaryColor,
-      secondaryColor: parsed.theme.secondaryColor,
-      quickActionLayout: parsed.theme.quickActionLayout,
-      primaryAction: parsed.theme.primaryAction,
-    },
-    phoneNumber: parsed.phoneNumber ?? null,
-    whatsappNumber: parsed.whatsappNumber ?? null,
-    bookingUrl: parsed.bookingUrl ?? null,
-    menuUrl: parsed.menuUrl ?? null,
-    parkingUrl: parsed.parkingUrl ?? null,
-    directionsUrl: parsed.directionsUrl ?? null,
-    facebookUrl: parsed.facebookUrl ?? null,
-    instagramUrl: parsed.instagramUrl ?? null,
-    websiteUrl: parsed.websiteUrl ?? null,
-  });
-
-  revalidatePath("/settings");
-  revalidatePath(`/l/${parsed.slug}`);
-}
-
-export async function upsertLinkInBioTileSettings(formData: unknown) {
-  const parsed = linkInBioTileFormSchema.parse(formData);
-
-  if (parsed.id) {
-    await updateLinkInBioTile(parsed.id, {
-      title: parsed.title,
-      subtitle: parsed.subtitle ?? null,
-      ctaLabel: parsed.ctaLabel,
-      ctaUrl: parsed.ctaUrl,
-      mediaAssetId: parsed.mediaAssetId ?? null,
-      enabled: parsed.enabled,
-    });
-  } else {
-    await createLinkInBioTile({
-      title: parsed.title,
-      subtitle: parsed.subtitle ?? null,
-      ctaLabel: parsed.ctaLabel,
-      ctaUrl: parsed.ctaUrl,
-      mediaAssetId: parsed.mediaAssetId ?? null,
-      enabled: parsed.enabled,
-    });
-  }
-
-  revalidatePath("/settings");
-  await revalidateCurrentLinkInBioPage();
-}
-
-export async function removeLinkInBioTile(tileId: string) {
-  await deleteLinkInBioTile(tileId);
-  revalidatePath("/settings");
-  await revalidateCurrentLinkInBioPage();
-}
-
-export async function reorderLinkInBioTilesSettings(formData: unknown) {
-  const parsed = linkInBioTileReorderSchema.parse(formData);
-  await reorderLinkInBioTiles({ tileIdsInOrder: parsed.tileIds });
-  revalidatePath("/settings");
-  await revalidateCurrentLinkInBioPage();
-}
-
-export async function updatePostingDefaults(formData: unknown) {
-  const parsed = postingDefaultsFormSchema.parse(formData);
-  const { accountId } = await requireAuthContext();
-  const supabase = createServiceSupabaseClient();
-  const venueLocation = parsed.venueLocation?.trim() || null;
-  const defaultEventVenue = parsed.defaultEventVenue?.trim() || null;
-  const venueLatitude = parseOptionalCoordinate(parsed.venueLatitude);
-  const venueLongitude = parseOptionalCoordinate(parsed.venueLongitude);
-
-  await supabase
-    .from("accounts")
-    .update({ timezone: DEFAULT_TIMEZONE })
-    .eq("id", accountId)
-    .throwOnError();
-
-  await supabase
-    .from("posting_defaults")
-    .upsert(
-      {
-        account_id: accountId,
-        facebook_location_id: parsed.facebookLocationId ?? null,
-        instagram_location_id: parsed.instagramLocationId ?? null,
-        default_posting_time: parsed.defaultPostingTime ?? null,
-        venue_location: venueLocation,
-        default_event_venue: defaultEventVenue,
-        venue_latitude: venueLatitude,
-        venue_longitude: venueLongitude,
-        notifications: {
-          emailFailures: parsed.notifications.emailFailures,
-          emailTokenExpiring: parsed.notifications.emailTokenExpiring,
+    await supabase
+      .from("brand_profile")
+      .upsert(
+        {
+          account_id: accountId,
+          tone_formal: parsed.toneFormal,
+          tone_playful: parsed.tonePlayful,
+          key_phrases: parsed.keyPhrases,
+          banned_topics: parsed.bannedTopics,
+          banned_phrases: parsed.bannedPhrases,
+          default_hashtags: parsed.defaultHashtags,
+          default_emojis: parsed.defaultEmojis,
+          instagram_signature: parsed.instagramSignature,
+          facebook_signature: parsed.facebookSignature,
+          // Empty means "not set", stored as null so the AI keeps its default pub style.
+          business_type: parsed.businessType || null,
+          business_description: parsed.businessDescription || null,
         },
-        banners_enabled: parsed.bannerDefaults.bannersEnabled,
-        banner_position: parsed.bannerDefaults.bannerPosition,
-        banner_bg: parsed.bannerDefaults.bannerBg,
-        banner_text_colour: parsed.bannerDefaults.bannerTextColour,
-      },
-      { onConflict: "account_id" },
-    )
-    .throwOnError();
+        { onConflict: "account_id" },
+      )
+      .throwOnError();
 
-  revalidatePath("/settings");
+    revalidatePath("/settings");
+    return { success: true };
+  });
+}
+
+export async function updateLinkInBioProfileSettings(formData: unknown): Promise<ActionResult> {
+  return runAction("save link in bio profile", "Could not save your link in bio page. Please try again.", async () => {
+    const parsed = linkInBioProfileFormSchema.parse(formData);
+
+    await upsertLinkInBioProfile({
+      slug: parsed.slug,
+      displayName: parsed.displayName ?? null,
+      bio: parsed.bio ?? null,
+      logoUrl: parsed.logoUrl ?? null,
+      heroMediaId: parsed.heroMediaId ?? null,
+      theme: {
+        primaryColor: parsed.theme.primaryColor,
+        secondaryColor: parsed.theme.secondaryColor,
+        quickActionLayout: parsed.theme.quickActionLayout,
+        primaryAction: parsed.theme.primaryAction,
+      },
+      phoneNumber: parsed.phoneNumber ?? null,
+      whatsappNumber: parsed.whatsappNumber ?? null,
+      bookingUrl: parsed.bookingUrl ?? null,
+      menuUrl: parsed.menuUrl ?? null,
+      parkingUrl: parsed.parkingUrl ?? null,
+      directionsUrl: parsed.directionsUrl ?? null,
+      facebookUrl: parsed.facebookUrl ?? null,
+      instagramUrl: parsed.instagramUrl ?? null,
+      websiteUrl: parsed.websiteUrl ?? null,
+    });
+
+    revalidatePath("/settings");
+    revalidatePath(`/l/${parsed.slug}`);
+    return { success: true };
+  });
+}
+
+export async function upsertLinkInBioTileSettings(formData: unknown): Promise<ActionResult> {
+  return runAction("save link in bio tile", "Could not save the tile. Please try again.", async () => {
+    const parsed = linkInBioTileFormSchema.parse(formData);
+
+    if (parsed.id) {
+      await updateLinkInBioTile(parsed.id, {
+        title: parsed.title,
+        subtitle: parsed.subtitle ?? null,
+        ctaLabel: parsed.ctaLabel,
+        ctaUrl: parsed.ctaUrl,
+        mediaAssetId: parsed.mediaAssetId ?? null,
+        enabled: parsed.enabled,
+      });
+    } else {
+      await createLinkInBioTile({
+        title: parsed.title,
+        subtitle: parsed.subtitle ?? null,
+        ctaLabel: parsed.ctaLabel,
+        ctaUrl: parsed.ctaUrl,
+        mediaAssetId: parsed.mediaAssetId ?? null,
+        enabled: parsed.enabled,
+      });
+    }
+
+    revalidatePath("/settings");
+    await revalidateCurrentLinkInBioPage();
+    return { success: true };
+  });
+}
+
+export async function removeLinkInBioTile(tileId: string): Promise<ActionResult> {
+  return runAction("delete link in bio tile", "Could not delete the tile. Please try again.", async () => {
+    await deleteLinkInBioTile(tileId);
+    revalidatePath("/settings");
+    await revalidateCurrentLinkInBioPage();
+    return { success: true };
+  });
+}
+
+export async function reorderLinkInBioTilesSettings(formData: unknown): Promise<ActionResult> {
+  return runAction("reorder link in bio tiles", "Could not reorder the tiles. Please try again.", async () => {
+    const parsed = linkInBioTileReorderSchema.parse(formData);
+    await reorderLinkInBioTiles({ tileIdsInOrder: parsed.tileIds });
+    revalidatePath("/settings");
+    await revalidateCurrentLinkInBioPage();
+    return { success: true };
+  });
+}
+
+export async function updatePostingDefaults(formData: unknown): Promise<ActionResult> {
+  return runAction("save posting defaults", "Could not save posting defaults. Please try again.", async () => {
+    const parsed = postingDefaultsFormSchema.parse(formData);
+    const { accountId } = await requireAuthContext();
+    const supabase = createServiceSupabaseClient();
+    const venueLocation = parsed.venueLocation?.trim() || null;
+    const defaultEventVenue = parsed.defaultEventVenue?.trim() || null;
+    const venueLatitude = parseOptionalCoordinate(parsed.venueLatitude);
+    const venueLongitude = parseOptionalCoordinate(parsed.venueLongitude);
+
+    await supabase
+      .from("accounts")
+      .update({ timezone: DEFAULT_TIMEZONE })
+      .eq("id", accountId)
+      .throwOnError();
+
+    await supabase
+      .from("posting_defaults")
+      .upsert(
+        {
+          account_id: accountId,
+          facebook_location_id: parsed.facebookLocationId ?? null,
+          instagram_location_id: parsed.instagramLocationId ?? null,
+          default_posting_time: parsed.defaultPostingTime ?? null,
+          venue_location: venueLocation,
+          default_event_venue: defaultEventVenue,
+          venue_latitude: venueLatitude,
+          venue_longitude: venueLongitude,
+          notifications: {
+            emailFailures: parsed.notifications.emailFailures,
+            emailTokenExpiring: parsed.notifications.emailTokenExpiring,
+          },
+          banners_enabled: parsed.bannerDefaults.bannersEnabled,
+          banner_position: parsed.bannerDefaults.bannerPosition,
+          banner_bg: parsed.bannerDefaults.bannerBg,
+          banner_text_colour: parsed.bannerDefaults.bannerTextColour,
+        },
+        { onConflict: "account_id" },
+      )
+      .throwOnError();
+
+    revalidatePath("/settings");
+    return { success: true };
+  });
 }
 
 function parseOptionalCoordinate(value: string | null | undefined): number | null {
@@ -213,7 +232,8 @@ export async function updateManagementConnectionSettings(formData: unknown) {
     if (error instanceof OwnerRequiredError || error instanceof ManagementConnectionInputError) {
       return { ok: false as const, message: error.message };
     }
-    throw error;
+    logger.error("save management connection failed", toLoggableError(error));
+    return { ok: false as const, message: "Could not save the management app connection. Please try again." };
   }
 }
 
@@ -252,7 +272,8 @@ export async function testManagementConnectionSettings() {
       });
     } catch (recordError) {
       unstable_rethrow(recordError);
-      // Ignore if the connection row has not been created yet.
+      // The connection row may not have been created yet.
+      logger.warn("could not record the failed connection test", { error: toLoggableError(recordError).message });
     }
 
     revalidatePath("/settings");

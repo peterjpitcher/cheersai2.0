@@ -9,6 +9,10 @@ import {
 import { isSchemaMissingError } from "@/lib/supabase/errors";
 import { META_PLATFORMS } from '@/lib/platforms/registry';
 import type { MetaPlatform } from '@/lib/platforms/registry';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('connections');
 
 export interface ConnectionSummary {
   provider: MetaPlatform;
@@ -55,68 +59,55 @@ const PROVIDERS = META_PLATFORMS;
 export async function listConnectionSummaries(): Promise<ConnectionSummary[]> {
   const { supabase, accountId } = await requireAuthContext();
 
-  try {
-    const { data, error } = await selectConnections(supabase, accountId);
+  const { data, error } = await selectConnections(supabase, accountId);
 
-    if (error) {
-      if (isSchemaMissingError(error)) {
-        return fallbackConnections();
-      }
-      throw error;
-    }
-
-    const rows = data ?? [];
-    const vaultAccessTokenIds = await listVaultAccessTokenIds(supabase, rows.map((row) => row.id));
-    const byProvider = new Map(rows.map((row) => [row.provider, row]));
-    const lastPublished = new Map(
-      await Promise.all(
-        rows.map(async (row) => [row.provider, await readLastPublished(supabase, accountId, row.provider)] as const),
-      ),
-    );
-
-    return PROVIDERS.map((provider) => {
-      const row = byProvider.get(provider);
-      if (!row) {
-        return fallbackConnection(provider);
-      }
-
-      const evaluation = evaluateConnectionMetadata(row.provider, row.metadata);
-      // Prefer token_expires_at (v2); fall back to legacy expires_at column
-      const effectiveExpiry = row.token_expires_at ?? row.expires_at;
-      const hasAccessToken = hasTokenValue(row.access_token) || vaultAccessTokenIds.has(row.id);
-      const readiness = deriveConnectionReadiness({
-        provider: row.provider,
-        storedStatus: row.status,
-        metadataComplete: evaluation.complete,
-        hasAccessToken,
-        expiresAt: effectiveExpiry,
-      });
-
-      return {
-        provider: row.provider,
-        status: readiness.status,
-        ready: readiness.ready,
-        lastSyncedAt: row.last_synced_at ?? undefined,
-        ...lastPublished.get(row.provider),
-        expiresAt: effectiveExpiry ?? undefined,
-        displayName: row.display_name ?? row.platform_account_name ?? PROVIDER_LABELS[row.provider],
-        hasAccessToken,
-        metadata: row.metadata ?? undefined,
-        metadataValid: evaluation.complete,
-        metadataMissingKeys: evaluation.missingKeys,
-        issues: readiness.issues,
-      } satisfies ConnectionSummary;
-    });
-  } catch (error) {
-    if (isSchemaMissingError(error)) {
-      return fallbackConnections();
-    }
+  // A failed read throws: "not connected" would be untrue, and the card's form saves what it shows.
+  if (error) {
     throw error;
   }
-}
 
-function fallbackConnections(): ConnectionSummary[] {
-  return PROVIDERS.map((provider) => fallbackConnection(provider));
+  const rows = data ?? [];
+  const vaultAccessTokenIds = await listVaultAccessTokenIds(supabase, rows.map((row) => row.id));
+  const byProvider = new Map(rows.map((row) => [row.provider, row]));
+  const lastPublished = new Map(
+    await Promise.all(
+      rows.map(async (row) => [row.provider, await readLastPublished(supabase, accountId, row.provider)] as const),
+    ),
+  );
+
+  return PROVIDERS.map((provider) => {
+    const row = byProvider.get(provider);
+    if (!row) {
+      return fallbackConnection(provider);
+    }
+
+    const evaluation = evaluateConnectionMetadata(row.provider, row.metadata);
+    // Prefer token_expires_at (v2); fall back to legacy expires_at column
+    const effectiveExpiry = row.token_expires_at ?? row.expires_at;
+    const hasAccessToken = hasTokenValue(row.access_token) || vaultAccessTokenIds.has(row.id);
+    const readiness = deriveConnectionReadiness({
+      provider: row.provider,
+      storedStatus: row.status,
+      metadataComplete: evaluation.complete,
+      hasAccessToken,
+      expiresAt: effectiveExpiry,
+    });
+
+    return {
+      provider: row.provider,
+      status: readiness.status,
+      ready: readiness.ready,
+      lastSyncedAt: row.last_synced_at ?? undefined,
+      ...lastPublished.get(row.provider),
+      expiresAt: effectiveExpiry ?? undefined,
+      displayName: row.display_name ?? row.platform_account_name ?? PROVIDER_LABELS[row.provider],
+      hasAccessToken,
+      metadata: row.metadata ?? undefined,
+      metadataValid: evaluation.complete,
+      metadataMissingKeys: evaluation.missingKeys,
+      issues: readiness.issues,
+    } satisfies ConnectionSummary;
+  });
 }
 
 function fallbackConnection(provider: (typeof PROVIDERS)[number]): ConnectionSummary {
@@ -158,7 +149,7 @@ async function readLastPublished(
 
   if (error) {
     // The rest of the card is still right, so only this line says it failed.
-    console.error(`[connections] last publish time for ${provider} could not be read`, error);
+    logger.error(`last publish time for ${provider} could not be read`, toLoggableError(error));
     return { lastPublishedUnknown: true };
   }
   return { lastPublishedAt: data?.[0]?.updated_at ?? undefined };

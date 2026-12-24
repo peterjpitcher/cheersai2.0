@@ -13,10 +13,10 @@ import { reportBrowserError } from '@/lib/sentry/browser';
  */
 export default function CampaignsError({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  retry: () => void;
 }) {
   useEffect(() => {
     console.error('[campaigns] Route render failed:', error);
@@ -40,12 +40,12 @@ export default function CampaignsError({
           Couldn&rsquo;t load your campaigns
         </h1>
         <p className="mb-6 text-sm" style={{ color: 'var(--c-ink-3)' }}>
-          The campaign data failed to load. This is usually temporary — try again, and if it keeps
+          The campaign data failed to load. This is usually temporary. Try again, and if it keeps
           happening check your Meta Ads connection in Settings.
         </p>
         <button
           type="button"
-          onClick={reset}
+          onClick={() => retry()}
           className="rounded-full px-4 py-2 text-sm font-semibold transition"
           style={{ backgroundColor: 'var(--c-orange)', color: 'white' }}
         >

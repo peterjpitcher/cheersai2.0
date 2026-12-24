@@ -15,6 +15,10 @@ import { getConnectionHealthSummaries } from '@/lib/connections/health';
 import { getUnreadNotificationCount } from '@/lib/planner/notifications';
 import { INVITATIONS_PATH, listPendingInvitationsForUser, type PendingInvitation } from '@/lib/team/invitations';
 import type { ConnectionHealthSummary } from '@/types/providers';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('app-layout');
 
 interface AppLayoutProps {
   children: ReactNode;
@@ -39,14 +43,15 @@ export default async function AppLayout({ children }: AppLayoutProps) {
     redirect('/no-access');
   }
 
-  // Fetch connection health for sidebar dots and toast — silent fallback on error
+  // Fetch connection health for sidebar dots and toast; a failure is logged.
   let healthSummaries: ConnectionHealthSummary[] = [];
   try {
     healthSummaries = await getConnectionHealthSummaries();
   } catch (error) {
     // A sign-in redirect still goes through; anything else falls back silently.
     unstable_rethrow(error);
-    // Silent fallback — no health dots or toast if query fails
+    // No health dots or toast; the failure is logged.
+    logger.error('connection health could not be read', toLoggableError(error));
   }
 
   // Billing hold banner (only when enforcement is on). A lookup failure shows no
@@ -59,16 +64,16 @@ export default async function AppLayout({ children }: AppLayoutProps) {
       if (!can(state, "create")) heldMessage = ENTITLEMENT_MESSAGES[state] ?? null;
     }
   } catch (error) {
-    console.error("[layout] entitlement lookup failed", error);
+    logger.error("entitlement lookup failed", toLoggableError(error));
   }
 
-  // Fetch unread notification count for sidebar badge — silent fallback to 0
+  // Unread notification count for the sidebar badge. A failure shows 0 and is logged.
   let notificationCount = 0;
   try {
     notificationCount = await getUnreadNotificationCount();
   } catch (error) {
     unstable_rethrow(error);
-    // Silent fallback — badge shows 0 if query fails
+    logger.error('unread notification count could not be read', toLoggableError(error));
   }
 
   // Team invitations waiting for this person (spec §4.6). A convenience
@@ -77,7 +82,7 @@ export default async function AppLayout({ children }: AppLayoutProps) {
   try {
     pendingInvitations = await listPendingInvitationsForUser(createServiceSupabaseClient(), user.id);
   } catch (error) {
-    console.error("[layout] team invitations lookup failed", error);
+    logger.error("team invitations lookup failed", toLoggableError(error));
   }
 
   return (

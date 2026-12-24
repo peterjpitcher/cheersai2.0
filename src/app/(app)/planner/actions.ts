@@ -129,13 +129,7 @@ const PUBLISH_NOW_REFUSALS: Partial<Record<string, string>> = {
   posted: "This post has already been published.",
 };
 
-/** Messages thrown by updatePlannerContentSchedule that are safe to show as they are. */
-const SCHEDULE_USER_MESSAGES = new Set([
-  "No open 30-minute slots remain on that day for this channel.",
-  "This post has already been processed and can no longer be rescheduled.",
-  "That time has already passed. Choose a future time.",
-]);
-
+const POST_GONE = "That post could not be found. Refresh the planner and try again.";
 const JOB_BEING_SENT_MESSAGE = "This post is being sent right now. Wait a minute, then check the planner.";
 
 const APPROVE_PAST_TIME = `${POST_MESSAGES.timePassed} Move the post, then approve it.`;
@@ -311,7 +305,7 @@ function reservePlannerSlotOnSameDay({
     }
   }
 
-  throw new Error("No open 30-minute slots remain on that day for this channel.");
+  return null;
 }
 
 
@@ -340,7 +334,7 @@ export async function approveDraftContent(payload: unknown) {
   }
 
   if (!content) {
-    throw new Error("Content item not found");
+    return { error: POST_GONE } as const;
   }
 
   if (content.deleted_at) {
@@ -614,7 +608,7 @@ export async function deletePlannerContent(payload: unknown) {
   }
 
   if (!content) {
-    throw new Error("Content item not found");
+    return { error: POST_GONE } as const;
   }
 
   if (content.deleted_at) {
@@ -789,11 +783,11 @@ export async function archivePlannerFailure(payload: unknown) {
   }
 
   if (!content) {
-    throw new Error("Content item not found");
+    return { error: POST_GONE } as const;
   }
 
   if (content.status !== "failed") {
-    throw new Error("Only failed posts can be archived from this action.");
+    return { error: "Only failed posts can be archived from this action." } as const;
   }
 
   const unanswered = sendingRefusal(await readPublishJobs(supabase, contentId));
@@ -879,7 +873,7 @@ export async function archivePlannerFailure(payload: unknown) {
 export async function updatePlannerContentMedia(payload: unknown) {
   const { contentId, media } = updateMediaSchema.parse(payload);
   if (!media.length) {
-    throw new Error("Attach at least one media asset");
+    return { error: "Attach at least one media asset" } as const;
   }
 
   const { supabase, accountId } = await requireEntitledContext('create');
@@ -896,7 +890,7 @@ export async function updatePlannerContentMedia(payload: unknown) {
   }
 
   if (!content) {
-    throw new Error("Content item not found");
+    return { error: POST_GONE } as const;
   }
 
   const refusal = await editRefusal({ supabase, accountId, contentId, content });
@@ -936,7 +930,7 @@ export async function updatePlannerContentMedia(payload: unknown) {
 
   const assetById = new Map((assets ?? []).map((asset) => [asset.id, asset]));
   if (assetById.size !== mediaIds.length) {
-    throw new Error("Some media assets do not belong to this account.");
+    return { error: "Some media assets do not belong to this account." } as const;
   }
 
   for (const assetId of mediaIds) {
@@ -945,7 +939,7 @@ export async function updatePlannerContentMedia(payload: unknown) {
     }
     const asset = assetById.get(assetId);
     if (asset?.processed_status !== "ready") {
-      throw new Error("Select ready media assets only.");
+      return { error: "Select ready media assets only." } as const;
     }
   }
 
@@ -957,17 +951,17 @@ export async function updatePlannerContentMedia(payload: unknown) {
 
   if (content.placement === "story") {
     if (mediaIds.length !== 1) {
-      throw new Error("Stories require exactly one media attachment");
+      return { error: "Stories require exactly one media attachment" } as const;
     }
 
     const asset = assetById.get(mediaIds[0]);
     if (!asset || asset.media_type !== "image") {
-      throw new Error("Stories support images only");
+      return { error: "Stories support images only" } as const;
     }
 
     const storyVariant = asset.derived_variants?.story;
     if (typeof storyVariant !== "string" || !storyVariant.length) {
-      throw new Error("Selected media is still processing story derivatives. Try again once ready.");
+      return { error: "Selected media is still processing story derivatives. Try again once ready." } as const;
     }
   }
 
@@ -994,7 +988,7 @@ export async function updatePlannerContentMedia(payload: unknown) {
 
   const librarySet = new Set((libraryRows ?? []).map((row) => row.id));
   if (canWriteAttachments && newlyAttachedIds.some((id) => !librarySet.has(id))) {
-    throw new Error("Some media assets are not ready for planner attachments.");
+    return { error: "Some media assets are not ready for planner attachments." } as const;
   }
 
   if (!(await claimForEdit(supabase, accountId, contentId))) {
@@ -1089,7 +1083,7 @@ export async function restorePlannerContent(payload: unknown) {
   }
 
   if (!content) {
-    throw new Error("Content item not found");
+    return { error: POST_GONE } as const;
   }
 
   if (!content.deleted_at) {
@@ -1170,7 +1164,7 @@ export async function restorePlannerContent(payload: unknown) {
     throw updateError;
   }
   if (!restoredRows?.length) {
-    throw new Error(EDIT_REFUSALS.changed);
+    return { error: EDIT_REFUSALS.changed } as const;
   }
 
   // A job left behind goes back in the queue; one is made only if there is none.
@@ -1282,11 +1276,11 @@ export async function permanentlyDeletePlannerContent(payload: unknown) {
   }
 
   if (!content) {
-    throw new Error("Content item not found");
+    return { error: POST_GONE } as const;
   }
 
   if (!content.deleted_at) {
-    throw new Error("Only items in trash can be deleted permanently.");
+    return { error: "Only items in trash can be deleted permanently." } as const;
   }
 
   if ((await keptPostIds(supabase, accountId, [content])).has(contentId)) {
@@ -1468,12 +1462,12 @@ export async function updatePlannerContentBody(payload: unknown) {
   }
 
   if (!content) {
-    throw new Error("Content item not found");
+    return { error: POST_GONE } as const;
   }
 
   const requiresBody = content.placement !== "story";
   if (requiresBody && !trimmedBody.length) {
-    throw new Error("Write something before saving.");
+    return { error: "Write something before saving." } as const;
   }
 
   const resolvedBody = requiresBody ? trimmedBody : "";
@@ -1554,11 +1548,11 @@ export async function updatePlannerContentSchedule(payload: unknown) {
   }
 
   if (!content) {
-    throw new Error("Content item not found");
+    return { error: POST_GONE } as const;
   }
 
   if (["publishing", "posted"].includes(content.status)) {
-    throw new Error("This post has already been processed and can no longer be rescheduled.");
+    return { error: "This post has already been processed and can no longer be rescheduled." } as const;
   }
 
   if (content.deleted_at) {
@@ -1583,7 +1577,7 @@ export async function updatePlannerContentSchedule(payload: unknown) {
   const desiredSlot = DateTime.fromISO(`${date}T${time}`, { zone: timezone });
 
   if (!desiredSlot.isValid) {
-    throw new Error("The provided date or time is invalid for your timezone.");
+    return { error: "The provided date or time is invalid for your timezone." } as const;
   }
 
   const nowSlot = DateTime.now().setZone(timezone).startOf("minute");
@@ -1633,11 +1627,15 @@ export async function updatePlannerContentSchedule(payload: unknown) {
       occupiedMinutes.add(scheduled.hour * 60 + scheduled.minute);
     }
 
-    desiredStart = reservePlannerSlotOnSameDay({
+    const freeSlot = reservePlannerSlotOnSameDay({
       desiredSlot: desiredStart,
       timezone,
       occupiedMinutes,
     });
+    if (!freeSlot) {
+      return { error: "No open 30-minute slots remain on that day for this channel." } as const;
+    }
+    desiredStart = freeSlot;
   }
 
   const scheduledIso = desiredStart.toUTC().toISO();
@@ -1861,7 +1859,7 @@ export async function publishPlannerContentNow(
   }
 
   if (!content) {
-    throw new Error("Content item not found");
+    return { error: POST_GONE } as const;
   }
 
   // An unrecognised status has no transitions, so it is refused too.
@@ -1895,16 +1893,7 @@ export async function publishPlannerContentNow(
     throw new Error(`Unable to work out the current time in ${timezone}.`);
   }
 
-  try {
-    return await updatePlannerContentSchedule({ contentId, date, time: target.toFormat("HH:mm") });
-  } catch (error) {
-    // Production hides a thrown server action message behind a generic one,
-    // so the known, user-facing reasons are returned instead.
-    if (error instanceof Error && SCHEDULE_USER_MESSAGES.has(error.message)) {
-      return { error: error.message } as const;
-    }
-    throw error;
-  }
+  return updatePlannerContentSchedule({ contentId, date, time: target.toFormat("HH:mm") });
 }
 
 /**

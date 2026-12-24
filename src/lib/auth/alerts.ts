@@ -3,6 +3,7 @@ import 'server-only';
 import { env } from '@/env';
 import { sendEmail } from '@/lib/email/resend';
 import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
 
 const logger = createLogger('auth');
 
@@ -82,7 +83,7 @@ export async function reportAuthFailure(kind: AuthFailureKind, error: unknown): 
 
   const to = env.server.OPERATOR_ALERT_EMAIL;
   if (!to) {
-    console.error('[auth] OPERATOR_ALERT_EMAIL is not set; the auth failure alert was not sent.');
+    logger.error('OPERATOR_ALERT_EMAIL is not set; the auth failure alert was not sent.');
     return;
   }
 
@@ -104,7 +105,7 @@ export async function reportAuthFailure(kind: AuthFailureKind, error: unknown): 
       }),
     ]);
   } catch (alertError) {
-    console.error('[auth] could not send the auth failure alert:', alertError instanceof Error ? alertError.message : alertError);
+    logger.error('could not send the auth failure alert', toLoggableError(alertError instanceof Error ? alertError.message : alertError));
   } finally {
     if (timer) clearTimeout(timer);
   }

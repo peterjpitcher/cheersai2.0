@@ -149,13 +149,17 @@ export async function incrementTemplateUseCount(id: string): Promise<void> {
   const { supabase, accountId } = await requireAuthContext();
 
   // Fetch current count then increment — non-critical counter so race condition is acceptable
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("content_templates")
     .select("use_count")
     .eq("id", id)
     .eq("account_id", accountId)
     .maybeSingle<{ use_count: number }>();
 
+  if (error) {
+    logger.error("could not read a template use count", toLoggableError(error), { accountId, templateId: id });
+    return;
+  }
   if (!data) return;
 
   await supabase

@@ -14,6 +14,7 @@ vi.mock('@/lib/supabase/service', () => ({
         select: () => builder,
         order: () => builder,
         eq: () => builder,
+        range: () => builder,
         then: (resolve: (value: typeof result) => unknown) => resolve(result),
       };
       return builder;

@@ -133,10 +133,7 @@ describe('notify-expiring-connections', () => {
     expect(status).toBe(500);
     expect(body).toEqual({ processed: 1, notified: 0, emailed: 1, skipped: 0, errors: 1 });
     expect(sendEmail).toHaveBeenCalledOnce();
-    expect(consoleError).toHaveBeenCalledWith(
-      expect.stringContaining(`Failed to record notification for connection ${CONNECTION_ID}`),
-      'connection to database lost',
-    );
+    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining(`Failed to record notification for connection ${CONNECTION_ID}`));
   });
 
   it('fails the run when the duplicate check fails', async () => {

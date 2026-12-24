@@ -5,6 +5,7 @@ import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, Archive, Calendar, Check, Clock, Pencil, Trash2, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { MediaFrame, MediaFrameVideo, resolveMediaPlacement } from '@/components/media/media-frame';
 import {
   Sheet,
@@ -43,7 +44,8 @@ interface PostDrawerProps {
 
 async function fetchContentDetail(id: string): Promise<PlannerContentDetail | null> {
   const res = await fetch(`/api/content/${id}`);
-  if (!res.ok) return null;
+  // Thrown, so the drawer says it failed instead of staying empty.
+  if (!res.ok) throw new Error(`Post could not be loaded (${res.status})`);
   return (await res.json()) as PlannerContentDetail;
 }
 
@@ -93,11 +95,14 @@ export function PostDrawer({
     data: content,
     isLoading,
     error,
+    refetch,
   } = useQuery({
     queryKey: ['content-detail', contentId],
     queryFn: () => fetchContentDetail(contentId!),
     enabled: open && contentId != null,
     staleTime: 30_000,
+    // The drawer offers "Try again" straight away.
+    retry: false,
   });
 
   return (
@@ -114,9 +119,12 @@ export function PostDrawer({
           {isLoading && <DrawerSkeleton />}
 
           {error && (
-            <p className="text-sm text-destructive">
-              Failed to load content details. Please try again.
-            </p>
+            <div role="alert" className="flex flex-col items-start gap-2">
+              <p className="text-sm text-destructive">Failed to load content details.</p>
+              <Button type="button" size="sm" variant="outline" className="max-md:min-h-11" onClick={() => void refetch()}>
+                Try again
+              </Button>
+            </div>
           )}
 
           {content && !isLoading && (
@@ -211,6 +219,10 @@ function DrawerContent({
           startTransition(async () => {
             try {
               const restored = await restorePlannerContent({ contentId });
+              if (restored && 'error' in restored && restored.error) {
+                toast.error('Could not restore post', { description: restored.error });
+                return;
+              }
               await queryClient.invalidateQueries({ queryKey: ['content-detail', contentId] });
               router.refresh();
               toast.success('Post restored', { description: restored?.notice ?? 'The post is back in your planner.' });
@@ -455,6 +467,17 @@ function InlineScheduleEditor({
           toast.error('Could not update', { description: result.error });
           return;
         }
+        // The saved time may differ from the one typed: a taken minute moves it on.
+        let movedTo: string | null = null;
+        if ('scheduledFor' in result) {
+          const saved = DateTime.fromISO(result.scheduledFor, { zone: 'utc' }).setZone(result.timezone);
+          if (saved.toFormat('HH:mm') !== time) movedTo = `Scheduled for ${saved.toFormat("cccc d LLLL yyyy 'at' HH:mm")}.`;
+          setDate(saved.toISODate() ?? date);
+          setTime(saved.toFormat('HH:mm'));
+        }
+        if (movedTo) {
+          toast.info('Moved to the next free time', { description: movedTo, durationMs: 9000 });
+        }
         // Warn but do not block: the reschedule has already been saved. The
         // copy is frozen at generation while the image label is recomputed at
         // publish, so a move can leave the two contradicting each other.
@@ -463,7 +486,7 @@ function InlineScheduleEditor({
         } else if ('awaitingApproval' in result && result.awaitingApproval) {
           // A draft only moves; nothing goes out until it is approved.
           toast.success('Draft moved', { description: 'It goes out at the new time once you approve it.' });
-        } else {
+        } else if (!movedTo) {
           toast.success('Schedule updated');
         }
         setEditing(false);

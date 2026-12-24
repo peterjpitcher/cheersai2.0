@@ -1,3 +1,4 @@
+import { redirect } from 'next/navigation';
 import sharp from 'sharp';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTournamentBaseImageUploads, uploadTournamentBaseImage } from '@/app/actions/tournament-images';
@@ -86,6 +87,11 @@ describe('tournament-only image uploads', () => {
   });
   it('fails closed if authentication fails', async () => {
     mocks.auth.mockRejectedValueOnce(new Error('NEXT_REDIRECT'));
+    expect(await uploadTournamentBaseImage(form())).toEqual({ success: false, error: 'Please sign in again and retry.' });
+    expect(supabase.from).not.toHaveBeenCalled();
+  });
+  it('answers a real sign-in redirect with the signed out message', async () => {
+    mocks.auth.mockImplementationOnce(async () => redirect('/login'));
     expect(await uploadTournamentBaseImage(form())).toEqual({ success: false, error: 'Please sign in again and retry.' });
     expect(supabase.from).not.toHaveBeenCalled();
   });

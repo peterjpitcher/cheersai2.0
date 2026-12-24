@@ -7,6 +7,7 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { generateImageDerivatives } from "@/lib/library/client-derivatives";
 import { uploadPinVariant } from "@/lib/library/upload-pin-variant";
 import type { MediaAssetSummary } from "@/lib/library/data";
+import { ownerMessage, unwrapRefusal } from "@/lib/errors/owner-message";
 
 interface UploadPanelProps {
   onAssetReady?: (asset: MediaAssetSummary) => void;
@@ -37,11 +38,11 @@ export function UploadPanel({ onAssetReady }: UploadPanelProps) {
       ]);
 
       try {
-        const { assetId, uploadUrl, storagePath, derivativeUploadUrls, mediaType } = await requestMediaUpload({
+        const { assetId, uploadUrl, storagePath, derivativeUploadUrls, mediaType } = unwrapRefusal(await requestMediaUpload({
           fileName: file.name,
           mimeType: file.type,
           size: file.size,
-        });
+        }));
 
         updateStatus(tempId, "processing");
 
@@ -101,7 +102,7 @@ export function UploadPanel({ onAssetReady }: UploadPanelProps) {
           }
         }
 
-        const summary = await finaliseMediaUpload({
+        const summary = unwrapRefusal(await finaliseMediaUpload({
           assetId,
           fileName: file.name,
           mimeType: file.type,
@@ -109,7 +110,7 @@ export function UploadPanel({ onAssetReady }: UploadPanelProps) {
           storagePath,
           derivedVariants,
           aspectClass,
-        });
+        }));
 
         updateStatus(tempId, "complete");
         if (summary) {
@@ -117,7 +118,7 @@ export function UploadPanel({ onAssetReady }: UploadPanelProps) {
         }
       } catch (error) {
         console.error("[library] upload failed", error);
-        updateStatus(tempId, "error", error instanceof Error ? error.message : "Upload failed");
+        updateStatus(tempId, "error", ownerMessage(error, "That upload failed. Please try again."));
       }
     }
 

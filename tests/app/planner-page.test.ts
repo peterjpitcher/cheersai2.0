@@ -206,12 +206,18 @@ describe('PlannerPage attention lookups', () => {
     expect(html).not.toContain('trace=');
   });
 
-  it('still falls back quietly when a lookup fails for any other reason', async () => {
-    mocks.getFailedPublishCount.mockRejectedValue(new Error('publish_jobs lookup failed'));
-    mocks.listPlannerNotifications.mockRejectedValue(new Error('notifications lookup failed'));
+  it.each([
+    ['the failed-post count', () => mocks.getFailedPublishCount, 'Your failed posts'],
+    ['the notifications feed', () => mocks.listPlannerNotifications, 'Your notifications'],
+    ['the failed-post list', () => mocks.listActiveFailedPosts, 'Your failed posts'],
+  ])('says so when %s cannot be read, and still shows the calendar', async (_lookup, lookup, what) => {
+    lookup().mockRejectedValue(new Error('lookup failed'));
 
-    const page = await PlannerPage({});
+    const page = await PlannerPage({ searchParams: Promise.resolve({ status: 'failed' }) });
 
-    expect(findComponent(page, 'AttentionNeededBanner')?.props.initialCount).toBe(0);
+    expect(findComponent(page, 'PanelError')?.props.what).toBe(what);
+    expect(findComponent(page, 'PlannerCalendarLoader')).not.toBeNull();
+    // "No active failed posts" would be untrue when the list could not be read.
+    if (_lookup === 'the failed-post list') expect(findComponent(page, 'FailedPostsList')).toBeNull();
   });
 });

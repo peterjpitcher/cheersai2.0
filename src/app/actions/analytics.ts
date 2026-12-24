@@ -16,6 +16,10 @@ import type {
   ContentTypePerformance,
   BestTimeSlot,
 } from '@/lib/analytics/types';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('analytics-action');
 
 // ---------------------------------------------------------------------------
 // Analytics server actions — wraps query functions with auth context
@@ -33,7 +37,7 @@ export async function getAnalyticsData(
     return { data };
   } catch (err) {
     unstable_rethrow(err);
-    console.error('[analytics-action] getAnalyticsData error:', err);
+    logger.error('getAnalyticsData error', toLoggableError(err));
     return { error: 'Failed to load analytics data' };
   }
 }
@@ -50,7 +54,7 @@ export async function getPlatformComparison(
     return { data };
   } catch (err) {
     unstable_rethrow(err);
-    console.error('[analytics-action] getPlatformComparison error:', err);
+    logger.error('getPlatformComparison error', toLoggableError(err));
     return { error: 'Failed to load platform comparison' };
   }
 }
@@ -67,7 +71,7 @@ export async function getContentTypeComparison(
     return { data };
   } catch (err) {
     unstable_rethrow(err);
-    console.error('[analytics-action] getContentTypeComparison error:', err);
+    logger.error('getContentTypeComparison error', toLoggableError(err));
     return { error: 'Failed to load content type comparison' };
   }
 }
@@ -82,7 +86,7 @@ export async function getBestTimes(): Promise<{ data?: BestTimeSlot[]; error?: s
     return { data };
   } catch (err) {
     unstable_rethrow(err);
-    console.error('[analytics-action] getBestTimes error:', err);
+    logger.error('getBestTimes error', toLoggableError(err));
     return { error: 'Failed to load best posting times' };
   }
 }

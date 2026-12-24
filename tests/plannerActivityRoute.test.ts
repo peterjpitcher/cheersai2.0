@@ -64,7 +64,8 @@ describe("GET /api/planner/activity", () => {
     const payload = await response.json();
 
     expect(response.status).toBe(500);
-    expect(payload).toEqual({ error: "Failed to load activity", message: "boom" });
+    // The text of the underlying error stays in the logs.
+    expect(payload).toEqual({ error: "Failed to load activity" });
     expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
   });
 });

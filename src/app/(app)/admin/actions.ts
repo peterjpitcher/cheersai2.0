@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import { env } from '@/env';
-import { logAdminEvent } from '@/lib/admin/audit';
+import { recordAdminEvent } from '@/lib/admin/audit';
 import { offboardBrand, purgeBrand, type LoginNotDeleted } from '@/lib/admin/offboarding';
 import { buildAuthConfirmUrl, renderInviteEmail, renderPasswordResetEmail } from '@/lib/auth/email-links';
 import { sendEmail } from '@/lib/email/resend';
@@ -20,6 +20,7 @@ import type { BrandFeature } from '@/lib/auth/features';
 import type { AuthContext } from '@/lib/auth/types';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { generateIngestSecret, hashIngestSecret } from '@/lib/security/signing';
+import { toLoggableError } from '@/lib/logging/to-error';
 
 type ActionResult = { success?: boolean; error?: string };
 
@@ -88,7 +89,7 @@ export async function createBrand(input: {
     return { error: 'Could not create the brand.' };
   }
 
-  await logAdminEvent({
+  await recordAdminEvent({
     actorUserId: ctx.user.id,
     action: 'create_brand',
     targetAccountId: data.id,
@@ -117,7 +118,7 @@ export async function assignMembership(userId: string, accountId: string): Promi
     );
   if (error) return { error: 'Could not grant access.' };
 
-  await logAdminEvent({
+  await recordAdminEvent({
     actorUserId: ctx.user.id,
     action: 'assign_member',
     targetUserId: userId,
@@ -141,7 +142,7 @@ export async function revokeMembership(userId: string, accountId: string): Promi
     .eq('user_id', userId);
   if (error) return { error: 'Could not revoke access.' };
 
-  await logAdminEvent({
+  await recordAdminEvent({
     actorUserId: ctx.user.id,
     action: 'revoke_member',
     targetUserId: userId,
@@ -165,7 +166,7 @@ export async function setSuperAdmin(userId: string, makeAdmin: boolean): Promise
       .from('app_admins')
       .upsert({ user_id: userId, created_by: ctx.user.id }, { onConflict: 'user_id' });
     if (error) return { error: 'Could not grant admin.' };
-    await logAdminEvent({ actorUserId: ctx.user.id, action: 'grant_admin', targetUserId: userId });
+    await recordAdminEvent({ actorUserId: ctx.user.id, action: 'grant_admin', targetUserId: userId });
     revalidatePath('/admin');
     return { success: true };
   }
@@ -181,7 +182,7 @@ export async function setSuperAdmin(userId: string, makeAdmin: boolean): Promise
 
   const { error } = await ctx.supabase.from('app_admins').delete().eq('user_id', userId);
   if (error) return { error: 'Could not revoke admin.' };
-  await logAdminEvent({ actorUserId: ctx.user.id, action: 'revoke_admin', targetUserId: userId });
+  await recordAdminEvent({ actorUserId: ctx.user.id, action: 'revoke_admin', targetUserId: userId });
   revalidatePath('/admin');
   return { success: true };
 }
@@ -213,7 +214,7 @@ export async function generateBookingIngestKey(
 
   if (error || !data) return { error: 'Could not set the booking key.' };
 
-  await logAdminEvent({
+  await recordAdminEvent({
     actorUserId: ctx.user.id,
     action: 'set_booking_key',
     targetAccountId: accountId,
@@ -235,7 +236,7 @@ export async function clearBookingIngestKey(accountId: string): Promise<ActionRe
 
   if (error) return { error: 'Could not disable booking ingestion.' };
 
-  await logAdminEvent({
+  await recordAdminEvent({
     actorUserId: ctx.user.id,
     action: 'clear_booking_key',
     targetAccountId: accountId,
@@ -297,10 +298,14 @@ export async function inviteUser(input: {
     };
   }
 
-  const { data: brandRows } = await ctx.supabase
+  const { data: brandRows, error: brandError } = await ctx.supabase
     .from('accounts')
     .select('business_name')
     .in('id', parsed.data.accountIds);
+  // The names only personalise the email, so the invite still goes without them.
+  if (brandError) {
+    logger.error('invite_user brand names read failed', toLoggableError(brandError), { targetUserId: newUserId });
+  }
   const brandNames = (brandRows ?? [])
     .map((row: { business_name: string | null }) => row.business_name ?? '')
     .filter(Boolean);
@@ -311,7 +316,7 @@ export async function inviteUser(input: {
     await sendEmail({ to: parsed.data.email, subject: email.subject, html: email.html, required: true });
   } catch (sendError) {
     logger.error('invite_user email failed', sendError instanceof Error ? sendError : undefined, { targetUserId: newUserId });
-    await logAdminEvent({
+    await recordAdminEvent({
       actorUserId: ctx.user.id,
       action: 'invite_user',
       targetUserId: newUserId,
@@ -325,7 +330,7 @@ export async function inviteUser(input: {
     };
   }
 
-  await logAdminEvent({
+  await recordAdminEvent({
     actorUserId: ctx.user.id,
     action: 'invite_user',
     targetUserId: newUserId,
@@ -359,11 +364,11 @@ export async function sendPasswordLink(userId: string): Promise<ActionResult> {
     await sendEmail({ to: email, subject: message.subject, html: message.html, required: true });
   } catch (sendError) {
     logger.error('send_password_link email failed', sendError instanceof Error ? sendError : undefined, { targetUserId: userId });
-    await logAdminEvent({ actorUserId: ctx.user.id, action: 'send_password_link', targetUserId: userId, result: 'failure' });
+    await recordAdminEvent({ actorUserId: ctx.user.id, action: 'send_password_link', targetUserId: userId, result: 'failure' });
     return { error: 'The email failed to send. Try again shortly.' };
   }
 
-  await logAdminEvent({ actorUserId: ctx.user.id, action: 'send_password_link', targetUserId: userId });
+  await recordAdminEvent({ actorUserId: ctx.user.id, action: 'send_password_link', targetUserId: userId });
   return { success: true };
 }
 
@@ -408,7 +413,7 @@ export async function setBrandFeature(
     .single<{ id: string }>();
   if (error || !data) return { error: 'Could not update the feature.' };
 
-  await logAdminEvent({
+  await recordAdminEvent({
     actorUserId: ctx.user.id,
     action: 'set_brand_feature',
     targetAccountId: accountId,
@@ -479,7 +484,7 @@ export async function setBillingOverride(
     .single<{ id: string }>();
   if (error || !data) return { error: 'Could not update the billing state.' };
 
-  await logAdminEvent({
+  await recordAdminEvent({
     actorUserId: ctx.user.id,
     action: 'set_billing_override',
     targetAccountId: accountId,
@@ -533,7 +538,7 @@ export async function resyncBrandFromStripe(
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     logger.error('re-sync from Stripe failed', error instanceof Error ? error : undefined, { accountId });
-    await logAdminEvent({
+    await recordAdminEvent({
       actorUserId: ctx.user.id,
       action: 'stripe_resync',
       targetAccountId: accountId,
@@ -543,7 +548,7 @@ export async function resyncBrandFromStripe(
     return { error: `Re-sync failed: ${reason}` };
   }
 
-  await logAdminEvent({
+  await recordAdminEvent({
     actorUserId: ctx.user.id,
     action: 'stripe_resync',
     targetAccountId: accountId,
@@ -590,7 +595,7 @@ export async function offboardBrandAction(accountId: string, typedName: string):
   try {
     const result = await offboardBrand(ctx.supabase, accountId);
     if ('error' in result) return { error: result.error };
-    await logAdminEvent({
+    await recordAdminEvent({
       actorUserId: ctx.user.id,
       action: 'offboard_brand',
       targetAccountId: accountId,
@@ -600,7 +605,7 @@ export async function offboardBrandAction(accountId: string, typedName: string):
     return { success: true, purgeAfter: result.purgeAfter };
   } catch (error) {
     logger.error('offboard brand failed', error instanceof Error ? error : undefined, { accountId });
-    await logAdminEvent({ actorUserId: ctx.user.id, action: 'offboard_brand', targetAccountId: accountId, result: 'failure' });
+    await recordAdminEvent({ actorUserId: ctx.user.id, action: 'offboard_brand', targetAccountId: accountId, result: 'failure' });
     return { error: 'Offboarding stopped part-way. Fix the cause and run it again; it is safe to repeat.' };
   }
 }
@@ -624,7 +629,7 @@ export async function purgeBrandAction(
     if (result.loginsNotDeleted.length) {
       logger.error('purge brand left logins behind', undefined, { accountId, logins: result.loginsNotDeleted });
     }
-    await logAdminEvent({
+    await recordAdminEvent({
       actorUserId: ctx.user.id,
       action: 'purge_brand',
       targetAccountId: accountId,
@@ -634,7 +639,7 @@ export async function purgeBrandAction(
     return { success: true, ...result };
   } catch (error) {
     logger.error('purge brand failed', error instanceof Error ? error : undefined, { accountId });
-    await logAdminEvent({ actorUserId: ctx.user.id, action: 'purge_brand', targetAccountId: accountId, result: 'failure' });
+    await recordAdminEvent({ actorUserId: ctx.user.id, action: 'purge_brand', targetAccountId: accountId, result: 'failure' });
     return { error: 'Deleting stopped part-way. Fix the cause and run it again; it is safe to repeat.' };
   }
 }

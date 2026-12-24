@@ -2,6 +2,10 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 
 import { safeNextPath } from '@/lib/auth/email-links';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('auth');
 
 /**
  * Auth callback handler (AUTH-03).
@@ -43,7 +47,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const { error } = await supabase.auth.exchangeCodeForSession(code);
 
   if (error) {
-    console.error('[auth] callback code exchange failed:', error.message);
+    logger.error('callback code exchange failed', toLoggableError(error.message));
     const loginUrl = new URL('/login', origin);
     loginUrl.searchParams.set('error', 'auth_callback_failed');
     return NextResponse.redirect(loginUrl);

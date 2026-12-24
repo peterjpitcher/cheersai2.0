@@ -124,9 +124,9 @@ describe('server actions keep their usual answer for a real error', () => {
     expect(await checkSlugAvailability('the-anchor')).toEqual({ available: false });
   });
 
-  it('tournament: deleteTournament returns the error message', async () => {
+  it('tournament: deleteTournament returns plain words, not the error message', async () => {
     const { deleteTournament } = await import('@/app/actions/tournament');
-    expect(await deleteTournament('t-1')).toEqual({ success: false, error: 'sign-in lookup failed' });
+    expect(await deleteTournament('t-1')).toEqual({ success: false, error: 'Could not delete the tournament. Please try again.' });
   });
 
   it('create: listManagementEventOptions returns a failed result', async () => {

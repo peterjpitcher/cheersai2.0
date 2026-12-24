@@ -11,6 +11,15 @@ import { resolvePreviewCandidates, type PreviewPlacement } from '@/lib/library/d
 import { isSchemaMissingError } from '@/lib/supabase/errors';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { tryCreateServiceSupabaseClient } from '@/lib/supabase/service';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('thumbnails');
+
+/** A preview picture is optional, so a failed read is logged and carried past. A table this database lacks is expected. */
+function logReadFailure(message: string, error: unknown): void {
+  if (!isSchemaMissingError(error)) logger.warn(message, { error: toLoggableError(error).message });
+}
 
 // ---------------------------------------------------------------------------
 // Types
@@ -126,7 +135,10 @@ export async function resolveThumbnails(
       .from(MEDIA_BUCKET)
       .createSignedUrls([...uniquePaths], 600);
 
-    if (signError || !signedData) return new Map();
+    if (signError || !signedData) {
+      logger.error('could not sign preview pictures', toLoggableError(signError ?? new Error('no data')));
+      return new Map();
+    }
 
     const urlByPath = new Map<string, string>();
     for (const entry of signedData) {
@@ -197,6 +209,7 @@ async function resolveContentPlacements(
       .in('id', contentItemIds)
       .returns<ContentPlacementRow[]>();
 
+    if (error) logReadFailure('could not read post placements for previews', error);
     if (error || !data?.length) return placements;
 
     for (const row of data) {
@@ -205,8 +218,9 @@ async function resolveContentPlacements(
         row.placement === 'story' || row.content_type === 'story' ? 'story' : 'feed',
       );
     }
-  } catch {
+  } catch (error) {
     // Placement is an enhancement for choosing a preview path; default to feed.
+    logger.warn('could not read post placements for previews', { error: toLoggableError(error).message });
   }
 
   return placements;
@@ -232,6 +246,7 @@ async function resolveMediaIds(
       .order('position', { ascending: true })
       .returns<V2AttachmentRow[]>();
 
+    if (v2Error) logReadFailure('could not read post attachments for previews', v2Error);
     if (!v2Error && v2Rows?.length) {
       for (const row of v2Rows) {
         // First attachment per content item (lowest position) is the thumbnail
@@ -241,8 +256,9 @@ async function resolveMediaIds(
         }
       }
     }
-  } catch {
-    // v2 table may not exist — continue to v1 fallback
+  } catch (error) {
+    // v2 table may not exist: continue to the v1 fallback.
+    logger.warn('could not read post attachments for previews', { error: toLoggableError(error).message });
   }
 
   if (!unresolved.size) return mediaIdByContent;
@@ -255,6 +271,7 @@ async function resolveMediaIds(
       .in('content_item_id', [...unresolved])
       .returns<V1VariantRow[]>();
 
+    if (v1Error) logReadFailure('could not read post wording for previews', v1Error);
     if (!v1Error && v1Rows?.length) {
       for (const row of v1Rows) {
         const firstId = row.media_ids?.find((id) => Boolean(id));
@@ -263,8 +280,9 @@ async function resolveMediaIds(
         }
       }
     }
-  } catch {
-    // content_variants may not exist — that's fine
+  } catch (error) {
+    // content_variants may not exist, which is fine.
+    logger.warn('could not read post wording for previews', { error: toLoggableError(error).message });
   }
 
   return mediaIdByContent;

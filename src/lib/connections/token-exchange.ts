@@ -4,6 +4,10 @@ import { redactMetaAccessTokens } from "@/lib/meta/redact";
 import type { Provider } from "@/lib/connections/oauth";
 import { toManagedPage, type ManagedPage } from "@/lib/connections/page-selection";
 import { CONNECT_FINISH_MESSAGES } from "@/lib/connections/messages";
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('connections');
 
 const SITE_URL = env.client.NEXT_PUBLIC_SITE_URL.replace(/\/$/, "");
 const GRAPH_BASE = getMetaGraphApiBase();
@@ -77,7 +81,7 @@ export async function exchangeCodeForUserToken(provider: Provider, code: string)
       expiresIn = longLived.expiresIn;
     }
   } catch (error) {
-    console.warn("[connections] failed to obtain long-lived Facebook token", error);
+    logger.warn("failed to obtain long-lived Facebook token", { detail: redactMetaAccessTokens(toLoggableError(error).message) });
   }
 
   return {
@@ -180,7 +184,7 @@ export async function fetchMetaUserId(userAccessToken: string): Promise<string |
     const json = await safeJson(response);
     return response.ok ? getString((json as { id?: unknown } | null)?.id) : null;
   } catch (error) {
-    console.warn("[connections] could not read the Meta user id", error);
+    logger.warn("could not read the Meta user id", { detail: redactMetaAccessTokens(toLoggableError(error).message) });
     return null;
   }
 }

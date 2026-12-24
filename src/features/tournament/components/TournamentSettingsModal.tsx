@@ -14,6 +14,7 @@ import {
 import { TournamentImageUploads } from './TournamentImageUploads';
 import { TournamentScheduleDefault, parsePostLeadHours } from './TournamentScheduleDefault';
 import type { MetaPlatform } from '@/lib/platforms/registry';
+import { callFailed } from '@/hooks/use-action';
 
 interface TournamentSettingsModalProps {
   tournament: Tournament;
@@ -90,6 +91,8 @@ export function TournamentSettingsModal({
       }
 
       onClose();
+    } catch (err) {
+      setError(callFailed(err));
     } finally {
       setSaving(false);
     }
@@ -105,6 +108,8 @@ export function TournamentSettingsModal({
         return;
       }
       onClose();
+    } catch (err) {
+      setError(callFailed(err));
     } finally {
       setSaving(false);
     }
@@ -135,6 +140,8 @@ export function TournamentSettingsModal({
       } else {
         setError(result.error);
       }
+    } catch (err) {
+      setError(callFailed(err));
     } finally {
       setFeedLoading(false);
     }
@@ -155,6 +162,8 @@ export function TournamentSettingsModal({
       } else {
         setError(result.error ?? 'Failed to disable feed');
       }
+    } catch (err) {
+      setError(callFailed(err));
     } finally {
       setFeedLoading(false);
     }
@@ -177,6 +186,8 @@ export function TournamentSettingsModal({
         return;
       }
       router.push('/tournaments');
+    } catch (err) {
+      setError(callFailed(err));
     } finally {
       setDeleting(false);
     }

@@ -13,7 +13,12 @@ vi.mock('@/lib/logging', () => ({
 
 const mockLogAdminEvent = vi.fn();
 vi.mock('@/lib/admin/audit', () => ({
-  logAdminEvent: (...args: unknown[]) => mockLogAdminEvent(...args),
+  recordAdminEvent: async (...a: unknown[]) => {
+    // The real one never throws (src/lib/admin/audit.ts).
+    try {
+      await mockLogAdminEvent(...a);
+    } catch {}
+  },
 }));
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));

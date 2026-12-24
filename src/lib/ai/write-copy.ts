@@ -12,6 +12,8 @@ import { getTemperature } from '@/lib/ai/temperature';
 import { BANNED_PHRASES, type BrandVoiceConfig } from '@/lib/ai/voice';
 import { buildGenerationTemporalContext, type GenerationTemporalContext } from '@/lib/create/temporal-context';
 import type { BrandProfile } from '@/lib/settings/data';
+import { isSchemaMissingError } from '@/lib/supabase/errors';
+import { readFailure } from '@/lib/supabase/read';
 
 /**
  * Writing one post's copy, shared by the create wizard's server actions and the
@@ -83,18 +85,23 @@ export function toBrandProfile(row: Record<string, unknown> | null | undefined):
 const BRAND_PROFILE_COLUMNS =
   'tone_formal, tone_playful, key_phrases, banned_topics, banned_phrases, default_hashtags, default_emojis, instagram_signature, facebook_signature, business_type, business_description';
 
-/** Load the brand voice profile, falling back to safe defaults if unset or missing. */
+/**
+ * Load the brand voice profile. A brand that has not set one gets the safe
+ * defaults; a failed read throws, because copy written without the voice and the
+ * banned phrases would look like success. A database that is missing the table
+ * or a column (a migration not applied) keeps the defaults and is logged.
+ */
 export async function loadBrandProfile(db: SupabaseClient, accountId: string): Promise<BrandProfile> {
-  try {
-    const { data, error } = await db
-      .from('brand_profile')
-      .select(BRAND_PROFILE_COLUMNS)
-      .eq('account_id', accountId)
-      .maybeSingle<Record<string, unknown>>();
-    return toBrandProfile(error ? null : data);
-  } catch {
-    return toBrandProfile(null);
+  const { data, error } = await db
+    .from('brand_profile')
+    .select(BRAND_PROFILE_COLUMNS)
+    .eq('account_id', accountId)
+    .maybeSingle<Record<string, unknown>>();
+  if (error) {
+    const failure = readFailure('the brand voice', error, { accountId });
+    if (!isSchemaMissingError(error)) throw failure;
   }
+  return toBrandProfile(data);
 }
 
 /** Load media asset metadata from DB, preserving the caller's selected order. */

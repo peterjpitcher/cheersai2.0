@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { X, Loader2 } from 'lucide-react';
 import { createTournament } from '@/app/actions/tournament';
 import { TournamentScheduleDefault, parsePostLeadHours } from './TournamentScheduleDefault';
+import { callFailed } from '@/hooks/use-action';
 
 interface CreateTournamentModalProps {
   open: boolean;
@@ -76,6 +77,8 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
         onClose();
         router.push(`/tournaments/${result.tournamentId}`);
       }
+    } catch (err) {
+      setError(callFailed(err));
     } finally {
       setSaving(false);
     }

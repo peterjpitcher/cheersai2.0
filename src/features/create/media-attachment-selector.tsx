@@ -11,6 +11,7 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { generateImageDerivatives } from "@/lib/library/client-derivatives";
 import { uploadPinVariant } from "@/lib/library/upload-pin-variant";
 import { MediaLibraryPickerGrid } from "@/features/library/media-library-picker-grid";
+import { unwrapRefusal } from "@/lib/errors/owner-message";
 
 const STATUS_LABEL: Record<MediaAssetSummary["processedStatus"], string> = {
   pending: "Pending",
@@ -240,11 +241,11 @@ export function MediaAttachmentSelector({
       }
 
       try {
-        const { assetId, uploadUrl, storagePath, derivativeUploadUrls, mediaType } = await requestMediaUpload({
+        const { assetId, uploadUrl, storagePath, derivativeUploadUrls, mediaType } = unwrapRefusal(await requestMediaUpload({
           fileName: file.name,
           mimeType: file.type,
           size: file.size,
-        });
+        }));
 
         const response = await fetch(uploadUrl, {
           method: "PUT",
@@ -301,7 +302,7 @@ export function MediaAttachmentSelector({
           }
         }
 
-        const summary = await finaliseMediaUpload({
+        const summary = unwrapRefusal(await finaliseMediaUpload({
           assetId,
           fileName: file.name,
           mimeType: file.type,
@@ -309,7 +310,7 @@ export function MediaAttachmentSelector({
           storagePath,
           derivedVariants,
           aspectClass,
-        });
+        }));
 
         if (summary) {
           uploadedSummaries.push(summary);

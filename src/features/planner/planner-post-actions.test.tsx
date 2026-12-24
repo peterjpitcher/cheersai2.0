@@ -209,6 +209,22 @@ describe("<CancelPostButton />", () => {
       description: "Please try again.",
     });
   });
+
+  it("says why when Undo is refused", async () => {
+    mocks.deletePlannerContent.mockResolvedValue({ ok: true });
+    mocks.restorePlannerContent.mockResolvedValue({ error: "That post could not be found." });
+
+    render(<CancelPostButton contentId={CONTENT_ID} />);
+    await cancelAndConfirm();
+    await waitFor(() => expect(mocks.push).toHaveBeenCalled());
+
+    await mocks.toast.success.mock.calls[0][1].action.onClick();
+
+    // A thrown action reaches the browser as React's generic text in production.
+    expect(mocks.toast.error).toHaveBeenCalledWith("Could not restore post", {
+      description: "That post could not be found.",
+    });
+  });
 });
 
 describe("a send that may already be out", () => {

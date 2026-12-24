@@ -62,27 +62,14 @@ describe("management app connection data", () => {
     });
   });
 
-  it("returns a default summary when the management connection table is missing", async () => {
+  it("fails, rather than offering a blank form, when the connection cannot be read", async () => {
     const builder = createQueryBuilder();
-    builder.maybeSingle.mockResolvedValue({
-      data: null,
-      error: {
-        code: "PGRST205",
-      },
-    });
+    builder.maybeSingle.mockResolvedValue({ data: null, error: { code: "PGRST205" } });
     fromMock.mockReturnValue(builder);
 
-    const { getManagementConnectionSummary, DEFAULT_MANAGEMENT_APP_BASE_URL } = await import(
-      "@/lib/management-app/data"
-    );
-    const summary = await getManagementConnectionSummary();
+    const { getManagementConnectionSummary } = await import("@/lib/management-app/data");
 
-    expect(summary).toMatchObject({
-      baseUrl: DEFAULT_MANAGEMENT_APP_BASE_URL,
-      enabled: true,
-      configured: false,
-      hasApiKey: false,
-    });
+    await expect(getManagementConnectionSummary()).rejects.toMatchObject({ code: "PGRST205" });
   });
 
   it("throws migration guidance when reading config and schema is missing", async () => {

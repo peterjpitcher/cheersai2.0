@@ -117,8 +117,8 @@ export function MediaAssetEditor({
         if (!suppressRefresh) {
           router.refresh();
         }
-      } catch (err) {
-        const description = err instanceof Error ? err.message : "Unable to update media";
+      } catch {
+        const description = "We could not save that image. Please try again.";
         setError(description);
       } finally {
         setPendingAction(null);
@@ -173,8 +173,8 @@ export function MediaAssetEditor({
         if (!suppressRefresh) {
           router.refresh();
         }
-      } catch (err) {
-        const description = err instanceof Error ? err.message : "Unable to delete media";
+      } catch {
+        const description = "We could not delete that image. Please try again.";
         setError(description);
       } finally {
         setPendingAction(null);

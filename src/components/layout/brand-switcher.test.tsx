@@ -99,4 +99,18 @@ describe('BrandSwitcher', () => {
 
     expect(mockSwitch).not.toHaveBeenCalled();
   });
+
+  it('says why when the switch is refused', async () => {
+    mockSwitch.mockResolvedValue({ error: 'You do not have access to that brand.' });
+    renderSwitcher(makeUser([
+          { accountId: 'a-1', name: 'Alpha', timezone: 'Europe/London', features: { paidAds: false, tournaments: false, managementImport: false, googlePosts: false, linkedin: false, pinterest: false }, role: 'owner', joinedAt: null },
+          { accountId: 'a-2', name: 'Bravo', timezone: 'Europe/London', features: { paidAds: false, tournaments: false, managementImport: false, googlePosts: false, linkedin: false, pinterest: false }, role: 'owner', joinedAt: null },
+        ], 'a-1'));
+
+    fireEvent.click(screen.getByRole('button', { name: /switch brand/i }));
+    fireEvent.click(screen.getByRole('option', { name: /bravo/i }).querySelector('button')!);
+
+    expect((await screen.findByRole('alert')).textContent).toContain('You do not have access to that brand.');
+    expect(mockRefresh).not.toHaveBeenCalled();
+  });
 });

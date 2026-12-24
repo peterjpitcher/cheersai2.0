@@ -5,6 +5,10 @@ import { getMetaAdAccountTokens } from '@/lib/meta/ad-account-tokens';
 import { syncMetaCampaignPerformance } from '@/lib/campaigns/performance-sync';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { verifyCronAuth } from '@/lib/security/cron-auth';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('optimise-meta-campaigns');
 
 export const dynamic = 'force-dynamic';
 
@@ -61,7 +65,7 @@ async function handle(request: Request) {
         failedActions: result.failedActions,
       });
     } catch (err) {
-      console.error(`[optimise-meta-campaigns] Failed for account ${accountId}:`, err);
+      logger.error(`Failed for account ${accountId}`, toLoggableError(err));
       results.push({
         accountId,
         error: err instanceof Error ? err.message : String(err),
@@ -106,7 +110,7 @@ async function syncAccountCampaignPerformance(
       synced++;
     } catch (error) {
       failed++;
-      console.error(`[optimise-meta-campaigns] Performance sync failed for ${campaign.id}:`, error);
+      logger.error(`Performance sync failed for ${campaign.id}`, toLoggableError(error));
     }
   }
 

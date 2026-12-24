@@ -498,3 +498,24 @@ describe("slugifyEventName", () => {
     expect(slugifyEventName("a".repeat(40) + " " + "b".repeat(40)).endsWith("-")).toBe(false);
   });
 });
+
+describe("importEventArtwork: the saved picture cannot be read back", () => {
+  it("keeps the files and says it was saved", async () => {
+    getManagementEventArtwork.mockResolvedValue({
+      status: "ok",
+      eventId: EVENT,
+      slug: "karaoke",
+      kitUpdatedAt: "2026-08-24T10:00:00.000Z",
+      variants: { square: { url: URLS.square, updatedAt: "2026-08-24T10:00:00.000Z" }, story: null, landscape: null },
+    });
+    loadMediaAssetSummary.mockRejectedValue(new Error("Could not read this picture"));
+
+    const state = freshState();
+    const result = await runImport(state);
+
+    expect(result.status).toBe("partial");
+    expect(result.warning).toContain("saved to your library");
+    expect(state.removed).toHaveLength(0);
+    expect(state.rpcCalls.map((call) => JSON.stringify(call))).not.toContainEqual(expect.stringContaining("release_imported_media_asset"));
+  });
+});

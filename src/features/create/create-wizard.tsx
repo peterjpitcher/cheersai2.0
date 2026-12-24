@@ -11,6 +11,9 @@ import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/providers/toast-provider';
 import { useAutoSaveDraft } from '@/lib/content/draft-autosave';
 import { restoreDraft } from '@/lib/content/draft-restore';
+import { UNCONFIRMED_MESSAGE } from '@/hooks/use-action';
+import { reportBrowserError } from '@/lib/sentry/browser';
+import { unstable_rethrow } from 'next/navigation';
 import { createDraft, getDraft, createScheduledBatch } from '@/app/actions/content';
 import { attachMediaToContent } from '@/app/actions/media';
 import { getCreateModalData } from '@/features/create/create-modal-actions';
@@ -131,6 +134,16 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
   /** Set by a load: the next state built is what is already stored. */
   const loadedRevisionRef = useRef<{ revision: string | null } | null>(null);
   const [weeklySeed, setWeeklySeed] = useState<string | null>(null);
+
+  /** A call that did not come back may or may not have happened: say so and stay put. */
+  const callUnconfirmed = useCallback(
+    (error: unknown) => {
+      unstable_rethrow(error);
+      reportBrowserError(error);
+      toast.error(UNCONFIRMED_MESSAGE);
+    },
+    [toast],
+  );
 
   // ContentBrief is a discriminated union with default fields, so the Zod
   // input type differs from the output type. We type the form as ContentBriefInput
@@ -526,7 +539,8 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
           result = await createDraft(form.getValues());
         } catch (error) {
           // A thrown server action reaches the browser as technical text: never show it.
-          console.error('[create-wizard] failed to create the draft', error);
+          unstable_rethrow(error);
+          reportBrowserError(error);
           result = { error: 'We could not save your draft. Please try again.' };
         } finally {
           setIsCreatingDraft(false);
@@ -557,9 +571,14 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
     } else if (currentStep === 1) {
       // Step 1 → 2 (Media → Schedule): persist media attachments
       if (draftId) {
-        const result = await attachMediaToContent(draftId, selectedMediaIds);
-        if (result.error) {
-          toast.error('Could not add your images', { description: result.error });
+        try {
+          const result = await attachMediaToContent(draftId, selectedMediaIds);
+          if (result.error) {
+            toast.error('Could not add your images', { description: result.error });
+          }
+        } catch (error) {
+          callUnconfirmed(error);
+          return;
         }
       }
       save(buildDraftState(2));
@@ -594,7 +613,7 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
 
     setDirection(1);
     setCurrentStep((prev) => Math.min(prev + 1, STEP_LABELS.length - 1));
-  }, [currentStep, draftId, form, save, buildDraftState, selectedMediaIds, selectedSlots, toast, onDraftCreated]);
+  }, [currentStep, draftId, form, save, buildDraftState, selectedMediaIds, selectedSlots, toast, onDraftCreated, callUnconfirmed]);
 
   const goBack = useCallback(() => {
     save(buildDraftState());
@@ -865,7 +884,8 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
                     platforms: (form.getValues('platforms') as MetaPlatform[]),
                     mode: 'schedule',
                   }).catch((error: unknown) => {
-                    console.error('[create-wizard] scheduling failed', error);
+                    unstable_rethrow(error);
+                    reportBrowserError(error);
                     return { error: 'We could not reach the server. Check the planner before trying again.', partial: false };
                   });
                   if (result.error) {
@@ -907,7 +927,8 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
                     platforms: (form.getValues('platforms') as MetaPlatform[]),
                     mode: 'queue_now',
                   }).catch((error: unknown) => {
-                    console.error('[create-wizard] scheduling failed', error);
+                    unstable_rethrow(error);
+                    reportBrowserError(error);
                     return { error: 'We could not reach the server. Check the planner before trying again.', partial: false };
                   });
                   if (result.error) {

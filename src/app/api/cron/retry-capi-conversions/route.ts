@@ -3,6 +3,10 @@ import { NextResponse } from 'next/server';
 import { forwardBookingConversionToMetaCapi } from '@/lib/meta/conversions-api';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { verifyCronAuth } from '@/lib/security/cron-auth';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('retry-capi-conversions');
 
 export const dynamic = 'force-dynamic';
 
@@ -100,7 +104,7 @@ async function handle(request: Request) {
   try {
     rows = await loadRetryableRowsFairly(supabase, windowStart);
   } catch (error) {
-    console.error('[retry-capi-conversions] Failed to load retryable conversions', error);
+    logger.error('Failed to load retryable conversions', toLoggableError(error));
     return NextResponse.json({ error: 'Could not load retryable conversions.' }, { status: 500 });
   }
   let sent = 0;
@@ -167,10 +171,7 @@ async function handle(request: Request) {
       .eq('booking_id', row.booking_id);
 
     if (updateError) {
-      console.error(
-        `[retry-capi-conversions] Failed to update status for booking ${row.booking_id}`,
-        updateError,
-      );
+      logger.error(`Failed to update status for booking ${row.booking_id}`, toLoggableError(updateError));
     }
   }
 

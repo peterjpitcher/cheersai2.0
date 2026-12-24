@@ -21,7 +21,7 @@ vi.mock('./hooks/use-auto-save', () => ({
   },
 }));
 vi.mock('./hooks/use-link-in-bio-editor', () => ({
-  useLinkInBioEditor: () => ({ profile: null, tiles: [], isLoading: true }),
+  useLinkInBioEditor: () => ({ profile: null, tiles: [], isLoading: false, hasData: true, retry: vi.fn() }),
 }));
 
 const { LinkInBioEditor } = await import('./link-in-bio-editor');

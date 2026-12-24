@@ -79,10 +79,8 @@ export async function getManagementConnectionSummary(): Promise<ManagementConnec
     .eq("account_id", accountId)
     .maybeSingle<ManagementConnectionRow>();
 
+  // The settings form saves what this returns, so a failed read is never an empty connection.
   if (error) {
-    if (isSchemaMissingError(error)) {
-      return toSummary(null);
-    }
     throw error;
   }
 

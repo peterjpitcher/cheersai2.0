@@ -23,6 +23,7 @@ import { generateImageDerivatives } from "@/lib/library/client-derivatives";
 import { uploadPinVariant } from "@/lib/library/upload-pin-variant";
 import type { MediaAssetSummary } from "@/lib/library/data";
 import { UPLOAD_ACCEPT, UPLOAD_HINT, validateMediaFile } from "@/lib/media/upload";
+import { OwnerError, ownerMessage, unwrapRefusal } from "@/lib/errors/owner-message";
 
 interface MediaReplaceButtonProps {
   asset: MediaAssetSummary;
@@ -67,14 +68,14 @@ export function MediaReplaceButton({ asset, onAssetReplaced }: MediaReplaceButto
 
     startTransition(async () => {
       try {
-        const { assetId, uploadUrl, storagePath, derivativeUploadUrls, mediaType } = await requestMediaUpload({
+        const { assetId, uploadUrl, storagePath, derivativeUploadUrls, mediaType } = unwrapRefusal(await requestMediaUpload({
           fileName: file.name,
           mimeType: file.type,
           size: file.size,
-        });
+        }));
 
         if (mediaType !== "image") {
-          throw new Error("Replacement must be an image.");
+          throw new OwnerError("Replacement must be an image.");
         }
 
         const uploadResponse = await fetch(uploadUrl, {
@@ -114,7 +115,7 @@ export function MediaReplaceButton({ asset, onAssetReplaced }: MediaReplaceButto
         }
 
         setProgress("saving");
-        const replacement = await finaliseMediaUpload({
+        const replacement = unwrapRefusal(await finaliseMediaUpload({
           assetId,
           fileName: file.name,
           mimeType: file.type,
@@ -123,16 +124,16 @@ export function MediaReplaceButton({ asset, onAssetReplaced }: MediaReplaceButto
           derivedVariants: uploadedVariants,
           aspectClass,
           tags: asset.tags,
-        });
+        }));
 
         if (!replacement) {
-          throw new Error("Replacement image could not be saved.");
+          throw new OwnerError("Replacement image could not be saved.");
         }
 
-        const result = await replaceMediaAssetEverywhere({
+        const result = unwrapRefusal(await replaceMediaAssetEverywhere({
           oldAssetId: asset.id,
           newAssetId: replacement.id,
-        });
+        }));
 
         const { counts } = result;
         const totalReferences =
@@ -170,7 +171,7 @@ export function MediaReplaceButton({ asset, onAssetReplaced }: MediaReplaceButto
 
         router.refresh();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Unable to replace image.");
+        setError(ownerMessage(err, "We could not replace that image. Please try again."));
       } finally {
         setProgress("idle");
       }

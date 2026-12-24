@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import { env } from '@/env';
-import { logAdminEvent } from '@/lib/admin/audit';
+import { recordAdminEvent } from '@/lib/admin/audit';
 import { reportAuthFailure } from '@/lib/auth/alerts';
 import { buildAuthConfirmUrl, renderInviteEmail } from '@/lib/auth/email-links';
 import { OwnerRequiredError, requireOwnerContext } from '@/lib/auth/roles';
@@ -118,15 +118,6 @@ function refusalMessage(outcome: RecordInvitationOutcome, seatLimit: number | nu
     case 'granted':
     case 'invited':
       return null;
-  }
-}
-
-/** A failed audit write must never turn a finished invite into an error for the owner. */
-async function audit(params: Parameters<typeof logAdminEvent>[0]): Promise<void> {
-  try {
-    await logAdminEvent(params);
-  } catch (error) {
-    logger.error('team audit write failed', error instanceof Error ? error : undefined, { action: params.action });
   }
 }
 
@@ -277,12 +268,12 @@ export async function inviteTeamMember(input: { email: string; role: BrandRole }
     await sendEmail({ to: email, subject: message.subject, html: message.html, required: true });
   } catch (sendError) {
     logger.error('team invite email failed', sendError instanceof Error ? sendError : undefined, { accountId });
-    await audit({ actorUserId: ctx.user.id, action: 'team_invite', targetUserId: userId, targetAccountId: accountId, detail: { role }, result: 'failure' });
+    await recordAdminEvent({ actorUserId: ctx.user.id, action: 'team_invite', targetUserId: userId, targetAccountId: accountId, detail: { role }, result: 'failure' });
     revalidatePath('/settings');
     return { error: 'They were added, but the email failed to send. Ask them to use "Forgot password" on the sign-in page.' };
   }
 
-  await audit({ actorUserId: ctx.user.id, action: 'team_invite', targetUserId: userId, targetAccountId: accountId, detail: { role } });
+  await recordAdminEvent({ actorUserId: ctx.user.id, action: 'team_invite', targetUserId: userId, targetAccountId: accountId, detail: { role } });
   revalidatePath('/settings');
   return { success: true };
 }
@@ -319,7 +310,7 @@ async function inviteExistingLogin(options: {
     await sendEmail({ to: email, subject: message.subject, html: message.html, required: true });
   } catch (sendError) {
     logger.error('team invitation email failed', sendError instanceof Error ? sendError : undefined, { accountId });
-    await audit({ actorUserId: ctx.user.id, action: 'team_invite', targetUserId: userId, targetAccountId: accountId, detail: { role, pending: true }, result: 'failure' });
+    await recordAdminEvent({ actorUserId: ctx.user.id, action: 'team_invite', targetUserId: userId, targetAccountId: accountId, detail: { role, pending: true }, result: 'failure' });
     // One open invitation per person per brand, so this removes exactly the one just written.
     const { error: withdrawError } = await supabase
       .from('team_invitations')
@@ -337,7 +328,7 @@ async function inviteExistingLogin(options: {
     return { error: 'The email failed to send, so no invitation was made. Please try again.' };
   }
 
-  await audit({ actorUserId: ctx.user.id, action: 'team_invite', targetUserId: userId, targetAccountId: accountId, detail: { role, pending: true } });
+  await recordAdminEvent({ actorUserId: ctx.user.id, action: 'team_invite', targetUserId: userId, targetAccountId: accountId, detail: { role, pending: true } });
   revalidatePath('/settings');
   return { success: true };
 }
@@ -376,7 +367,7 @@ export async function cancelTeamInvitation(invitationId: string): Promise<Action
   const rows = (data ?? []) as Array<{ user_id: string }>;
   if (rows.length === 0) return { error: 'That invitation is no longer open.' };
 
-  await audit({ actorUserId: ctx.user.id, action: 'team_invitation_cancel', targetUserId: rows[0].user_id, targetAccountId: ctx.accountId });
+  await recordAdminEvent({ actorUserId: ctx.user.id, action: 'team_invitation_cancel', targetUserId: rows[0].user_id, targetAccountId: ctx.accountId });
   revalidatePath('/settings');
   return { success: true };
 }
@@ -401,7 +392,7 @@ export async function removeTeamMember(userId: string): Promise<ActionResult> {
   if (error) return { error: lastOwnerError(error) ?? 'Could not remove them. Please try again.' };
   if (!data?.length) return { error: 'That person is not part of this brand.' };
 
-  await logAdminEvent({ actorUserId: ctx.user.id, action: 'team_remove', targetUserId: userId, targetAccountId: ctx.accountId });
+  await recordAdminEvent({ actorUserId: ctx.user.id, action: 'team_remove', targetUserId: userId, targetAccountId: ctx.accountId });
   revalidatePath('/settings');
   return { success: true };
 }
@@ -426,7 +417,7 @@ export async function setTeamMemberRole(userId: string, role: BrandRole): Promis
   if (error) return { error: lastOwnerError(error) ?? 'Could not change their role. Please try again.' };
   if (!data?.length) return { error: 'That person is not part of this brand.' };
 
-  await logAdminEvent({ actorUserId: ctx.user.id, action: 'team_role_change', targetUserId: userId, targetAccountId: ctx.accountId, detail: { role } });
+  await recordAdminEvent({ actorUserId: ctx.user.id, action: 'team_role_change', targetUserId: userId, targetAccountId: ctx.accountId, detail: { role } });
   revalidatePath('/settings');
   return { success: true };
 }

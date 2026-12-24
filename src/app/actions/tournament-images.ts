@@ -3,9 +3,15 @@
 import sharp from 'sharp';
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
+import { actionFailure } from '@/lib/actions/result';
 import { requireFeatureContext } from '@/lib/auth/features';
+import { OwnerError } from '@/lib/errors/owner-message';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
 import { MEDIA_BUCKET } from '@/lib/constants';
 import { getTournamentById } from '@/lib/tournament/queries';
+
+const logger = createLogger('tournament-images');
 
 export interface TournamentBaseImageUpload {
   id: string;
@@ -18,7 +24,7 @@ export async function getTournamentBaseImageUploads(tournamentId: string): Promi
   z.string().uuid().parse(tournamentId);
   const { supabase, accountId } = await requireFeatureContext('tournaments');
   const tournament = await getTournamentById(supabase, tournamentId, accountId);
-  if (!tournament) throw new Error('Tournament not found');
+  if (!tournament) throw new OwnerError('Tournament not found');
   const slots = [
     { id: tournament.baseImageSquareId, aspectClass: 'square' as const },
     { id: tournament.baseImageStoryId, aspectClass: 'story' as const },
@@ -27,13 +33,13 @@ export async function getTournamentBaseImageUploads(tournamentId: string): Promi
   if (!ids.length) return [];
   const { data, error } = await supabase.from('media_assets')
     .select('id, file_name, storage_path').eq('account_id', accountId).in('id', ids);
-  if (error) throw new Error('Could not load tournament images. Please retry.');
+  if (error) throw new OwnerError('Could not load tournament images. Please retry.');
   return Promise.all(slots.filter((slot) => slot.id).map(async (slot) => {
     const asset = data?.find((row) => row.id === slot.id);
-    if (!asset) throw new Error('Could not load tournament image. Please upload a replacement.');
+    if (!asset) throw new OwnerError('Could not load tournament image. Please upload a replacement.');
     const { data: signed, error: signingError } = await supabase.storage.from(MEDIA_BUCKET)
       .createSignedUrl(asset.storage_path, 600);
-    if (signingError || !signed?.signedUrl) throw new Error('Could not load image preview. Please retry.');
+    if (signingError || !signed?.signedUrl) throw new OwnerError('Could not load image preview. Please retry.');
     return { id: asset.id, fileName: asset.file_name, aspectClass: slot.aspectClass, previewUrl: signed.signedUrl };
   }));
 }
@@ -75,7 +81,7 @@ export async function uploadTournamentBaseImage(formData: FormData): Promise<{ s
     const path = `tournaments/${tournamentId}/base/${accountId}/${id}.webp`;
     const bucket = supabase.storage.from(MEDIA_BUCKET);
     const { error: uploadError } = await bucket.upload(path, buffer, { contentType: 'image/webp', upsert: false });
-    if (uploadError) throw new Error('Image upload failed. Please retry.');
+    if (uploadError) throw new OwnerError('Image upload failed. Please retry.');
     const now = new Date().toISOString();
     const { error: insertError } = await supabase.from('media_assets').insert({
       id, account_id: accountId, storage_path: path, file_name: file.name,
@@ -86,8 +92,8 @@ export async function uploadTournamentBaseImage(formData: FormData): Promise<{ s
     });
     if (insertError) {
       const { error } = await bucket.remove([path]);
-      if (error) console.error('[tournament-images] Failed upload cleanup', { assetId: id });
-      throw new Error('Could not save the image. Please retry.');
+      if (error) logger.error('failed upload cleanup', toLoggableError(error), { assetId: id });
+      throw new OwnerError('Could not save the image. Please retry.');
     }
     const column = aspect === 'square' ? 'base_image_square_id' : 'base_image_story_id';
     const previousId = aspect === 'square' ? tournament.baseImageSquareId : tournament.baseImageStoryId;
@@ -99,12 +105,17 @@ export async function uploadTournamentBaseImage(formData: FormData): Promise<{ s
     if (saveError || !saved) {
       // Keep the unique original if the save result is uncertain: a lost response
       // must never delete an image which the tournament now references.
-      throw new Error('Could not confirm the image was saved. Reload settings before retrying.');
+      throw new OwnerError('Could not confirm the image was saved. Reload settings before retrying.');
     }
     revalidatePath(`/tournaments/${tournamentId}`);
     return { success: true };
   } catch (error) {
-    console.error('[tournament-images] Upload failed', error instanceof Error ? error.message : 'Unknown error');
-    return { success: false, error: error instanceof z.ZodError ? 'Invalid tournament upload.' : error instanceof Error && !error.message.startsWith('NEXT_REDIRECT') ? error.message : 'Please sign in again and retry.' };
+    if (error instanceof z.ZodError) return { success: false, error: 'Invalid tournament upload.' };
+    // Before actionFailure, which re-throws a redirect: the upload control shows this message.
+    const digest = (error as { digest?: unknown } | null)?.digest;
+    const signedOut = (typeof digest === 'string' && digest.startsWith('NEXT_REDIRECT'))
+      || (error instanceof Error && error.message.startsWith('NEXT_REDIRECT'));
+    if (signedOut) return { success: false, error: 'Please sign in again and retry.' };
+    return actionFailure(error, 'tournament image upload', 'Could not upload the image. Please try again.');
   }
 }

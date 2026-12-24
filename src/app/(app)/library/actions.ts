@@ -32,6 +32,8 @@ import {
   type PreviewPlacement,
 } from "@/lib/library/data";
 import { requireEntitledContext } from "@/lib/billing/entitlement-server";
+import { OwnerError, ownerMessage } from "@/lib/errors/owner-message";
+import { mustRead } from "@/lib/supabase/read";
 
 const REVALIDATE_PATHS = ["/library", "/create", "/planner", "/campaigns", "/link-in-bio", "/tournaments"] as const;
 
@@ -87,14 +89,32 @@ interface RequestUploadResult {
   mediaType: MediaType;
 }
 
+/** A refusal written for the owner comes back to the screen; production hides the text of a thrown one. */
+interface Refused {
+  error: string;
+}
+
+async function orRefused<T>(run: () => Promise<T>): Promise<T | Refused> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof OwnerError) return { error: error.message };
+    throw error;
+  }
+}
+
 export async function requestMediaUpload(input: RequestUploadInput) {
+  return orRefused(() => createUploadUrls(input));
+}
+
+async function createUploadUrls(input: RequestUploadInput) {
   const { accountId, features } = await requireEntitledContext('create');
   const supabase = createServiceSupabaseClient();
 
   // The browser checks first and shows the message; the bucket enforces the size on the file itself.
   // A browser can report no type for a file, which is treated as an image.
   if (input.size > MAX_UPLOAD_BYTES || (input.mimeType && !input.mimeType.startsWith("image/"))) {
-    throw new Error(`Only images up to ${MAX_UPLOAD_LABEL} can be uploaded.`);
+    throw new OwnerError(`Only images up to ${MAX_UPLOAD_LABEL} can be uploaded.`);
   }
 
   const assetId = crypto.randomUUID();
@@ -178,17 +198,21 @@ type FinaliseUploadInput = z.infer<typeof finaliseUploadSchema>;
 const UPLOAD_REFUSED = "That upload could not be saved. Please upload the file again.";
 
 export async function finaliseMediaUpload(input: FinaliseUploadInput) {
+  return orRefused(() => finaliseUpload(input));
+}
+
+async function finaliseUpload(input: FinaliseUploadInput) {
   const { accountId, features } = await requireEntitledContext('create');
   const supabase = createServiceSupabaseClient();
 
   const parsed = finaliseUploadSchema.safeParse(input);
   if (!parsed.success) {
-    throw new Error(UPLOAD_REFUSED);
+    throw new OwnerError(UPLOAD_REFUSED);
   }
   const upload = parsed.data;
 
   if (!isBrandUploadPath(upload.storagePath, accountId, upload.assetId)) {
-    throw new Error("Storage path does not belong to the authenticated account");
+    throw new OwnerError(UPLOAD_REFUSED);
   }
 
   const mediaType = deriveMediaType(upload.mimeType);
@@ -217,7 +241,7 @@ export async function finaliseMediaUpload(input: FinaliseUploadInput) {
     throw assetOwner.error;
   }
   if (isAnotherBrands(assetOwner, accountId) || isAnotherBrands(libraryOwner, accountId)) {
-    throw new Error(UPLOAD_REFUSED);
+    throw new OwnerError(UPLOAD_REFUSED);
   }
 
   await writeBrandRow({
@@ -264,14 +288,17 @@ export async function finaliseMediaUpload(input: FinaliseUploadInput) {
     console.error("[library] media_library sync failed", { assetId: upload.assetId, error });
   }
 
-  const { data: assetRow } = await supabase
-    .from("media_assets")
-    .select(
-      "id, file_name, media_type, tags, uploaded_at, size_bytes, storage_path, processed_status, processed_at, derived_variants, aspect_class",
-    )
-    .eq("id", upload.assetId)
-    .eq("account_id", accountId)
-    .maybeSingle();
+  const assetRow = await mustRead(
+    supabase
+      .from("media_assets")
+      .select(
+        "id, file_name, media_type, tags, uploaded_at, size_bytes, storage_path, processed_status, processed_at, derived_variants, aspect_class",
+      )
+      .eq("id", upload.assetId)
+      .eq("account_id", accountId)
+      .maybeSingle(),
+    'the saved picture',
+  );
 
   revalidatePath("/library");
   revalidatePath("/create");
@@ -387,7 +414,7 @@ async function writeBrandRow({
     .eq("account_id", accountId)
     .select("id");
   if (error) throw error;
-  if (!data?.length) throw new Error(UPLOAD_REFUSED);
+  if (!data?.length) throw new OwnerError(UPLOAD_REFUSED);
 }
 
 interface UpdateMediaAssetInput {
@@ -421,14 +448,17 @@ export async function updateMediaAsset(input: UpdateMediaAssetInput) {
     .eq("account_id", accountId)
     .throwOnError();
 
-  const { data: assetRow } = await supabase
-    .from("media_assets")
-    .select(
-      "id, file_name, media_type, tags, uploaded_at, size_bytes, storage_path, processed_status, processed_at, derived_variants, aspect_class",
-    )
-    .eq("id", input.assetId)
-    .eq("account_id", accountId)
-    .maybeSingle();
+  const assetRow = await mustRead(
+    supabase
+      .from("media_assets")
+      .select(
+        "id, file_name, media_type, tags, uploaded_at, size_bytes, storage_path, processed_status, processed_at, derived_variants, aspect_class",
+      )
+      .eq("id", input.assetId)
+      .eq("account_id", accountId)
+      .maybeSingle(),
+    'the saved picture',
+  );
 
   revalidatePath("/library");
   revalidatePath("/create");
@@ -466,19 +496,22 @@ export async function autoNameAndTagMediaAsset(assetId: string): Promise<MediaAs
     const { accountId } = await requireEntitledContext('create');
     const supabase = createServiceSupabaseClient();
 
-    const { data: assetRow } = await supabase
-      .from("media_assets")
-      .select("id, file_name, media_type, storage_path, derived_variants, aspect_class")
-      .eq("id", assetId)
-      .eq("account_id", accountId)
-      .maybeSingle<{
-        id: string;
-        file_name: string | null;
-        media_type: MediaType;
-        storage_path: string;
-        derived_variants: Record<string, string> | null;
-        aspect_class: MediaAssetSummary["aspectClass"] | null;
-      }>();
+    const assetRow = await mustRead(
+      supabase
+        .from("media_assets")
+        .select("id, file_name, media_type, storage_path, derived_variants, aspect_class")
+        .eq("id", assetId)
+        .eq("account_id", accountId)
+        .maybeSingle<{
+          id: string;
+          file_name: string | null;
+          media_type: MediaType;
+          storage_path: string;
+          derived_variants: Record<string, string> | null;
+          aspect_class: MediaAssetSummary["aspectClass"] | null;
+        }>(),
+      'the picture to name',
+    );
 
     // Only images can be described by vision; videos and missing rows are skipped.
     if (!assetRow || assetRow.media_type !== "image") {
@@ -500,11 +533,14 @@ export async function autoNameAndTagMediaAsset(assetId: string): Promise<MediaAs
     }
 
     // Describe the library as this brand's business; unset (or unreadable) means a pub.
-    const { data: brandRow } = await supabase
-      .from("brand_profile")
-      .select("business_type")
-      .eq("account_id", accountId)
-      .maybeSingle<{ business_type: string | null }>();
+    const brandRow = await mustRead(
+      supabase
+        .from("brand_profile")
+        .select("business_type")
+        .eq("account_id", accountId)
+        .maybeSingle<{ business_type: string | null }>(),
+      'the business type',
+    );
 
     const suggestion = await generateMediaNameAndTags({
       imageUrl,
@@ -538,12 +574,15 @@ async function fetchMediaAssetTags({
   accountId: string;
   assetId: string;
 }) {
-  const { data } = await supabase
-    .from("media_assets")
-    .select("tags")
-    .eq("id", assetId)
-    .eq("account_id", accountId)
-    .maybeSingle<{ tags: string[] | null }>();
+  const data = await mustRead(
+    supabase
+      .from("media_assets")
+      .select("tags")
+      .eq("id", assetId)
+      .eq("account_id", accountId)
+      .maybeSingle<{ tags: string[] | null }>(),
+    'the tags on this picture',
+  );
 
   return data?.tags ?? [];
 }
@@ -654,6 +693,10 @@ export async function hideMediaAssetsByTag(tag: string): Promise<HideByTagResult
 }
 
 export async function replaceMediaAssetEverywhere(input: { oldAssetId: string; newAssetId: string }) {
+  return orRefused(() => replaceEverywhere(input));
+}
+
+async function replaceEverywhere(input: { oldAssetId: string; newAssetId: string }) {
   const { accountId } = await requireEntitledContext('create');
   const supabase = createServiceSupabaseClient();
 
@@ -661,10 +704,10 @@ export async function replaceMediaAssetEverywhere(input: { oldAssetId: string; n
   const newAssetId = input.newAssetId?.trim();
 
   if (!oldAssetId || !newAssetId) {
-    throw new Error("Both original and replacement media are required.");
+    throw new OwnerError("Both original and replacement media are required.");
   }
   if (oldAssetId === newAssetId) {
-    throw new Error("Choose a different replacement image.");
+    throw new OwnerError("Choose a different replacement image.");
   }
 
   const { data: assetRows, error: assetError } = await supabase
@@ -684,16 +727,16 @@ export async function replaceMediaAssetEverywhere(input: { oldAssetId: string; n
   const newAsset = assetRows?.find((asset) => asset.id === newAssetId) ?? null;
 
   if (!oldAsset) {
-    throw new Error("Original media was not found for this account.");
+    throw new OwnerError("Original media was not found for this account.");
   }
   if (!newAsset) {
-    throw new Error("Replacement media was not found for this account.");
+    throw new OwnerError("Replacement media was not found for this account.");
   }
   if (oldAsset.media_type !== "image" || newAsset.media_type !== "image") {
-    throw new Error("Only image assets can be replaced with this flow.");
+    throw new OwnerError("Only image assets can be replaced with this flow.");
   }
   if (newAsset.processed_status !== "ready") {
-    throw new Error("Replacement image is still processing. Try again once ready.");
+    throw new OwnerError("Replacement image is still processing. Try again once ready.");
   }
 
   await syncReplacementAssetToMediaLibrary({ supabase, accountId, asset: newAsset });
@@ -827,7 +870,7 @@ async function syncReplacementAssetToMediaLibrary({
     throw owner.error;
   }
   if (isAnotherBrands(owner, accountId)) {
-    throw new Error("Replacement media was not found for this account.");
+    throw new OwnerError("Replacement media was not found for this account.");
   }
 
   await writeBrandRow({
@@ -1272,9 +1315,11 @@ async function performBulkDeletion({
         summary.notFound.push(result.assetId);
       }
     } catch (error) {
+      unstable_rethrow(error);
+      console.error(`[library] delete failed for ${assetId}`, error);
       summary.errors.push({
         assetId,
-        message: error instanceof Error ? error.message : "Unknown error",
+        message: ownerMessage(error, "This image could not be deleted. Please try again."),
       });
     }
   }
@@ -1513,12 +1558,15 @@ export async function backfillMediaAspectClass(): Promise<{ updated: number; fai
   const { accountId } = await requireAuthContext();
   const supabase = createServiceSupabaseClient();
 
-  const { data: assets } = await supabase
-    .from("media_assets")
-    .select("id, storage_path")
-    .eq("account_id", accountId)
-    .eq("media_type", "image")
-    .eq("processed_status", "ready");
+  const assets = await mustRead(
+    supabase
+      .from("media_assets")
+      .select("id, storage_path")
+      .eq("account_id", accountId)
+      .eq("media_type", "image")
+      .eq("processed_status", "ready"),
+    'the pictures to measure',
+  );
 
   if (!assets?.length) return { updated: 0, failed: 0 };
 
@@ -1527,11 +1575,11 @@ export async function backfillMediaAspectClass(): Promise<{ updated: number; fai
 
   for (const asset of assets) {
     try {
-      const { data: signed } = await supabase.storage
+      const { data: signed, error: signError } = await supabase.storage
         .from(MEDIA_BUCKET)
         .createSignedUrl(asset.storage_path, 60);
 
-      if (!signed?.signedUrl) { failed++; continue; }
+      if (signError || !signed?.signedUrl) { failed++; continue; }
 
       const res = await fetch(signed.signedUrl);
       if (!res.ok) { failed++; continue; }

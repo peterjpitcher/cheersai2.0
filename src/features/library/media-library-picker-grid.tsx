@@ -161,8 +161,8 @@ export function MediaLibraryPickerGrid({
           messageParts.push(`${result.notFound.length} missing`);
         }
         setBanner({ tone, message: messageParts.join(" · ") });
-      } catch (error) {
-        const description = error instanceof Error ? error.message : "Unable to hide media.";
+      } catch {
+        const description = "We could not hide that image. Please try again.";
         setBanner({ tone: "error", message: description });
       } finally {
         setPendingAction(null);
@@ -201,8 +201,8 @@ export function MediaLibraryPickerGrid({
           tone,
           message: `Tag #${result.tag} · Hidden ${result.hiddenIds.length}${result.notFound.length ? ` · ${result.notFound.length} missing` : ""}`,
         });
-      } catch (error) {
-        const description = error instanceof Error ? error.message : "Unable to hide assets by tag.";
+      } catch {
+        const description = "We could not hide those images. Please try again.";
         setBanner({ tone: "error", message: description });
       } finally {
         setPendingAction(null);

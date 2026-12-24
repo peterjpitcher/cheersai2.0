@@ -16,6 +16,7 @@ import { FixturePreviewModal } from './FixturePreviewModal';
 import type { FixtureFormData } from './FixtureModal';
 import { areBothTeamsConfirmed } from '@/lib/tournament/placeholder';
 import { StatusBadge } from './StatusBadge';
+import { callFailed } from '@/hooks/use-action';
 
 interface FixtureRowProps {
   fixture: TournamentFixture;
@@ -93,6 +94,8 @@ export function FixtureRow({
         setError(result.error ?? 'Generation failed');
       }
       setEditing(false);
+    } catch (err) {
+      setError(callFailed(err));
     } finally {
       setLoading(false);
     }
@@ -124,6 +127,8 @@ export function FixtureRow({
       }
 
       router.refresh();
+    } catch (err) {
+      setError(callFailed(err));
     } finally {
       setLoading(false);
     }
@@ -146,6 +151,8 @@ export function FixtureRow({
         setError(result.error ?? 'Save failed');
       }
       setEditing(false);
+    } catch (err) {
+      setError(callFailed(err));
     } finally {
       setLoading(false);
     }
@@ -159,6 +166,8 @@ export function FixtureRow({
       if (!result.success) {
         setError(result.error ?? 'Update failed');
       }
+    } catch (err) {
+      setError(callFailed(err));
     } finally {
       setLoading(false);
     }
@@ -174,6 +183,8 @@ export function FixtureRow({
         return;
       }
       router.refresh();
+    } catch (err) {
+      setError(callFailed(err));
     } finally {
       setLoading(false);
     }
@@ -220,6 +231,8 @@ export function FixtureRow({
         setError(result.error ?? 'Delete failed');
       }
       setConfirmDelete(false);
+    } catch (err) {
+      setError(callFailed(err));
     } finally {
       setLoading(false);
     }

@@ -14,6 +14,10 @@ import {
   type PlatformSendJobRow,
 } from '@/lib/platform-send/model';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('platform-send');
 
 /** Ids per `in` filter, so a request URL stays short. */
 const IN_CHUNK = 100;
@@ -100,12 +104,13 @@ export async function retryPlatformSendJob(
   if (!updateError && !updated?.length) {
     // The job changed under us, most likely another retry of the same post won.
     // Leave the post alone: undoing it here would cancel that retry.
-    const { data: current } = await db
+    const { data: current, error: currentError } = await db
       .from('platform_send_jobs')
       .select('state')
       .eq('account_id', accountId)
       .eq('id', job.id)
       .maybeSingle<{ state: string }>();
+    if (currentError) logger.error('could not re-read a send job', toLoggableError(currentError), { jobId: job.id });
     return current?.state === 'pending' ? { success: true } : failure;
   }
   if (updateError) {

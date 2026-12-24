@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import { requireAuthContext } from '@/lib/auth/server';
+import { mustRead } from '@/lib/supabase/read';
 import { getTournamentById, getFixturesByTournament, deriveFixtureContentStatuses } from '@/lib/tournament/queries';
 import { checkTournamentPreconditions } from '@/lib/tournament/validation';
 import { TournamentHeader } from '@/features/tournament/components/TournamentHeader';
@@ -20,12 +21,15 @@ export default async function TournamentDetailPage({ params }: PageProps) {
 
   const connections: Record<string, boolean> = {};
   for (const platform of tournament.platforms) {
-    const { data: conn } = await supabase
-      .from('social_connections')
-      .select('id')
-      .eq('account_id', accountId)
-      .eq('provider', platform)
-      .limit(1);
+    const conn = await mustRead(
+      supabase
+        .from('social_connections')
+        .select('id')
+        .eq('account_id', accountId)
+        .eq('provider', platform)
+        .limit(1),
+      'the connections for this tournament',
+    );
     connections[platform] = (conn?.length ?? 0) > 0;
   }
 
