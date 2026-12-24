@@ -292,7 +292,9 @@ describe('checking a campaign whose budget on Meta differs', () => {
 });
 
 describe('pausing when the run to stop has changed', () => {
-  const stamp = (offset: number) => new Date(Math.floor(Date.now() / 2) * 2 - offset * 2).toISOString();
+  // One fixed start, so two stamps with different offsets are never the same moment.
+  const base = Math.floor(Date.now() / 2) * 2;
+  const stamp = (offset: number) => new Date(base - offset * 2).toISOString();
 
   /** Another run takes over just before a cancel is written, `times` times. */
   function takeOver(world: ReturnType<typeof paidAdsWorld>, times: number) {
