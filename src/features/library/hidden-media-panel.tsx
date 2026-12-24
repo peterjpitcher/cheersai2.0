@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 
 import { listHiddenMediaAssets, unhideMediaAssets } from '@/app/(app)/library/actions';
 import { Button } from '@/components/ui/button';
@@ -10,7 +9,6 @@ import type { MediaAssetSummary } from '@/lib/library/data';
 
 /** Hidden pictures, with the way back. Loaded only when asked for. */
 export function HiddenMediaPanel(): React.JSX.Element {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<MediaAssetSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +41,6 @@ export function HiddenMediaPanel(): React.JSX.Element {
         );
         setItems((current) => (current ?? []).filter((item) => !shownIds.includes(item.id)));
         setError(shownIds.length ? null : 'That picture could not be found. Please refresh the page.');
-        router.refresh();
       } catch {
         setError('That picture could not be shown again. Please try again.');
       }

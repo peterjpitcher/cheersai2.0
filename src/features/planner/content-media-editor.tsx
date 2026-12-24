@@ -24,7 +24,6 @@ interface PlannerContentMediaEditorProps {
   /** Where the post goes: Facebook and Instagram posts carry one image. */
   platform?: string | null;
   returnToPlannerAfterSave?: boolean;
-  disableRouterRefresh?: boolean;
   onUpdated?: (contentId: string) => void;
   onRefused?: () => void;
   onLibraryUpdate?: Dispatch<SetStateAction<MediaAssetSummary[]>>;
@@ -37,7 +36,6 @@ export function PlannerContentMediaEditor({
   placement = "feed",
   platform,
   returnToPlannerAfterSave = false,
-  disableRouterRefresh = false,
   onUpdated,
   onRefused,
   onLibraryUpdate,
@@ -155,6 +153,7 @@ export function PlannerContentMediaEditor({
           setError(result.error);
           toast.error("Media update failed", { description: result.error });
           onRefused?.();
+          if (!onRefused) router.refresh();
           return;
         }
         toast.success("Media updated", {
@@ -163,9 +162,6 @@ export function PlannerContentMediaEditor({
         if (returnToPlannerAfterSave) {
           setShouldReturnToPlanner(true);
           return;
-        }
-        if (!disableRouterRefresh) {
-          router.refresh();
         }
         onUpdated?.(contentId);
       } catch {

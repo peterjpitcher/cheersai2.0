@@ -9,7 +9,7 @@ import type { SignupsOverview } from '@/lib/signup/admin-overview';
 // Loads the admin Sign-ups card's data from its own super-admin route after
 // the page has loaded (src/app/api/admin/signups/route.ts). The admin page
 // itself never reads sign-up data, so the refresh after an admin action
-// (revalidatePath('/admin') plus router.refresh()) never waits for it; the
+// (revalidatePath('/admin')) never waits for it; the
 // card keeps what it showed until the page is reloaded.
 // ---------------------------------------------------------------------------
 

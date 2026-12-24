@@ -1,10 +1,11 @@
 import { redirect } from 'next/navigation';
+import { cache } from 'react';
 
 import { readActiveBrandCookie } from '@/lib/auth/active-brand';
 import { assertPageBrand } from '@/lib/auth/brand-guard';
 import { AuthDependencyError } from '@/lib/auth/errors';
 import { isSuperAdmin, loadBrands, NO_FEATURES, resolveActiveBrand } from '@/lib/auth/membership';
-import type { AppUser, AuthContext } from '@/lib/auth/types';
+import type { AppUser, AuthContext, BrandSummary } from '@/lib/auth/types';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { createLogger } from '@/lib/logging';
 import { toLoggableError } from '@/lib/logging/to-error';
@@ -13,20 +14,21 @@ import { createServiceSupabaseClient } from '@/lib/supabase/service';
 
 const logger = createLogger('auth');
 
+interface Identity {
+  id: string;
+  email: string;
+  superAdmin: boolean;
+  brands: BrandSummary[];
+}
+
 /**
- * Get the current authenticated user (with their brands + active brand), or
- * null if not signed in.
- *
- * Critical: uses getUser() (NOT getSession()) to validate the JWT server-side.
- * See RESEARCH.md Pitfall 2 -- getSession() does not re-validate the JWT.
- *
- * Error taxonomy (multi-brand): a NULL return means "not authenticated". A
- * dependency failure (the sign-in service or a membership, account or admin
- * query) is THROWN as AuthDependencyError so it surfaces as a service error,
- * rather than silently logging an authenticated user out. Neither ever returns a
- * user who has not been checked.
+ * Who is signed in and which brands they can reach. These are the slow lookups,
+ * so React keeps the answer while one page is drawn: the layout, the page and
+ * its loaders share it. It is never shared between requests or people, and an
+ * action or route handler looks it up afresh every time. The active brand is
+ * deliberately not part of it (see getCurrentUser).
  */
-export async function getCurrentUser(): Promise<AppUser | null> {
+const loadIdentity = cache(async (): Promise<Identity | null> => {
   try {
     const supabase = await createServerSupabaseClient();
     const {
@@ -46,27 +48,14 @@ export async function getCurrentUser(): Promise<AppUser | null> {
       return null;
     }
 
-    // Resolve brands + active brand via the service-role client. Query errors
-    // here throw AuthDependencyError (see catch below) rather than returning
-    // null, so an outage is not mistaken for a logout.
+    // Resolve brands via the service-role client. Query errors here throw
+    // AuthDependencyError (see catch below) rather than returning null, so an
+    // outage is not mistaken for a logout.
     const service = createServiceSupabaseClient();
     const superAdmin = await isSuperAdmin(service, user.id);
     const brands = await loadBrands(service, user.id, superAdmin);
-    const cookieValue = await readActiveBrandCookie();
-    const active = resolveActiveBrand(brands, cookieValue);
 
-    return {
-      id: user.id,
-      email: user.email ?? '',
-      accountId: active?.accountId ?? null,
-      activeAccountId: active?.accountId ?? null,
-      businessName: active?.name ?? null,
-      timezone: active?.timezone ?? DEFAULT_TIMEZONE,
-      brands,
-      isSuperAdmin: superAdmin,
-      features: active?.features ?? NO_FEATURES,
-      role: active?.role ?? null,
-    };
+    return { id: user.id, email: user.email ?? '', superAdmin, brands };
   } catch (error) {
     // Next.js throws "Dynamic server usage" during static generation for pages
     // that read cookies()/headers(). This is a control-flow signal -- re-throw.
@@ -78,6 +67,42 @@ export async function getCurrentUser(): Promise<AppUser | null> {
     logger.error('could not check who is signed in', toLoggableError(failure.cause ?? failure), { reason: failure.message });
     throw failure;
   }
+});
+
+/**
+ * Get the current authenticated user (with their brands + active brand), or
+ * null if not signed in.
+ *
+ * Critical: uses getUser() (NOT getSession()) to validate the JWT server-side.
+ * See RESEARCH.md Pitfall 2 -- getSession() does not re-validate the JWT.
+ *
+ * Error taxonomy (multi-brand): a NULL return means "not authenticated". A
+ * dependency failure (the sign-in service or a membership, account or admin
+ * query) is THROWN as AuthDependencyError so it surfaces as a service error,
+ * rather than silently logging an authenticated user out. Neither ever returns a
+ * user who has not been checked.
+ *
+ * The brand cookie is read on every call, so the brand picked is always the one
+ * the request holds now.
+ */
+export async function getCurrentUser(): Promise<AppUser | null> {
+  const identity = await loadIdentity();
+  if (!identity) return null;
+
+  const active = resolveActiveBrand(identity.brands, await readActiveBrandCookie());
+
+  return {
+    id: identity.id,
+    email: identity.email,
+    accountId: active?.accountId ?? null,
+    activeAccountId: active?.accountId ?? null,
+    businessName: active?.name ?? null,
+    timezone: active?.timezone ?? DEFAULT_TIMEZONE,
+    brands: identity.brands,
+    isSuperAdmin: identity.superAdmin,
+    features: active?.features ?? NO_FEATURES,
+    role: active?.role ?? null,
+  };
 }
 
 /**

@@ -90,8 +90,10 @@ function CreateBrandForm() {
             if (r.success) {
               setName(''); setEmail('');
               setMsg({ ok: 'Brand created.' });
-              router.refresh();
-            } else setMsg({ error: r.error });
+            } else {
+        setMsg({ error: r.error });
+        router.refresh();
+      }
           })
         }
       >
@@ -146,8 +148,10 @@ function InviteForm({ brands }: { brands: AdminBrand[] }) {
             if (r.success) {
               setEmail(''); setSelected(new Set()); setRole('member');
               setMsg({ ok: r.notice ? `Invite sent. ${r.notice}` : 'Invite sent.' });
-              router.refresh();
-            } else setMsg({ error: r.error });
+            } else {
+        setMsg({ error: r.error });
+        router.refresh();
+      }
           })
         }
       >
@@ -190,8 +194,10 @@ function BillingCard({ brands }: { brands: AdminBrand[] }) {
         const releasedNote = r.released ? ` ${r.released} held post(s) released${r.stillHeld ? `, ${r.stillHeld} overdue still held for review` : ''}.` : '';
         const stripeNote = r.notice ? ` ${r.notice}` : '';
         setMsg({ ok: `Billing for ${brand.name ?? 'brand'} updated.${releasedNote}${stripeNote}` });
+      } else {
+        setMsg({ error: r.error });
         router.refresh();
-      } else setMsg({ error: r.error });
+      }
     });
   }
 
@@ -202,8 +208,10 @@ function BillingCard({ brands }: { brands: AdminBrand[] }) {
       if (r.success) {
         const releasedNote = r.released ? ` ${r.released} held post(s) released.` : '';
         setMsg({ ok: `${brand.name ?? 'Brand'}: ${r.message ?? 'Re-synced.'}${releasedNote}` });
+      } else {
+        setMsg({ error: r.error });
         router.refresh();
-      } else setMsg({ error: r.error });
+      }
     });
   }
 
@@ -289,7 +297,10 @@ function OffboardingCard({ brands }: { brands: AdminBrand[] }) {
       if (r.ok) {
         saveDownload(r.blob, r.fileName);
         setMsg({ ok: `Export for ${brand.name ?? 'brand'} downloaded.` });
-      } else setMsg({ error: r.error });
+      } else {
+        setMsg({ error: r.error });
+        router.refresh();
+      }
     });
   }
 
@@ -301,8 +312,10 @@ function OffboardingCard({ brands }: { brands: AdminBrand[] }) {
       if (r.success) {
         setTypedName('');
         setMsg({ ok: `${brand.name ?? 'Brand'} offboarded. Its data can be deleted after ${formatUkDate(r.purgeAfter ?? null)}.` });
+      } else {
+        setMsg({ error: r.error });
         router.refresh();
-      } else setMsg({ error: r.error });
+      }
     });
   }
 
@@ -326,8 +339,10 @@ function OffboardingCard({ brands }: { brands: AdminBrand[] }) {
               }
             : { ok: done },
         );
+      } else {
+        setMsg({ error: r.error });
         router.refresh();
-      } else setMsg({ error: r.error });
+      }
     });
   }
 
@@ -399,8 +414,10 @@ function BrandFeaturesCard({ brands }: { brands: AdminBrand[] }) {
       const r = await setBrandFeature(brand.accountId, feature, enabled);
       if (r.success) {
         setMsg({ ok: `${FEATURE_LABELS[feature]} ${enabled ? 'on' : 'off'} for ${brand.name ?? 'brand'}.` });
+      } else {
+        setMsg({ error: r.error });
         router.refresh();
-      } else setMsg({ error: r.error });
+      }
     });
   }
 
@@ -446,7 +463,6 @@ function BrandFeaturesCard({ brands }: { brands: AdminBrand[] }) {
 }
 
 function BookingKeysCard({ brands, ingestEndpoint }: { brands: AdminBrand[]; ingestEndpoint: string }) {
-  const router = useRouter();
   const { pending: isPending, run: start } = useAction();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<{ accountId: string; key: string } | null>(null);
@@ -470,7 +486,6 @@ function BookingKeysCard({ brands, ingestEndpoint }: { brands: AdminBrand[]; ing
       if (r.success && r.key) {
         setRevealed({ accountId, key: r.key });
         setCopied(false);
-        router.refresh();
       } else {
         setMsg({ error: r.error ?? 'Could not generate key.' });
       }
@@ -489,7 +504,6 @@ function BookingKeysCard({ brands, ingestEndpoint }: { brands: AdminBrand[]; ing
       if (r.success) {
         if (revealed?.accountId === accountId) setRevealed(null);
         setMsg({ ok: 'Booking ingestion disabled.' });
-        router.refresh();
       } else {
         setMsg({ error: r.error ?? 'Could not disable.' });
       }
@@ -600,8 +614,10 @@ function UserRow({ user, brands }: { user: AdminUser; brands: AdminBrand[] }) {
       const r = await fn();
       if (r.success) {
         if (r.notice) setLinkMsg({ ok: r.notice });
+      } else {
+        setLinkMsg({ error: r.error ?? 'That change could not be saved. Please try again.' });
         router.refresh();
-      } else setLinkMsg({ error: r.error ?? 'That change could not be saved. Please try again.' });
+      }
     });
   }
 

@@ -2,12 +2,11 @@
 
 import { BottomNav } from '@/components/layout/bottom-nav';
 import { TopRail } from '@/components/layout/top-rail';
-import type { ConnectionHealthSummary } from '@/types/providers';
 
 interface AppShellProps {
   children: React.ReactNode;
-  healthSummaries?: ConnectionHealthSummary[];
-  notificationCount?: number;
+  /** The bell in the top bar, passed in so its count can stream. */
+  notificationBell?: React.ReactNode;
   signOutAction?: () => Promise<void>;
 }
 
@@ -22,16 +21,14 @@ interface AppShellProps {
  */
 export function AppShell({
   children,
-  healthSummaries = [],
-  notificationCount = 0,
+  notificationBell,
   signOutAction,
 }: AppShellProps) {
   return (
     <div className="min-h-screen bg-white font-sans" style={{ color: 'var(--c-ink)' }}>
       {/* Sticky top navigation */}
       <TopRail
-        healthSummaries={healthSummaries}
-        notificationCount={notificationCount}
+        notificationBell={notificationBell}
         signOutAction={signOutAction}
       />
 

@@ -13,7 +13,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
  * Postgres error code, so a test cannot pass on a row production would reject.
  *
  * Supports: select, insert, update, delete, eq, neq, is, in, gt, gte, lt, lte,
- * order, limit, returns, maybeSingle, single, .select() after a write, and
+ * or (of gte and lte), order, limit, returns, maybeSingle, single, .select() after a write, and
  * storage.from(bucket).createSignedUrl. Failures can be injected per table
  * and operation.
  */
@@ -467,6 +467,18 @@ class Query implements PromiseLike<Result> {
 
   lte(column: string, value: unknown): this {
     return this.range(column, (o) => o <= 0, value);
+  }
+
+  or(expression: string): this {
+    const any: Filter[] = expression.split(',').map((part) => {
+      const match = /^(\w+)\.(gte|lte)\.([^,()"]+)$/.exec(part);
+      if (!match) throw new Error(`in-memory db: unsupported or filter ${part}`);
+      const [, column, operator, value] = match as unknown as [string, string, string, string];
+      this.column(column);
+      return (row: Row) => !isNull(row[column]) && (operator === 'gte' ? compare(row[column], value) >= 0 : compare(row[column], value) <= 0);
+    });
+    this.filters.push((row) => any.some((filter) => filter(row)));
+    return this;
   }
 
   order(column: string, options?: { ascending?: boolean }): this {

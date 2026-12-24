@@ -6,17 +6,19 @@ import { GuideArticlePage } from '@/features/guides/guide-article-page';
 import { findGuide, relatedGuides } from '@/lib/guides/guides';
 import { guideMetadata } from '@/lib/marketing/metadata';
 import { frontDoorCta, indexable } from '@/lib/signup/front-door';
-import { getSelfServeSignupSwitch } from '@/lib/signup/switch';
+import { getSignupSwitchForCachedPage } from '@/lib/signup/switch';
 
 /**
  * `/guides/<slug>` (SPEC-homepage-and-guides §3): one guide; not found for a
  * slug that is not a guide.
  *
  * generateStaticParams lists every guide, which loads (and so checks) every
- * article module at build time. Pages still render per request, because the
- * call to action follows the sign-up switch.
+ * article module at build time. Pages are served from the cache and rebuilt at
+ * most once a minute. After the sign-up switch changes, the first visitor after
+ * that minute can still get the old call to action while the page is rebuilt.
+ * /signup itself always reads the live switch.
  */
-export const dynamic = 'force-dynamic';
+export const revalidate = 60;
 
 interface GuidePageProps {
   params: Promise<{ slug: string }>;
@@ -41,7 +43,7 @@ export default async function GuidePage({ params }: GuidePageProps): Promise<Rea
     <GuideArticlePage
       guide={guide}
       related={relatedGuides(guide, guides)}
-      cta={frontDoorCta(await getSelfServeSignupSwitch())}
+      cta={frontDoorCta(await getSignupSwitchForCachedPage())}
     />
   );
 }

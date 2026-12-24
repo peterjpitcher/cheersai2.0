@@ -1,7 +1,6 @@
 "use client";
 
 import { useTransition } from "react";
-import { useRouter } from "next/navigation";
 
 import { dismissPlannerNotification } from "@/app/(app)/planner/actions";
 import { useToast } from "@/components/providers/toast-provider";
@@ -15,7 +14,6 @@ interface DismissNotificationButtonProps {
 export function DismissNotificationButton({ notificationId, onDismiss }: DismissNotificationButtonProps) {
   const [isPending, startTransition] = useTransition();
   const toast = useToast();
-  const router = useRouter();
 
   const handleClick = () => {
     startTransition(async () => {
@@ -23,7 +21,6 @@ export function DismissNotificationButton({ notificationId, onDismiss }: Dismiss
         await dismissPlannerNotification({ notificationId });
         toast.success("Notification dismissed");
         onDismiss?.(notificationId);
-        router.refresh();
       } catch {
         // A thrown server action reaches the browser as technical text: never show it.
         const message = "Please try again.";

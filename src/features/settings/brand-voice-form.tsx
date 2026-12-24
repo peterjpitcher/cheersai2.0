@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -52,7 +51,6 @@ function getBrandProfileDefaultValues(data: BrandProfile): BrandProfileFormValue
 }
 
 export function BrandVoiceForm({ data }: BrandVoiceFormProps) {
-  const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
   const defaultValues = useMemo(() => getBrandProfileDefaultValues(data), [data]);
@@ -76,7 +74,6 @@ export function BrandVoiceForm({ data }: BrandVoiceFormProps) {
           return;
         }
         reset(values);
-        router.refresh();
         toast.success("Brand voice saved");
       } catch {
         // A thrown server action reaches the browser as technical text: never show it.

@@ -133,3 +133,46 @@ describe('GET /api/cron/google-posts', () => {
     vi.unstubAllEnvs();
   });
 });
+
+describe('how much of the schedule each run reads', () => {
+  const FAR = '2026-12-01T18:00:00.000Z';
+  const post = () => world.db.tables.content_items[0];
+  const versions = () => world.db.rows('gbp_posts').length;
+
+  /** An old post nobody has touched, going out weeks from now. */
+  function addQuietPost(scheduledFor = FAR): void {
+    addPost(world, { scheduledFor });
+    post().updated_at = '2026-11-12T09:00:00.000Z';
+  }
+
+  it('leaves an untouched far-off post for the full pass', async () => {
+    world.clock.set('2026-11-16T10:03:00.000Z');
+    addQuietPost();
+
+    await runGooglePostsCron(world.deps);
+    expect(versions()).toBe(0);
+
+    world.clock.set('2026-11-16T10:10:00.000Z');
+    await runGooglePostsCron(world.deps);
+    expect(versions()).toBe(1);
+  });
+
+  it('reads a post due soon on every run, however long ago it was written', async () => {
+    world.clock.set('2026-11-16T10:03:00.000Z');
+    addQuietPost('2026-11-16T10:20:00.000Z');
+
+    await runGooglePostsCron(world.deps);
+
+    expect(versions()).toBe(1);
+  });
+
+  it('reads a post changed in the last few minutes on every run', async () => {
+    world.clock.set('2026-11-16T10:03:00.000Z');
+    addQuietPost();
+    post().updated_at = '2026-11-16T10:01:00.000Z';
+
+    await runGooglePostsCron(world.deps);
+
+    expect(versions()).toBe(1);
+  });
+});

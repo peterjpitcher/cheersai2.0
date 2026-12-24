@@ -34,6 +34,12 @@ export const RUN_BUDGET_MS = 50_000;
 /** Management app calls may start only in the first 15 seconds, so sending keeps most of the run. */
 export const CREATE_PHASE_MS = 15_000;
 
+/**
+ * The whole upcoming schedule is read on one run in this many minutes. The
+ * runs between read only what changed lately or is due soon.
+ */
+export const FULL_PASS_MINUTES = 10;
+
 export interface GooglePostsRunSummary {
   brands: number;
   created: number;
@@ -54,6 +60,7 @@ export async function runGooglePostsCron(
 ): Promise<GooglePostsRunSummary> {
   const started = deps.now().getTime();
   const deadline = started + budgetMs;
+  const recentOnly = new Date(started).getUTCMinutes() % FULL_PASS_MINUTES !== 0;
   const summary: GooglePostsRunSummary = {
     brands: 0,
     created: 0,
@@ -79,6 +86,7 @@ export async function runGooglePostsCron(
     try {
       const created = await createVersionsForNewContent(deps, brand, {
         canCallManagement: () => deps.now().getTime() < started + Math.min(CREATE_PHASE_MS, budgetMs),
+        recentOnly,
       });
       summary.created += created.created.length;
       summary.createdAlready += created.alreadyHad.length;

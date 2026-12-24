@@ -12,7 +12,6 @@ import { formatUkDateTime } from "@/lib/utils/date";
 
 interface ApproveDraftButtonProps {
   contentId: string;
-  disableRefresh?: boolean;
   onApproved?: (result: { status: string; scheduledFor: string | null }) => void;
   /** Called before the approve action — use to auto-save unsaved edits. If it throws, approval is aborted. */
   onBeforeApprove?: () => Promise<{ error: string } | void>;
@@ -26,7 +25,7 @@ interface ApproveDraftButtonProps {
   platformName?: string;
 }
 
-export function ApproveDraftButton({ contentId, disableRefresh = false, onApproved, onBeforeApprove, channel, onSettled, onPendingChange, platformName = "the page" }: ApproveDraftButtonProps) {
+export function ApproveDraftButton({ contentId, onApproved, onBeforeApprove, channel, onSettled, onPendingChange, platformName = "the page" }: ApproveDraftButtonProps) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
@@ -60,6 +59,7 @@ export function ApproveDraftButton({ contentId, disableRefresh = false, onApprov
           setError(result.error);
           toast.error("Approval failed", { description: result.error });
           onSettled?.();
+          router.refresh();
           return;
         }
 
@@ -78,9 +78,6 @@ export function ApproveDraftButton({ contentId, disableRefresh = false, onApprov
               ? `Current status: ${result?.status} · ${formatUkDateTime(scheduledFor)}`
               : `Current status: ${result?.status ?? "unknown"}`,
           });
-        }
-        if (!disableRefresh) {
-          router.refresh();
         }
         onApproved?.({ status: result?.status ?? "unknown", scheduledFor: scheduledFor?.toISOString() ?? null });
         onSettled?.();

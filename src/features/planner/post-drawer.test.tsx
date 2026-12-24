@@ -154,7 +154,7 @@ describe("<PostDrawer /> media editing", () => {
     expect(screen.getByRole("button", { name: /edit media/i })).toBeInTheDocument();
   });
 
-  it("refreshes the drawer query and planner after media is saved", async () => {
+  it("re-reads the drawer after media is saved, without a second redraw of the planner", async () => {
     const { invalidateSpy } = renderDrawer(makeContent());
 
     await screen.findByText("Media (1)");
@@ -163,7 +163,7 @@ describe("<PostDrawer /> media editing", () => {
     await waitFor(() => {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["content-detail", "content-1"] });
     });
-    expect(routerRefresh).toHaveBeenCalled();
+    expect(routerRefresh).not.toHaveBeenCalled();
   });
 });
 

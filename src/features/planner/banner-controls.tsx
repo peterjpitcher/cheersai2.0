@@ -29,6 +29,8 @@ interface BannerControlsProps {
   onUpdate?: (config: ResolvedConfig) => void;
   /** Re-reads the post after a save or a refusal. */
   onChanged?: () => void;
+  /** A change was refused: the post may not be what is on screen. */
+  onRefused?: () => void;
 }
 
 export function BannerControls({
@@ -39,6 +41,7 @@ export function BannerControls({
   autoLabel,
   onUpdate,
   onChanged,
+  onRefused,
 }: BannerControlsProps): React.ReactElement {
   const toast = useToast();
   const [saving, setSaving] = useState(false);
@@ -101,8 +104,10 @@ export function BannerControls({
         toast.error(result.error);
         setLocalOverrides(previous);
         onUpdate?.(bannerConfigResolver(accountDefaults, previous));
+        (onRefused ?? onChanged)?.();
+      } else {
+        onChanged?.();
       }
-      onChanged?.();
     } catch {
       toast.error("Failed to save banner settings.");
       setLocalOverrides(previous);

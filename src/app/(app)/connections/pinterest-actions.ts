@@ -201,7 +201,7 @@ export async function completePinterestConnect(
     const saved = await savePinterestConnection(supabase, { accountId, account, board: first, tokens: stored });
     if (!saved.success) return { success: false, error: saved.error };
     revalidatePath('/connections');
-    revalidatePath('/');
+    revalidatePath('/planner');
     return { success: true };
   }
 
@@ -284,6 +284,6 @@ export async function choosePinterestBoard(input: unknown): Promise<{ success: b
   if (!saved.success) return { success: false, error: saved.error };
 
   revalidatePath('/connections');
-  revalidatePath('/');
+  revalidatePath('/planner');
   return { success: true };
 }

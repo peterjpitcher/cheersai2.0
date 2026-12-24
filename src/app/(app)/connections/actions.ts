@@ -337,7 +337,7 @@ export async function completeOAuthConnect(
 
   // 6. Invalidate caches
   revalidatePath("/connections");
-  revalidatePath("/");
+  revalidatePath("/planner");
 
   return { success: true, ...(notice ? { notice } : {}) };
 }

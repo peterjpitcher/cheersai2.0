@@ -78,6 +78,7 @@ export function PublishNowButton({
         if ("error" in result && typeof result.error === "string") {
           toast.error("Could not publish", { description: result.error });
           onSettled?.();
+          router.refresh();
           return;
         }
 
@@ -102,7 +103,6 @@ export function PublishNowButton({
         }
 
         onSettled?.();
-        router.refresh();
       } catch {
         // A thrown server action reaches the browser as technical text: never show it.
         const message = "Please try again.";
@@ -148,7 +148,6 @@ export function CancelPostButton({ contentId }: CancelPostButtonProps): React.JS
         toast.error("Could not restore post", { description: restored.error });
         return;
       }
-      router.refresh();
       toast.success("Post restored", { description: restored?.notice ?? "The post is back in your planner." });
     } catch {
       // A thrown server action reaches the browser as technical text: never show it.
@@ -235,11 +234,11 @@ export function RetrySendButton({
         if (result.error) {
           toast.error("Could not retry", { description: result.error });
           onSettled?.();
+          router.refresh();
           return;
         }
         toast.success("Queued again", { description: "It should go out within a couple of minutes." });
         onSettled?.();
-        router.refresh();
       } catch {
         toast.error("Could not retry", { description: "Please try again." });
       }

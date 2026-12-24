@@ -172,7 +172,8 @@ describe("BillingSection", () => {
     expect(screen.getByText(/Confirming your payment/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     await waitFor(() => expect(mockCheckAgain).toHaveBeenCalledWith({ accountId: BRAND }));
-    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    // The action redraws the page; asking again here would draw it twice.
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("shows a returning (lapsed) customer 'Confirming your payment' after Checkout, not 'Your subscription has ended'", async () => {
@@ -257,7 +258,8 @@ describe("BillingSection", () => {
     mockCheckAgain.mockResolvedValue({ success: true, state: "lapsed", trialRefused: true });
     renderSection(NEW_BRAND, { checkoutReturn: "success" });
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
-    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    await waitFor(() => expect(mockCheckAgain).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByText("Not confirmed yet")).not.toBeInTheDocument();
   });
 

@@ -62,11 +62,11 @@ export function GoogleTimeForm({
           const message = result.error ?? "Please try again.";
           setError(message);
           toast.error("Could not change the time", { description: message });
+          router.refresh();
           return;
         }
         toast.success(done);
         onChanged?.();
-        router.refresh();
       } catch {
         setError("Please try again.");
         toast.error("Could not change the time", { description: "Please try again." });

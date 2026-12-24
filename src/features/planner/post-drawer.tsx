@@ -178,8 +178,7 @@ function DrawerContent({
 
   const handleChanged = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ['content-detail', contentId] });
-    router.refresh();
-  }, [contentId, queryClient, router]);
+  }, [contentId, queryClient]);
 
   const handleDelete = useCallback(async () => {
     const confirmed = await confirm({
@@ -193,11 +192,11 @@ function DrawerContent({
         const result = await deletePlannerContent({ contentId });
         if ('error' in result) {
           toast.error('Could not delete post', { description: result.error });
+          router.refresh();
           return;
         }
         queryClient.removeQueries({ queryKey: ['content-detail', contentId] });
         onDeleted();
-        router.refresh();
 
         const handleUndo = () =>
           startTransition(async () => {
@@ -208,7 +207,6 @@ function DrawerContent({
                 return;
               }
               await queryClient.invalidateQueries({ queryKey: ['content-detail', contentId] });
-              router.refresh();
               toast.success('Post restored', { description: restored?.notice ?? 'The post is back in your planner.' });
             } catch {
               // A thrown server action reaches the browser as technical text: never show it.
@@ -241,11 +239,11 @@ function DrawerContent({
         const result = await archivePlannerFailure({ contentId });
         if ('error' in result && typeof result.error === 'string') {
           toast.error('Could not archive failure', { description: result.error });
+          router.refresh();
           return;
         }
         queryClient.removeQueries({ queryKey: ['content-detail', contentId] });
         onDeleted();
-        router.refresh();
         toast.success('Failure archived', {
           description: 'The post has been removed from active failed posts.',
         });

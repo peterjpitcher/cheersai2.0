@@ -286,7 +286,7 @@ function unusablePageMessage(provider: Provider, page: ManagedPage, pageName: st
 
 function revalidateConnections() {
   revalidatePath("/connections");
-  revalidatePath("/");
+  revalidatePath("/planner");
 }
 
 function toError(error: unknown): Error {

@@ -465,7 +465,8 @@ export async function setBrandFeature(
     targetAccountId: accountId,
     detail: { feature: parsedFeature.data, enabled },
   });
-  revalidatePath('/', 'layout');
+  // Redraws this screen, navigation included; no other page is kept to clear.
+  revalidatePath('/admin');
   return { success: true };
 }
 

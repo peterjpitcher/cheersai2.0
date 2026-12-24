@@ -29,7 +29,7 @@ describe('the "Did this post go out?" card', () => {
     ['Yes, it is there', 'yes'],
     ['No, send it', 'send'],
     ['Leave it', 'leave'],
-  ])('"%s" sends that answer and refreshes the page', async (name, answer) => {
+  ])('"%s" sends that answer once', async (name, answer) => {
     render(<UnconfirmedSendCard contentId="content-1" platform="instagram" canSend />);
 
     press(name);
@@ -37,8 +37,8 @@ describe('the "Did this post go out?" card', () => {
       fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Send it now' }));
     }
 
-    await waitFor(() => expect(refresh).toHaveBeenCalled());
-    expect(answerUnconfirmedSend).toHaveBeenCalledWith({ contentId: 'content-1', answer });
+    await waitFor(() => expect(answerUnconfirmedSend).toHaveBeenCalledWith({ contentId: 'content-1', answer }));
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it('sends nothing when the duplicate warning is turned down', async () => {
@@ -55,7 +55,7 @@ describe('the "Did this post go out?" card', () => {
   it.each([
     ['refuses', () => answerUnconfirmedSend.mockResolvedValue({ error: 'That did not save. Please try again.' })],
     ['throws', () => answerUnconfirmedSend.mockRejectedValue(new Error('boom'))],
-  ])('shows an error when the answer %s', async (_name, arrange) => {
+  ])('shows an error when the answer %s', async (name, arrange) => {
     arrange();
     render(<UnconfirmedSendCard contentId="content-1" platform="facebook" canSend />);
 
@@ -63,7 +63,8 @@ describe('the "Did this post go out?" card', () => {
 
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(toast.success).not.toHaveBeenCalled();
-    expect(refresh).not.toHaveBeenCalled();
+    // A refusal means the card may be out of date.
+    expect(refresh).toHaveBeenCalledTimes(name === 'refuses' ? 1 : 0);
   });
 
   it('does not offer to send what was already accepted', () => {

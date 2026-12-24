@@ -42,7 +42,7 @@ describe("<PublishNowButton />", () => {
     vi.setSystemTime(new Date("2026-09-27T08:00:20.000Z"));
   });
 
-  it("sends the post, shows it is busy, confirms and refreshes the page", async () => {
+  it("sends the post, shows it is busy, confirms, without asking for the page again", async () => {
     let resolve!: (value: unknown) => void;
     mocks.publishPlannerContentNow.mockReturnValue(new Promise((r) => { resolve = r; }));
 
@@ -58,11 +58,12 @@ describe("<PublishNowButton />", () => {
     await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith("Publishing now", {
       description: "It should go out within a couple of minutes.",
     }));
-    expect(mocks.refresh).toHaveBeenCalled();
+    // The action redraws the page it was pressed on.
+    expect(mocks.refresh).not.toHaveBeenCalled();
     expect(await screen.findByRole("button", { name: "Publish now" })).toBeEnabled();
   });
 
-  it("shows the reason when the post cannot be sent, and does not refresh", async () => {
+  it("shows the reason when the post cannot be sent, and asks for the page again", async () => {
     mocks.publishPlannerContentNow.mockResolvedValue({ error: "Connect Facebook before scheduling this post." });
 
     render(<PublishNowButton contentId={CONTENT_ID} />);
@@ -72,7 +73,7 @@ describe("<PublishNowButton />", () => {
       description: "Connect Facebook before scheduling this post.",
     }));
     expect(mocks.toast.success).not.toHaveBeenCalled();
-    expect(mocks.refresh).not.toHaveBeenCalled();
+    expect(mocks.refresh).toHaveBeenCalled();
   });
 
   it("shows a plain error, never the thrown text, when the action fails outright", async () => {
@@ -118,7 +119,7 @@ describe("<PublishNowButton />", () => {
     await waitFor(() => expect(mocks.toast.info).toHaveBeenCalledWith("Publishing now, but check the copy", expect.objectContaining({
       description: 'The copy says "tomorrow", which is no longer true.',
     })));
-    expect(mocks.refresh).toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
   });
 
   it("can be labelled as a retry", () => {
@@ -164,7 +165,7 @@ describe("<CancelPostButton />", () => {
 
     expect(mocks.restorePlannerContent).toHaveBeenCalledWith({ contentId: CONTENT_ID });
     expect(mocks.toast.success).toHaveBeenLastCalledWith("Post restored", { description: "The post is back in your planner." });
-    expect(mocks.refresh).toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
   });
 
   it("stays on the page when the server refuses because the post is already going out", async () => {

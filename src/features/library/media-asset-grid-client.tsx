@@ -836,7 +836,6 @@ export function MediaAssetGridClient({
                         {/* Label + editor */}
                         <MediaAssetEditor
                           asset={asset}
-                          suppressRefresh
                           variant="compact"
                           onAssetUpdated={handleAssetUpdated}
                           onAssetDeleted={handleAssetDeleted}

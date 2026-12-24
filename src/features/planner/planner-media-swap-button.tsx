@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState, useTransition, type Dispatch, type SetStateAction } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Pencil, X } from "lucide-react";
-import { useRouter } from "next/navigation";
 
 import { loadPlannerMediaLibrary } from "@/app/(app)/planner/actions";
 import { Button, type ButtonProps } from "@/components/ui/button";
@@ -51,7 +50,6 @@ export function PlannerMediaSwapButton({
   onUpdated,
   onRefused,
 }: PlannerMediaSwapButtonProps) {
-  const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const [library, setLibrary] = useState<MediaAssetSummary[] | null>(initialMediaLibrary ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -101,15 +99,13 @@ export function PlannerMediaSwapButton({
     (updatedContentId: string) => {
       setIsOpen(false);
       const result = onUpdated?.(updatedContentId);
-      if (!onUpdated) {
-        router.refresh();
-      } else if (result && typeof (result as Promise<void>).catch === "function") {
+      if (result && typeof (result as Promise<void>).catch === "function") {
         (result as Promise<void>).catch((error) => {
           console.error("[planner] media refresh failed", error);
         });
       }
     },
-    [onUpdated, router],
+    [onUpdated],
   );
 
   const modalTitle = title ?? "Planned post";
@@ -181,7 +177,6 @@ export function PlannerMediaSwapButton({
                     placement={placement}
                     platform={platform}
                     returnToPlannerAfterSave={false}
-                    disableRouterRefresh
                     onUpdated={handleUpdated}
                     onRefused={onRefused}
                     onLibraryUpdate={handleLibraryUpdate}

@@ -177,7 +177,7 @@ export async function completeLinkedInConnect(
     const saved = await saveLinkedInConnection(supabase, { accountId, organisation: first, tokens, memberUrn: pages.memberUrn });
     if (!saved.success) return { success: false, error: saved.error };
     revalidatePath('/connections');
-    revalidatePath('/');
+    revalidatePath('/planner');
     return { success: true };
   }
 
@@ -258,6 +258,6 @@ export async function chooseLinkedInOrganisation(input: unknown): Promise<{ succ
   if (!saved.success) return { success: false, error: saved.error };
 
   revalidatePath('/connections');
-  revalidatePath('/');
+  revalidatePath('/planner');
   return { success: true };
 }
