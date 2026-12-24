@@ -94,7 +94,7 @@ export function SetupChecklist({ progress, isOwner, firstPostHelpHref = null }: 
                   {complete || blocked ? (
                     step.title
                   ) : (
-                    <Link href={step.href} className="underline-offset-4 hover:underline">
+                    <Link href={step.href} className="inline-flex items-center underline-offset-4 hover:underline max-md:min-h-11">
                       {step.title}
                     </Link>
                   )}
@@ -107,7 +107,7 @@ export function SetupChecklist({ progress, isOwner, firstPostHelpHref = null }: 
                   <p className="mt-1 text-xs">
                     <Link
                       href={firstPostHelpHref}
-                      className="font-medium underline-offset-4 hover:underline"
+                      className="inline-flex items-center font-medium underline-offset-4 hover:underline max-md:min-h-11"
                       style={{ color: 'var(--c-orange)' }}
                     >
                       How to publish your first post

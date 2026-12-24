@@ -28,8 +28,8 @@ describe('calendar-cell toDesignStatus', () => {
     expect(calendarToDesignStatus('publishing')).toBe('publishing');
   });
 
-  it('maps "queued" to "publishing"', () => {
-    expect(calendarToDesignStatus('queued')).toBe('publishing');
+  it('keeps "queued" apart from "publishing"', () => {
+    expect(calendarToDesignStatus('queued')).toBe('queued');
   });
 
   it('maps unknown status to "draft" as fallback', () => {

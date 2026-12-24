@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { CreatablePlatform } from '@/lib/platforms/registry';
 import { useAuth } from '@/components/providers/auth-provider';
 import { PLATFORM_LABELS, creatablePlatformsForBrand } from '@/lib/platforms/registry';
@@ -20,6 +20,9 @@ interface StatusFiltersProps {
   onPlatformChange?: (platforms: CreatablePlatform[]) => void;
   initialStatuses?: PlannerStatusFilterValue[];
   initialPlatforms?: CreatablePlatform[];
+  /** Given when the caller holds the choice, so it survives a change of view. */
+  statuses?: PlannerStatusFilterValue[];
+  platforms?: CreatablePlatform[];
 }
 
 /**
@@ -32,14 +35,18 @@ export function StatusFilters({
   onPlatformChange,
   initialStatuses = [],
   initialPlatforms = [],
+  statuses,
+  platforms,
 }: StatusFiltersProps): React.JSX.Element {
   const platformOptions = creatablePlatformsForBrand(useAuth()?.features);
-  const [activeStatuses, setActiveStatuses] = useState<Set<PlannerStatusFilterValue>>(
+  const [ownStatuses, setActiveStatuses] = useState<Set<PlannerStatusFilterValue>>(
     new Set(initialStatuses),
   );
-  const [activePlatforms, setActivePlatforms] = useState<Set<CreatablePlatform>>(
+  const [ownPlatforms, setActivePlatforms] = useState<Set<CreatablePlatform>>(
     new Set(initialPlatforms),
   );
+  const activeStatuses = useMemo(() => (statuses ? new Set(statuses) : ownStatuses), [statuses, ownStatuses]);
+  const activePlatforms = useMemo(() => (platforms ? new Set(platforms) : ownPlatforms), [platforms, ownPlatforms]);
 
   const toggleStatus = useCallback(
     (status: PlannerStatusFilterValue) => {

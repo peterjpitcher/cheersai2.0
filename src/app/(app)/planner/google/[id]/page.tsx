@@ -40,7 +40,7 @@ export default async function GooglePostPage({
   return (
     <div className="flex h-full flex-col gap-6 font-sans text-[var(--c-ink)]">
       <nav className="flex items-center gap-2">
-        <Button variant="ghost" size="sm" asChild>
+        <Button variant="ghost" size="sm" className="max-md:min-h-11" asChild>
           <Link href="/planner" className="inline-flex items-center gap-1.5">
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to planner

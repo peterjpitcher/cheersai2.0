@@ -72,19 +72,18 @@ describe("<PlannerCalendar />", () => {
     expect(screen.queryByTestId("drawer")).not.toBeInTheDocument();
   });
 
-  it("starts the default planner view at the current week", () => {
+  it("starts the default planner view at the first week of the current month", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-05-24T10:00:00.000Z"));
 
     render(
       <PlannerCalendar
         items={[]}
-       
         showImages
       />,
     );
 
-    expect(screen.getByLabelText("Create post for 18 May")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Create post for 4 May")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Create post for 4 May")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Create post for 28 April")).not.toBeInTheDocument();
   });
 });

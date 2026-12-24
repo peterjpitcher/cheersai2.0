@@ -11,6 +11,7 @@
  * Pure and browser-safe.
  */
 
+import type { SendHoldState } from '@/lib/planner/status';
 import type { ContentItem, ContentStatus, Platform } from '@/types/content';
 
 /** What a planner tile's channel badge can show. */
@@ -69,13 +70,14 @@ export interface GoogleTileInput {
 }
 
 /** The ContentItem-shaped tile for one Google post. */
-export function toGoogleTile(input: GoogleTileInput): ContentItem & { googlePostId: string } {
+export function toGoogleTile(input: GoogleTileInput): ContentItem & { googlePostId: string; sendHold: SendHoldState | null } {
   return {
     id: googleTileId(input.id),
     googlePostId: input.id,
     accountId: input.accountId,
     contentType: 'instant_post',
     status: googleStateToContentStatus(input.state),
+    sendHold: input.state === 'held' ? 'held' : input.state === 'uncertain' ? 'unconfirmed' : null,
     title: input.title,
     bodyDraft: null,
     campaignName: input.campaignName,

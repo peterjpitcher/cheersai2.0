@@ -7,6 +7,7 @@ import { AlertTriangle, ChevronRight, ImageIcon } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
 import { PlatformDot } from '@/components/ui/platform-dot';
 import { Status } from '@/components/ui/status';
+import { useAuth } from '@/components/providers/auth-provider';
 import { toDesignStatus, type CalendarDisplayItem } from '@/features/planner/calendar-cell';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { getDisplayTitle, getPostPlatforms } from '@/lib/content/display-helpers';
@@ -33,8 +34,9 @@ export function PostRow({ item, showImage = true, onOpen }: PostRowProps): React
   const title = getDisplayTitle(item);
   const caption = item.preview ?? null;
   const channels: ChannelKey[] = isGoogleTile(item) ? ['google'] : getPostPlatforms(item);
+  const zone = useAuth()?.timezone ?? DEFAULT_TIMEZONE;
   const time = item.scheduledAt
-    ? DateTime.fromJSDate(new Date(item.scheduledAt), { zone: DEFAULT_TIMEZONE }).toFormat('HH:mm')
+    ? DateTime.fromJSDate(new Date(item.scheduledAt), { zone }).toFormat('HH:mm')
     : '--:--';
   const failed = item.status === 'failed';
 
@@ -76,7 +78,7 @@ export function PostRow({ item, showImage = true, onOpen }: PostRowProps): React
               {item.placement === 'story' ? ' story' : ''}
             </span>
           ))}
-          <Status status={toDesignStatus(item.status)} size="sm" />
+          <Status status={toDesignStatus(item.status, item.sendHold)} size="sm" />
         </span>
         {caption && caption !== title && (
           <span className="mt-0.5 hidden truncate text-[13px] sm:block" style={{ color: 'var(--c-ink-2)' }}>

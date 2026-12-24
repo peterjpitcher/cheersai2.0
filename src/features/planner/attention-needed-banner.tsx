@@ -36,7 +36,7 @@ export function AttentionNeededBanner({ accountId, initialCount }: AttentionNeed
         border: '1px solid var(--c-orange)',
         borderRadius: 14,
       }}
-      className="flex items-center gap-3 px-4 py-3"
+      className="flex flex-wrap items-center gap-3 px-4 py-3"
     >
       {/* Icon disc */}
       <span
@@ -51,7 +51,7 @@ export function AttentionNeededBanner({ accountId, initialCount }: AttentionNeed
       </span>
 
       {/* Content */}
-      <div className="flex-1 min-w-0">
+      <div className="flex-1 min-w-[10rem]">
         <p
           className="text-[14px] font-medium leading-tight"
           style={{ color: 'var(--c-ink)' }}
@@ -67,7 +67,7 @@ export function AttentionNeededBanner({ accountId, initialCount }: AttentionNeed
       </div>
 
       {/* View failed posts button */}
-      <Button variant="secondary" size="sm" asChild>
+      <Button variant="secondary" size="sm" className="max-md:min-h-11" asChild>
         <Link href="/planner?status=failed">
           View failed posts
         </Link>
@@ -77,7 +77,7 @@ export function AttentionNeededBanner({ accountId, initialCount }: AttentionNeed
       <button
         type="button"
         onClick={() => setDismissed(true)}
-        className="shrink-0 rounded-full p-1.5 transition hover:opacity-70"
+        className="flex size-11 shrink-0 items-center justify-center rounded-full transition hover:opacity-70"
         style={{ color: 'var(--c-ink-3)' }}
         aria-label="Dismiss banner"
       >

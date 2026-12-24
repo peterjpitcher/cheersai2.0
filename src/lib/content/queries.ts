@@ -39,8 +39,13 @@ function readFirstLine(value: unknown): string | null {
   return value.split('\n').map((line) => line.trim()).find(Boolean) ?? null;
 }
 
-/** The campaign name and caption the planner names its posts from. */
-const PLANNER_COLUMNS = '*, campaigns(name), content_variants(body)';
+/**
+ * Only what a calendar tile or list row shows, plus the campaign name and
+ * caption a post is named from. body_draft carries the channels of a post that
+ * has no platform of its own yet.
+ */
+const PLANNER_COLUMNS =
+  'id, account_id, content_type, status, title, body_draft, campaign_name, prompt_context, scheduled_for, scheduled_at, placement, platform, created_at, updated_at, campaigns(name), content_variants(body)';
 
 function mapContentItem(row: Record<string, unknown>): ContentItem {
   return {

@@ -75,16 +75,16 @@ export function UnconfirmedSendCard({ contentId, platform, canSend }: Unconfirme
           : `${where} accepted this post but we could not save the result, so it will not be sent again. Check ${where}, then tell us.`}
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" variant="primary" size="md" disabled={isPending} onClick={() => answer('yes')}>
+        <Button type="button" variant="primary" size="md" className="max-md:min-h-11" disabled={isPending} onClick={() => answer('yes')}>
           Yes, it is there
         </Button>
         {canSend && (
-          <Button type="button" variant="secondary" size="md" disabled={isPending} onClick={() => answer('send')}>
+          <Button type="button" variant="secondary" size="md" className="max-md:min-h-11" disabled={isPending} onClick={() => answer('send')}>
             No, send it
           </Button>
         )}
         {canSend && (
-          <Button type="button" variant="ghost" size="md" disabled={isPending} onClick={() => answer('leave')}>
+          <Button type="button" variant="ghost" size="md" className="max-md:min-h-11" disabled={isPending} onClick={() => answer('leave')}>
             Leave it
           </Button>
         )}

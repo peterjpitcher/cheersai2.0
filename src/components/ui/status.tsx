@@ -1,15 +1,20 @@
 'use client';
 
 import { cn } from '@/lib/utils';
+import { STATUS_LABELS, type DisplayStatus } from '@/lib/planner/status';
 
-export type DesignStatus = 'posted' | 'publishing' | 'scheduled' | 'draft' | 'failed';
+export type DesignStatus = DisplayStatus;
 
-const statusLabels: Record<DesignStatus, string> = {
-  posted: 'Posted',
-  publishing: 'Publishing',
-  scheduled: 'Scheduled',
-  draft: 'Draft',
-  failed: 'Failed',
+/** States without colours of their own borrow the closest ones. */
+const statusTones: Record<DesignStatus, 'posted' | 'publishing' | 'scheduled' | 'draft' | 'failed'> = {
+  posted: 'posted',
+  publishing: 'publishing',
+  scheduled: 'scheduled',
+  draft: 'draft',
+  failed: 'failed',
+  queued: 'scheduled',
+  held: 'publishing',
+  unconfirmed: 'failed',
 };
 
 interface StatusProps {
@@ -24,8 +29,8 @@ interface StatusProps {
  * The publishing dot pulses using the keyframe defined in globals.css.
  */
 export function Status({ status, size = 'md', className }: StatusProps): React.JSX.Element {
-  const fg = `var(--c-status-${status}-fg)`;
-  const bg = `var(--c-status-${status}-bg)`;
+  const fg = `var(--c-status-${statusTones[status]}-fg)`;
+  const bg = `var(--c-status-${statusTones[status]}-bg)`;
 
   const isMd = size === 'md';
 
@@ -54,7 +59,7 @@ export function Status({ status, size = 'md', className }: StatusProps): React.J
         style={{ backgroundColor: fg }}
         aria-hidden="true"
       />
-      {statusLabels[status]}
+      {STATUS_LABELS[status]}
     </span>
   );
 }

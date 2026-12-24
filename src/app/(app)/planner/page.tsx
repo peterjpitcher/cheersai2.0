@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import Link from 'next/link';
 import { unstable_rethrow } from 'next/navigation';
 import { DateTime } from 'luxon';
 
@@ -15,6 +16,8 @@ import { getFailedPublishCount, listActiveFailedPosts, listPlannerNotifications,
 import { PanelError } from '@/components/layout/route-states';
 import { AttentionNeededBanner } from '@/features/planner/attention-needed-banner';
 import { PlannerShell } from '@/features/planner/planner-shell';
+import { plannerRange } from '@/lib/planner/calendar-range';
+import { loadSendHolds } from '@/lib/planner/send-states';
 import { SetupChecklist } from '@/features/planner/setup-checklist';
 import { getSetupProgress } from '@/lib/onboarding/setup-progress';
 import { getFirstPostHelpHref } from '@/lib/help/first-post';
@@ -48,12 +51,13 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
   // redirect does not protect this page: layouts and pages render in parallel,
   // so a signed-out visit used to reach the content queries with a blank
   // account id (Postgres 22P02 on every visit). This redirects instead.
-  const { accountId, role } = await requireAuthContext();
+  const { accountId, role, user } = await requireAuthContext();
+  const timezone = user?.timezone ?? DEFAULT_TIMEZONE;
 
-  // Compute display values for header
-  const now = DateTime.now().setZone(DEFAULT_TIMEZONE);
+  // Compute display values for header, on the brand's clock
+  const now = DateTime.now().setZone(timezone);
   const referenceMonth = monthParam
-    ? DateTime.fromFormat(monthParam, 'yyyy-MM', { zone: DEFAULT_TIMEZONE })
+    ? DateTime.fromFormat(monthParam, 'yyyy-MM', { zone: timezone })
     : now;
   const effectiveMonth = referenceMonth.isValid ? referenceMonth : now;
   const dayLine = now.toFormat("cccc d LLLL");
@@ -107,6 +111,8 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
       <Suspense fallback={<PlannerSkeleton />}>
         <PlannerCalendarLoader
           month={monthParam}
+          timezone={timezone}
+          today={now.toISODate() ?? ''}
           view={viewParam}
           showImages={showImagesParam}
           initialStatus={failedFilterActive ? undefined : statusParam}
@@ -124,16 +130,19 @@ function FailedPostsList({ posts }: { posts: ActiveFailedPost[] }) {
   if (!posts.length) {
     return (
       <section className="rounded-lg border border-dashed p-4 text-sm" style={{ borderColor: 'var(--c-line)', color: 'var(--c-ink-3)' }}>
-        No active failed posts.
+        No active failed posts. <ShowAllPosts />
       </section>
     );
   }
 
   return (
     <section className="rounded-lg border p-4" style={{ borderColor: 'var(--c-line)', backgroundColor: 'var(--c-card)' }}>
-      <h2 className="text-sm font-semibold" style={{ color: 'var(--c-ink)' }}>
-        Active failed posts
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold" style={{ color: 'var(--c-ink)' }}>
+          Active failed posts
+        </h2>
+        <ShowAllPosts />
+      </div>
       <div className="mt-3 divide-y" style={{ borderColor: 'var(--c-line)' }}>
         {posts.map((post) => {
           // Plain words; Meta's own text stays in the database (tasks/SPEC-plain-publish-failures.md).
@@ -167,12 +176,23 @@ function FailedPostsList({ posts }: { posts: ActiveFailedPost[] }) {
   );
 }
 
+/** The way out of the failed filter that the address carries. */
+function ShowAllPosts() {
+  return (
+    <Link href="/planner" className="inline-flex min-h-11 items-center text-sm font-medium underline">
+      Show all posts
+    </Link>
+  );
+}
+
 /**
  * Server component that fetches calendar data and passes to the client shell.
  * Separated to enable Suspense streaming.
  */
 async function PlannerCalendarLoader({
   month,
+  timezone,
+  today,
   view,
   showImages,
   initialStatus,
@@ -182,6 +202,8 @@ async function PlannerCalendarLoader({
   initialEvents,
 }: {
   month?: string;
+  timezone: string;
+  today: string;
   view?: string;
   showImages: boolean;
   initialStatus?: string;
@@ -190,34 +212,23 @@ async function PlannerCalendarLoader({
   accountId: string;
   initialEvents: PlannerActivityItem[];
 }) {
-  const now = DateTime.now().setZone(DEFAULT_TIMEZONE);
-  const referenceMonth = month
-    ? DateTime.fromFormat(month, 'yyyy-MM', { zone: DEFAULT_TIMEZONE })
-    : now;
-  const effectiveMonth = referenceMonth.isValid ? referenceMonth : now;
-
-  // Calculate 6-week calendar range
-  const monthStart = effectiveMonth.startOf('month');
-  const isExplicitMonth = Boolean(month && referenceMonth.isValid);
-  const calendarStart = isExplicitMonth ? monthStart.startOf('week') : now.startOf('week');
-  const calendarEnd = calendarStart.plus({ weeks: 6 }).minus({ days: 1 }).endOf('day');
-
-  const startDate = calendarStart.toISO()!;
-  const endDate = calendarEnd.toISO()!;
+  // The same days the calendar draws, in the brand's zone. The browser is told
+  // which month and day these are, so a tab left open does not work out its own.
+  const { monthStart, gridStart, gridEnd } = plannerRange(month, timezone, DateTime.fromISO(today, { zone: timezone }));
+  const startDate = gridStart.toISO()!;
+  const endDate = gridEnd.toISO()!;
 
   // Every post on the calendar is its own row, weekly ones included. A failed
   // read says so rather than showing an empty calendar.
-  let calendarItems: ContentItem[];
+  // The planner itself stays, so an open post and what was typed in it survive.
+  let calendarItems: ContentItem[] = [];
+  let loadFailed = false;
   try {
     calendarItems = await getContentForCalendar(accountId, startDate, endDate);
   } catch (error) {
     unstable_rethrow(error);
     createLogger('planner').error('Planner posts could not be loaded', toLoggableError(error), { accountId });
-    return (
-      <p role="alert" className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--c-claret)', color: 'var(--c-claret)' }}>
-        Your posts could not be loaded. Refresh the page to try again.
-      </p>
-    );
+    loadFailed = true;
   }
 
   // Resolve thumbnails for all content items via signed Storage URLs
@@ -237,7 +248,7 @@ async function PlannerCalendarLoader({
 
   // Google posts as their own tiles (hidden, and nothing Google read, unless
   // the brand's Google switch is on). A failed read shows the planner without them.
-  const googleItems = await loadGoogleTiles(await requireAuthContext(), {
+  const googleItems = loadFailed ? [] : await loadGoogleTiles(await requireAuthContext(), {
     calendarItems,
     startIso: startDate,
     endIso: endDate,
@@ -246,15 +257,36 @@ async function PlannerCalendarLoader({
       resolveThumbnails(ids, { accountId, placementByContentId: new Map(ids.map((id) => [id, 'feed' as const])) }),
   });
 
+  // Held and unconfirmed posts look scheduled or publishing until their jobs are
+  // read. A failed read is said on the page.
+  let holdsUnread = false;
+  try {
+    const holds = await loadSendHolds(accountId, calendarItems);
+    calendarItems = calendarItems.map((item) => ({ ...item, sendHold: holds.get(item.id) ?? null }));
+  } catch (error) {
+    unstable_rethrow(error);
+    createLogger('planner').error('Planner send states could not be loaded', toLoggableError(error), { accountId });
+    holdsUnread = true;
+  }
+
   // Compute summary counts for header
   const scheduledCount = calendarItems.filter((i) => i.status === 'scheduled' || i.status === 'approved').length;
   const needAttentionCount = calendarItems.filter((i) => i.status === 'failed' || i.status === 'review').length;
 
   return (
+    <>
+    {loadFailed ? (
+      <p role="alert" className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--c-claret)', color: 'var(--c-claret)' }}>
+        Your posts could not be loaded. Refresh the page to try again.
+      </p>
+    ) : null}
+    {holdsUnread ? <PanelError what="Which posts are held" /> : null}
     <PlannerShell
       items={calendarItems}
       googleItems={googleItems}
-      month={month}
+      month={monthStart.toFormat('yyyy-MM')}
+      today={today}
+      loadFailed={loadFailed}
       initialView={view === 'list' ? 'list' : 'cal'}
       initialShowImages={showImages}
       initialStatus={initialStatus}
@@ -265,5 +297,6 @@ async function PlannerCalendarLoader({
       accountId={accountId}
       initialEvents={initialEvents}
     />
+    </>
   );
 }

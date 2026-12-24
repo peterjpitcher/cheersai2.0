@@ -194,7 +194,7 @@ describe("<PostDrawer /> failure text", () => {
  * guard in post-drawer.tsx. That guard is on <InlineCopyEditor>, so it gates
  * the caption, NOT the image overlay. Do not "fix" it by dropping the placement
  * check to make story overlays editable: overlays are edited through
- * <BannerControls> in planner-content-composer.tsx, which has no placement
+ * <BannerControls> in post-panel.tsx, which has no placement
  * guard and already allows it, gated only by BANNER_EDITABLE_STATUSES.
  *
  * Removing the check here would introduce a silent-discard bug.

@@ -27,6 +27,8 @@ interface BannerControlsProps {
    */
   autoLabel?: string | null;
   onUpdate?: (config: ResolvedConfig) => void;
+  /** Re-reads the post after a save or a refusal. */
+  onChanged?: () => void;
 }
 
 export function BannerControls({
@@ -36,6 +38,7 @@ export function BannerControls({
   overrides,
   autoLabel,
   onUpdate,
+  onChanged,
 }: BannerControlsProps): React.ReactElement {
   const toast = useToast();
   const [saving, setSaving] = useState(false);
@@ -49,6 +52,23 @@ export function BannerControls({
   const [textOverrideDraft, setTextOverrideDraft] = useState<string>(
     localOverrides.banner_text_override ?? "",
   );
+
+  // A later read of the post replaces what is shown here, but not text still being typed.
+  const overridesKey = JSON.stringify([
+    overrides.banner_enabled,
+    overrides.banner_text_override,
+    overrides.banner_position,
+    overrides.banner_bg,
+    overrides.banner_text_colour,
+  ]);
+  const [readKey, setReadKey] = useState(overridesKey);
+  if (readKey !== overridesKey) {
+    setReadKey(overridesKey);
+    setLocalOverrides(overrides);
+    if (textOverrideDraft === (localOverrides.banner_text_override ?? "")) {
+      setTextOverrideDraft(overrides.banner_text_override ?? "");
+    }
+  }
 
   async function persist(next: PostBannerOverrides, enabled: boolean): Promise<void> {
     if (isLocked) return;
@@ -78,10 +98,11 @@ export function BannerControls({
         textOverride: normalised.banner_text_override,
       });
       if (result && "error" in result && result.error) {
-        toast.error("Failed to save banner settings.");
+        toast.error(result.error);
         setLocalOverrides(previous);
         onUpdate?.(bannerConfigResolver(accountDefaults, previous));
       }
+      onChanged?.();
     } catch {
       toast.error("Failed to save banner settings.");
       setLocalOverrides(previous);
@@ -98,6 +119,8 @@ export function BannerControls({
       return;
     }
     setTextOverrideDraft(check.value ?? "");
+    // Leaving the box without changing it must not write anything back.
+    if ((check.value ?? "") === (localOverrides.banner_text_override ?? "")) return;
     // Typing text implies "on"; clearing it back to blank leaves the strip on
     // and falls back to the automatic label rather than silently switching off.
     void persist(
@@ -127,14 +150,14 @@ export function BannerControls({
             Leave the text blank to print the automatic date label.
           </p>
         </div>
-        <label className="flex shrink-0 items-center gap-2 text-xs font-medium">
+        <label className="flex shrink-0 items-center gap-2 text-xs font-medium max-md:min-h-11">
           <input
             type="checkbox"
             role="switch"
             aria-label="Show overlay strip"
             checked={resolved.enabled}
             disabled={isLocked}
-            className="h-4 w-4 disabled:cursor-not-allowed disabled:opacity-50"
+            className="h-4 w-4 disabled:cursor-not-allowed disabled:opacity-50 max-md:h-6 max-md:w-6"
             onChange={(e) => toggleEnabled(e.target.checked)}
           />
           {resolved.enabled ? "On" : "Off"}
@@ -164,7 +187,7 @@ export function BannerControls({
         <span className="text-xs text-muted-foreground">
           Custom overlay text
         </span>
-        <div className="mt-1 flex gap-2">
+        <div className="mt-1 flex flex-wrap gap-2">
           <input
             type="text"
             aria-label="Custom overlay text"
@@ -172,7 +195,7 @@ export function BannerControls({
             placeholder="Blank uses the automatic label"
             value={textOverrideDraft}
             disabled={isLocked || !resolved.enabled}
-            className="flex-1 rounded border px-2 py-1 text-sm uppercase disabled:cursor-not-allowed disabled:opacity-50"
+            className="min-w-0 flex-1 rounded border px-2 py-1 text-base uppercase disabled:cursor-not-allowed disabled:opacity-50 max-md:min-h-11 md:text-sm"
             onChange={(e) => setTextOverrideDraft(e.target.value)}
             onBlur={commitTextOverride}
           />
@@ -183,7 +206,7 @@ export function BannerControls({
               setTextOverrideDraft("");
               void persist({ ...localOverrides, banner_text_override: null }, resolved.enabled);
             }}
-            className="rounded border px-2 py-1 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded border px-2 py-1 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 max-md:min-h-11"
           >
             Clear text
           </button>

@@ -16,7 +16,7 @@ export default async function PlannerNotificationsPage() {
         action={
           <Link
             href="/planner"
-            className="text-sm font-semibold underline"
+            className="inline-flex min-h-11 items-center text-sm font-semibold underline"
             style={{ color: "var(--c-ink-3)" }}
           >
             Back to planner

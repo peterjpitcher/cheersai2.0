@@ -25,6 +25,7 @@ interface PlannerContentMediaEditorProps {
   returnToPlannerAfterSave?: boolean;
   disableRouterRefresh?: boolean;
   onUpdated?: (contentId: string) => void;
+  onRefused?: () => void;
   onLibraryUpdate?: Dispatch<SetStateAction<MediaAssetSummary[]>>;
 }
 
@@ -37,6 +38,7 @@ export function PlannerContentMediaEditor({
   returnToPlannerAfterSave = false,
   disableRouterRefresh = false,
   onUpdated,
+  onRefused,
   onLibraryUpdate,
 }: PlannerContentMediaEditorProps) {
   const router = useRouter();
@@ -150,10 +152,11 @@ export function PlannerContentMediaEditor({
         if (result && "error" in result && result.error) {
           setError(result.error);
           toast.error("Media update failed", { description: result.error });
+          onRefused?.();
           return;
         }
         toast.success("Media updated", {
-          description: "Attachments will refresh in the planner view.",
+          description: "The post will go out with what you have just chosen.",
         });
         if (returnToPlannerAfterSave) {
           setShouldReturnToPlanner(true);
@@ -206,7 +209,7 @@ export function PlannerContentMediaEditor({
         className="sticky bottom-0 -mx-5 -mb-5 flex items-center justify-end border-t border-[var(--c-line)] px-5 py-3"
         style={{ backgroundColor: "var(--c-card)" }}
       >
-        <Button type="button" onClick={handleSave} disabled={isPending} size="sm">
+        <Button type="button" onClick={handleSave} disabled={isPending} size="sm" className="max-md:min-h-11">
           {isPending ? "Saving…" : "Save media"}
         </Button>
       </div>
