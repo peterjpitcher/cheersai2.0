@@ -42,19 +42,22 @@ export async function saveRugbyFixture(
   base: Record<string, unknown>,
   expectedRevision?: number,
   { replaceFixtureIds, ...agreement }: Agreement & { replaceFixtureIds?: string[] } = { replacing: true },
-): Promise<{ needsConfirm?: Confirmation; changed: boolean; posts: number }> {
+): Promise<{ needsConfirm?: Confirmation; changed: boolean; posts: number; postIds: string[]; started: number }> {
   if (expectedRevision !== undefined && expectedRevision !== old.contentRevision) throw new OwnerError('This fixture changed while you were editing. Reload before saving.');
   const payload = await prepareRugbyFixture(db, tournament, candidate);
   const before = fixtureRow(old);
   const changed = rugbyFixtureFacts(before) !== rugbyFixtureFacts({ ...before, ...base, ...payload });
   let posts = 0;
+  let postIds: string[] = [];
+  let started = 0;
   if (changed) {
     const found = await affectedPosts(db, tournament.accountId, replaceFixtureIds ?? [old.id]);
     // A post in the Trash is only held: the sender checks it again if it comes back.
     const going = replaceFixtureIds ? found : { live: found.live, binned: [] };
     posts = going.live.length;
+    postIds = going.live.map(post => post.id);
     if (idsOf(going).length && !isAgreed(idsOf(going), agreement)) {
-      return { needsConfirm: confirmationFor(going, replaceFixtureIds ? 'replace' : 'hold'), changed, posts };
+      return { needsConfirm: confirmationFor(going, replaceFixtureIds ? 'replace' : 'hold'), changed, posts, postIds, started };
     }
   }
   if (!changed) await recordFixtureFacts(db, tournament.accountId, old);
@@ -69,8 +72,12 @@ export async function saveRugbyFixture(
     if (markError) throw markError;
   }
   if (changed) {
-    try { await invalidateFixtureContent(db, tournament.accountId, old.id); }
+    try {
+      const held = await invalidateFixtureContent(db, tournament.accountId, old.id);
+      // With a rebuild to follow, the caller counts what is left instead.
+      if (!replaceFixtureIds && posts > held) started = posts - held;
+    }
     catch { throw new OwnerError('Fixture saved, but pending posts could not be marked for review. Delivery is blocked by the changed revision. Reload and review pending posts.'); }
   }
-  return { changed, posts };
+  return { changed, posts, postIds, started };
 }

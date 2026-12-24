@@ -118,6 +118,7 @@ export function FixtureRow({
       if (!result.success) {
         failed(result.error ?? 'Generation failed');
       }
+      tell(result.notice);
       setEditing(false);
     } catch (err) {
       failed(callFailed(err));
@@ -151,6 +152,7 @@ export function FixtureRow({
         return;
       }
 
+      tell(result.notice);
       router.refresh();
     } catch (err) {
       failed(callFailed(err));
@@ -243,6 +245,7 @@ export function FixtureRow({
 
   async function handleEditSaveAndGenerate(data: FixtureFormData): Promise<{ success: boolean; error?: string }> {
     const result = await saveAndGenerateFixture(tournament.id, fixture.id, editPayload(data));
+    if (result.success) tell(result.notice);
     if (result.success || !result.saved) return result;
     // The game is saved, so the window's copy is out of date: close it and say why here.
     const message = `The game was saved. ${result.error ?? 'Its posts could not be created.'}`;

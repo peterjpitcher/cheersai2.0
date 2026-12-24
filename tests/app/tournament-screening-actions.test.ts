@@ -18,7 +18,7 @@ beforeEach(() => {
   vi.clearAllMocks(); saved = true;
   vi.mocked(projectTournamentFixtures).mockResolvedValue([{ screening: { status: 'confirmed_partial', canBookForScreening: true } }] as Awaited<ReturnType<typeof projectTournamentFixtures>>);
   vi.mocked(getFixturesByTournament).mockResolvedValue([]);
-  vi.mocked(invalidateFixtureContent).mockResolvedValue(undefined);
+  vi.mocked(invalidateFixtureContent).mockResolvedValue(0);
 });
 describe('shared rugby mutations', () => {
   it('derives showing for partial screenings and increments the optimistic revision', async () => {

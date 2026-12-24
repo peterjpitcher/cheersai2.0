@@ -92,11 +92,28 @@ function inTrash(count: number): string {
   return `${count} post${count === 1 ? '' : 's'} in the Trash`;
 }
 
-/** What happened to posts that were removed, in one line. */
-export function removedSummary(live: number, binned: number): string {
+/** A running count of what a change did to posts, kept by the caller so a later failure can say it. */
+export interface Removed {
+  live: number;
+  binned: number;
+  /** Posts that had started sending, so were left as they are. */
+  started: number;
+}
+
+export function nothingRemoved(): Removed {
+  return { live: 0, binned: 0, started: 0 };
+}
+
+export function startedSentence(count: number): string {
+  return count ? `${count} post${count === 1 ? '' : 's'} had already started sending and may show the old details.` : '';
+}
+
+/** What happened to posts that were to be removed, in one line. */
+export function removedSummary({ live, binned, started }: Removed): string {
   return [
     live ? `${countPosts(live)} removed.` : '',
     binned ? `${inTrash(binned)} deleted for good.` : '',
+    startedSentence(started),
   ].filter(Boolean).join(' ');
 }
 
@@ -112,7 +129,7 @@ function describePost(post: AffectedPost): string {
 const EFFECTS = {
   remove: { verb: 'Remove', outcome: 'will be removed. You can generate new ones afterwards.' },
   hold: { verb: 'Hold', outcome: 'will be held back and not sent until you generate them again.' },
-  replace: { verb: 'Replace', outcome: 'will be removed. New ones are made straight away for any other games still showing that day.' },
+  replace: { verb: 'Replace', outcome: 'will be removed. New ones are made straight away for any other games still showing on the days affected.' },
 } as const;
 
 /** The question asked before a change that stops posts going out, naming each one. */

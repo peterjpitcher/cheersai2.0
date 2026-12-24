@@ -21,7 +21,7 @@ vi.mock('@/lib/tournament/generate', async (importOriginal) => ({
   regenerateMatchDay: rebuilt,
 }));
 
-import { importFixtures, toggleFixtureShowing } from '@/app/actions/tournament';
+import { importFixtures, toggleFixtureShowing, updateFixture } from '@/app/actions/tournament';
 
 const written = { source: 'tournament', tournament_id: 't-1', tournament_fixture_id: 'f-1', screening_revision: 3 };
 const game: Row = {
@@ -46,7 +46,8 @@ beforeEach(() => vi.clearAllMocks());
 
 describe('hiding a rugby game', () => {
   it('says its posts will be replaced, not held, and lists drafts too', async () => {
-    seed();
+    const db = seed();
+    rebuilt.mockImplementationOnce(async () => { db.tables.content_items!.splice(0); return []; });
 
     const asked = await toggleFixtureShowing('t-1', 'f-1', false);
 
@@ -59,6 +60,47 @@ describe('hiding a rugby game', () => {
 
     expect(done.notice).toContain('1 unsent post removed');
     expect(rebuilt).toHaveBeenCalledOnce();
+  });
+
+  const second = { id: 'sent-late', account_id: 'acc-1', status: 'scheduled', platform: 'facebook', placement: 'story', deleted_at: null, scheduled_for: null, prompt_context: written };
+
+  it('says which post is still there after the rebuild', async () => {
+    const db = seed();
+    db.tables.content_items!.push({ ...second });
+    rebuilt.mockImplementationOnce(async () => { db.tables.content_items!.splice(0, 1); return []; });
+
+    const done = await toggleFixtureShowing('t-1', 'f-1', false, { confirmed: true, postIds: ['draft-1', 'sent-late'] });
+
+    expect(done.notice).toBe('1 unsent post removed. New ones were made for any other games showing on the days affected. 1 post had already started sending and may show the old details.');
+  });
+
+  it('counts a draft and a scheduled post as held, neither as sending', async () => {
+    const db = seed();
+    db.tables.content_items!.push({ ...second });
+
+    const done = await updateFixture('t-1', 'f-1', {
+      teamA: 'England', teamB: 'Japan', teamsConfirmed: true, showing: true, bookingUrl: '',
+      kickOffAt: '2027-11-14T18:40:00Z', contentRevision: 3,
+    }, { confirmed: true, postIds: ['draft-1', 'sent-late'] });
+
+    expect(done).toEqual({ success: true, notice: '2 unsent posts held. Generate them again when you are ready.' });
+  });
+
+  it('lists what is cleared on the day a moved game has left as well', async () => {
+    const db = seed();
+    db.tables.tournament_fixtures!.push({ ...game, id: 'f-2', match_number: 2, import_key: 'wal-fij', kick_off_at: '2027-11-07T14:10:00Z' });
+    db.tables.content_items!.push({
+      id: 'old-day', account_id: 'acc-1', status: 'scheduled', platform: 'facebook', placement: 'feed', deleted_at: null, scheduled_for: null,
+      // The round-up for the 7th still lists the game now on the 14th.
+      prompt_context: { ...written, tournament_fixture_id: 'f-2', roundup_fixture_ids: ['f-2', 'f-1'], eventStart: '2027-11-07T14:10:00Z' },
+    }, {
+      id: 'old-day-2', account_id: 'acc-1', status: 'scheduled', platform: 'facebook', placement: 'story', deleted_at: null, scheduled_for: null,
+      prompt_context: { ...written, tournament_fixture_id: 'f-2', eventStart: '2027-11-07T14:10:00Z' },
+    });
+
+    const asked = await toggleFixtureShowing('t-1', 'f-1', false);
+
+    expect([...asked.needsConfirm!.postIds].sort()).toEqual(['draft-1', 'old-day', 'old-day-2']);
   });
 });
 

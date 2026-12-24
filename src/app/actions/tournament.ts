@@ -27,6 +27,8 @@ import {
   bulkGenerateContent,
   deleteFixtureContentItems,
   removeListedPosts,
+  countStillThere,
+  gamesLeftBehind,
   matchDayKey,
   regenerateMatchDay,
   deleteUnsentContentForFixtures,
@@ -46,7 +48,10 @@ import {
   countPosts,
   idsOf,
   isAgreed,
+  nothingRemoved,
   removedSummary,
+  startedSentence,
+  type Removed,
   type Affected,
   type Agreement,
   type Confirmation,
@@ -119,24 +124,33 @@ const answerOf = ({ confirmed, postIds }: ChangeOptions): Agreement => ({ confir
 
 const DUPLICATE_MATCH_NUMBER = 'A game with this match number already exists in this tournament.';
 
-function removedNotice({ live, binned }: { live: number; binned: number }): string {
-  return `${removedSummary(live, binned)}${live ? ' Generate new ones when you are ready.' : ''}`;
+function removedNotice(removed: Removed): string {
+  return `${removedSummary(removed)}${removed.live ? ' Generate new ones when you are ready.' : ''}`;
 }
 
 /** Said with an error that comes after posts have already gone. */
-function alsoRemoved({ live, binned }: { live: number; binned: number }): string {
-  return live || binned ? ` ${removedSummary(live, binned)} Generate new ones.` : '';
+function alsoRemoved(removed: Removed): string {
+  const said = removedSummary(removed);
+  if (!said) return '';
+  return ` ${said}${removed.live || removed.binned ? ' Generate new ones.' : ''}`;
 }
 
+/** Remove the listed posts, counting into `removed` as they go. */
 async function removeAffected(
   supabase: ReturnType<typeof createServiceSupabaseClient>,
   accountId: string,
   affected: Affected,
-): Promise<{ live: number; binned: number }> {
-  return {
-    live: await removeListedPosts(supabase, accountId, affected.live),
-    binned: await removeListedPosts(supabase, accountId, affected.binned),
-  };
+  removed: Removed,
+): Promise<void> {
+  await removeListedPosts(supabase, accountId, [...affected.live, ...affected.binned], removed);
+}
+
+/** What a rugby hold did, including any post that had started sending first. */
+function heldNotice(posts: number, started: number): string {
+  return [
+    posts > started ? `${countPosts(posts - started)} held. Generate them again when you are ready.` : '',
+    startedSentence(started),
+  ].filter(Boolean).join(' ');
 }
 
 /**
@@ -150,12 +164,15 @@ async function applyFixtureSave(
   updates: Record<string, unknown>,
   parsed: Record<string, unknown>,
   agreement: Agreement,
+  /** Filled with what the save did to posts. */
+  removed: Removed = nothingRemoved(),
 ): Promise<TournamentChangeResult> {
   if (tournament.sport === 'rugby_union') {
     const candidate = { ...fixture, ...parsed, bookingUrl: updates.booking_url, teamsConfirmed: updates.teams_confirmed } as TournamentFixture;
     const saved = await saveRugbyFixture(supabase, tournament, fixture, candidate, updates, parsed.contentRevision as number | undefined, agreement);
     if (saved.needsConfirm) return { success: false, needsConfirm: saved.needsConfirm };
-    return { success: true, ...(saved.posts ? { notice: `${countPosts(saved.posts)} held. Generate them again when you are ready.` } : {}) };
+    removed.started += saved.started;
+    return { success: true, ...(saved.posts ? { notice: heldNotice(saved.posts, saved.started) } : {}) };
   }
 
   // A number already taken is refused before any post is touched.
@@ -171,7 +188,7 @@ async function applyFixtureSave(
     .update(changes)
     .eq('id', fixture.id)
     .eq('tournament_id', tournament.id);
-  const failed = (error: { code?: string }, removed = { live: 0, binned: 0 }): TournamentChangeResult => {
+  const failed = (error: { code?: string }, removed = nothingRemoved()): TournamentChangeResult => {
     const result = error.code === '23505'
       ? { success: false as const, error: DUPLICATE_MATCH_NUMBER }
       : actionFailure(error, 'tournament action saveFixture', 'Could not save the game. Please try again.');
@@ -191,16 +208,17 @@ async function applyFixtureSave(
       return { success: false, needsConfirm: confirmationFor(affected, 'remove') };
     }
     // Removed first, so a failed save can never leave posts with old details queued.
-    const removed = await removeAffected(supabase, tournament.accountId, affected);
-    const gone = removed.live + removed.binned > 0;
     try {
+      await removeAffected(supabase, tournament.accountId, affected, removed);
+      const gone = removed.live + removed.binned > 0;
       const { error } = await write(gone ? { ...updates, content_generated: false } : updates);
       if (error) return failed(error, removed);
     } catch (err) {
       unstable_rethrow(err);
       return failed(err as { code?: string }, removed);
     }
-    return { success: true, ...(gone ? { notice: removedNotice(removed) } : {}) };
+    const said = removedSummary(removed);
+    return { success: true, ...(said ? { notice: removedNotice(removed) } : {}) };
   }, CHANGE_BUSY);
 }
 
@@ -361,19 +379,24 @@ export async function updateTournamentStatus(
       if (idsOf(affected).length && !isAgreed(idsOf(affected), agreement)) {
         return { success: false, needsConfirm: confirmationFor(affected, 'remove') };
       }
-      const removed = await removeAffected(supabase, accountId, affected);
-      const gone = removed.live + removed.binned > 0;
-      if (gone) {
-        // Games with a published post can be generated again for the rest.
-        const { error: markError } = await supabase
-          .from('tournament_fixtures')
-          .update({ content_generated: false })
-          .eq('tournament_id', tournamentId);
-        if (markError) return { success: false, error: `${failed(markError).error}${alsoRemoved(removed)}` };
+      const removed = nothingRemoved();
+      try {
+        await removeAffected(supabase, accountId, affected, removed);
+        if (removed.live + removed.binned > 0) {
+          // Games with a published post can be generated again for the rest.
+          const { error: markError } = await supabase
+            .from('tournament_fixtures')
+            .update({ content_generated: false })
+            .eq('tournament_id', tournamentId);
+          if (markError) throw markError;
+        }
+        const { error } = await setStatus();
+        if (error) throw error;
+      } catch (err) {
+        unstable_rethrow(err);
+        return { success: false, error: `${failed(err).error}${alsoRemoved(removed)}` };
       }
-      const { error } = await setStatus();
-      if (error) return { success: false, error: `${failed(error).error}${alsoRemoved(removed)}` };
-      return done(gone ? removedNotice(removed) : undefined);
+      return done(removedSummary(removed) ? removedNotice(removed) : undefined);
     }, CHANGE_BUSY);
   } catch (err) {
     unstable_rethrow(err);
@@ -540,9 +563,11 @@ export async function saveAndGenerateFixture(
   tournamentId: string,
   fixtureId: string,
   input: unknown,
-): Promise<{ success: boolean; error?: string; preconditionErrors?: string[]; saved?: boolean }> {
+): Promise<{ success: boolean; error?: string; preconditionErrors?: string[]; saved?: boolean; notice?: string }> {
   let gameSaved = false;
-  const stopped = (error: string) => ({ success: false as const, error, ...(gameSaved ? { saved: true } : {}) });
+  // What a football save did to posts, which a later failure must still say.
+  let savedNotice = '';
+  const stopped = (error: string) => ({ success: false as const, error: [error, savedNotice].filter(Boolean).join(' '), ...(gameSaved ? { saved: true } : {}) });
   try {
     const parsed = fixtureUpdateSchema.parse(input);
     const { supabase, accountId } = await requireFeatureContext('tournaments');
@@ -560,9 +585,13 @@ export async function saveAndGenerateFixture(
     }
 
     // Asking to generate is asking for the posts to be replaced, so no question here.
-    const saved = await applyFixtureSave(supabase, tournament, fixture, fixtureUpdates(parsed), parsed, { replacing: true });
+    const touched = nothingRemoved();
+    const saved = await applyFixtureSave(supabase, tournament, fixture, fixtureUpdates(parsed), parsed, { replacing: true }, touched);
     if (!saved.success) return { success: false, error: saved.error };
     gameSaved = true;
+    const started = startedSentence(touched.started);
+    // A rugby save only holds posts, which generating then replaces.
+    savedNotice = tournament.sport === 'rugby_union' ? started : saved.notice ?? '';
     revalidatePath(`/tournaments/${tournamentId}`);
 
     // Re-fetch the saved fixture for generation
@@ -587,7 +616,7 @@ export async function saveAndGenerateFixture(
 
     revalidatePath(`/tournaments/${tournamentId}`);
 
-    return { success: true };
+    return { success: true, ...(started ? { notice: started } : {}) };
   } catch (err) {
     unstable_rethrow(err);
     return stopped(actionFailure(err, 'tournament action saveAndGenerateFixture', 'Could not do that. Please try again.').error);
@@ -809,12 +838,17 @@ export async function toggleFixtureShowing(
       // save clears contentGenerated but keeps the round-up, so coverage decides.
       const rebuild = !showing && (fixture.contentGenerated
         || (await findContentCoveringFixture(supabase, accountId, fixtureId)).length > 0);
-      const replaceFixtureIds = rebuild
-        ? (await getFixturesByTournament(supabase, tournamentId))
-            .filter((other) => other.id !== fixtureId && matchDayKey(other.kickOffAt) === matchDayKey(fixture.kickOffAt))
-            .map((other) => other.id)
-            .concat(fixtureId)
-        : undefined;
+      // Every day the rebuild will clear: this one, and any this game has moved from.
+      let replaceFixtureIds: string[] | undefined;
+      if (rebuild) {
+        const games = await getFixturesByTournament(supabase, tournamentId);
+        const leftBehind = await gamesLeftBehind(supabase, accountId, fixture, games);
+        const days = new Set([fixture, ...leftBehind].map((game) => matchDayKey(game.kickOffAt)));
+        replaceFixtureIds = games
+          .filter((other) => other.id !== fixtureId && days.has(matchDayKey(other.kickOffAt)))
+          .map((other) => other.id)
+          .concat(fixtureId);
+      }
       const saved = await saveRugbyFixture(supabase, tournament, fixture, { ...fixture, showing, screeningDecision: showing ? (fixture.screeningDecision === 'confirmed' ? 'confirmed' : 'unconfirmed') : 'not_showing', screeningConfirmedAt: showing ? new Date().toISOString() : fixture.screeningConfirmedAt }, {}, fixture.contentRevision, { ...agreement, replaceFixtureIds });
       if (saved.needsConfirm) return { success: false, needsConfirm: saved.needsConfirm };
       revalidatePath(`/tournaments/${tournamentId}`);
@@ -828,11 +862,14 @@ export async function toggleFixtureShowing(
         }
       }
       if (!saved.posts) return { success: true };
+      if (!rebuild) return { success: true, notice: heldNotice(saved.posts, saved.started) };
+      const started = await countStillThere(supabase, accountId, saved.postIds);
       return {
         success: true,
-        notice: rebuild
-          ? `${countPosts(saved.posts)} removed. New ones were made for any other games showing that day.`
-          : `${countPosts(saved.posts)} held. Generate them again when you are ready.`,
+        notice: [
+          saved.posts > started ? `${countPosts(saved.posts - started)} removed. New ones were made for any other games showing on the days affected.` : '',
+          startedSentence(started),
+        ].filter(Boolean).join(' '),
       };
     }
 
@@ -1051,14 +1088,17 @@ export interface ImportResult {
 }
 
 /** The columns a football row writes. A column the file does not have is not written. */
-function footballImportColumns(row: ImportRow): Record<string, unknown> {
+function footballImportColumns(row: ImportRow, existing?: TournamentFixture): Record<string, unknown> {
   const parsed = fixtureCreateSchema.parse(row);
+  // The file's answer, else the saved one while the teams are the same.
+  const sameTeams = existing && existing.teamA === parsed.teamA && existing.teamB === parsed.teamB;
+  const confirmed = parsed.teamsConfirmed ?? (sameTeams ? existing.teamsConfirmed : true);
   return {
     match_number: parsed.matchNumber,
     round: parsed.round,
     team_a: parsed.teamA,
     team_b: parsed.teamB,
-    teams_confirmed: areBothTeamsConfirmed(parsed.teamA, parsed.teamB),
+    teams_confirmed: confirmed && areBothTeamsConfirmed(parsed.teamA, parsed.teamB),
     kick_off_at: parsed.kickOffAt,
     ...(row.groupName !== undefined ? { group_name: parsed.groupName ?? null } : {}),
     ...(row.venueCity !== undefined ? { venue_city: parsed.venueCity ?? null } : {}),
@@ -1084,13 +1124,13 @@ export async function importFixtures(
     }
 
     const rugby = tournament.sport === 'rugby_union';
-    const saved = await getFixturesByTournament(supabase, tournamentId);
+    let saved = await getFixturesByTournament(supabase, tournamentId);
     const match = (row: ImportRow): TournamentFixture | undefined => saved.find((fixture) =>
       rugby ? Boolean(row.importKey) && fixture.importKey === row.importKey : fixture.matchNumber === row.matchNumber);
     const changes = (row: ImportRow, existing: TournamentFixture): boolean => {
       const before = fixtureRow(existing);
       try {
-        if (!rugby) return footballFacts(before) !== footballFacts({ ...before, ...footballImportColumns(row) });
+        if (!rugby) return footballFacts(before) !== footballFacts({ ...before, ...footballImportColumns(row, existing) });
         const parsed = fixtureCreateSchema.parse(row);
         // A rugby import puts each game back to awaiting a screening decision.
         return existing.showing
@@ -1102,13 +1142,15 @@ export async function importFixtures(
       }
     };
 
+    // A football import replaces posts, so none may be made for a game it names while it runs.
+    const claimIds = rugby ? [] : fixtures.flatMap((row) => match(row)?.id ?? []);
+    return await withGenerationClaim(supabase, claimIds, async (): Promise<ImportResult> => {
+    // Read again now the claim is held, and only then decide what changed.
+    saved = await getFixturesByTournament(supabase, tournamentId);
     const changed = new Set(fixtures.flatMap((row) => {
       const existing = match(row);
       return existing && changes(row, existing) ? [existing.id] : [];
     }));
-    // A football import replaces posts, so none may be made while it runs.
-    const claimIds = rugby ? [] : [...changed];
-    return await withGenerationClaim(supabase, claimIds, async (): Promise<ImportResult> => {
     const found: Affected = changed.size ? await affectedPosts(supabase, accountId, [...changed]) : { live: [], binned: [] };
     // A rugby post in the Trash is only held: the sender checks it again.
     const affected = rugby ? { live: found.live, binned: [] } : found;
@@ -1119,14 +1161,14 @@ export async function importFixtures(
       posts.filter((post) => coveredFixtureIds(post.prompt_context).includes(fixtureId));
 
     let imported = 0;
-    const removed = { live: 0, binned: 0 };
+    const removed = nothingRemoved();
     const skipped = 0;
     const errors: ImportError[] = [];
 
     for (let i = 0; i < fixtures.length; i++) {
       const row = fixtures[i];
       const rowNumber = row.rowNumber ?? i + 1;
-      let rowRemoved = { live: 0, binned: 0 };
+      const rowRemoved = nothingRemoved();
       try {
         const parsed = fixtureCreateSchema.parse(row);
         const existing = match(row);
@@ -1145,14 +1187,12 @@ export async function importFixtures(
           continue;
         }
 
-        const columns = footballImportColumns(row);
+        const columns = footballImportColumns(row, existing);
         if (existing && changed.has(existing.id)) {
-          rowRemoved = await removeAffected(supabase, accountId, {
+          await removeAffected(supabase, accountId, {
             live: covering(affected.live, existing.id),
             binned: covering(affected.binned, existing.id),
-          });
-          removed.live += rowRemoved.live;
-          removed.binned += rowRemoved.binned;
+          }, rowRemoved);
           if (rowRemoved.live || rowRemoved.binned) columns.content_generated = false;
         }
         const { error: upsertError } = await supabase
@@ -1167,12 +1207,16 @@ export async function importFixtures(
       } catch (err) {
         unstable_rethrow(err);
         errors.push({ row: rowNumber, error: `${actionFailure(err, 'tournament action importFixtures', 'This row could not be saved.').error}${alsoRemoved(rowRemoved)}` });
+      } finally {
+        removed.live += rowRemoved.live;
+        removed.binned += rowRemoved.binned;
+        removed.started += rowRemoved.started;
       }
     }
 
     revalidatePath(`/tournaments/${tournamentId}`);
 
-    return { success: true, imported, skipped, errors, ...(removed.live || removed.binned ? { notice: removedNotice(removed) } : {}) };
+    return { success: true, imported, skipped, errors, ...(removedSummary(removed) ? { notice: removedNotice(removed) } : {}) };
     }, CHANGE_BUSY);
   } catch (err) {
     unstable_rethrow(err);

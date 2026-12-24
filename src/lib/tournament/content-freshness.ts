@@ -108,15 +108,18 @@ export async function recordFixtureFacts(db: SupabaseClient, accountId: string, 
   }
 }
 
-/** Revision is written first. Delivery checks block stale content even if cancellation fails. */
-export async function invalidateFixtureContent(db: SupabaseClient, accountId: string, fixtureId: string): Promise<void> {
+/**
+ * Revision is written first. Delivery checks block stale content even if
+ * cancellation fails. Answers how many posts were held.
+ */
+export async function invalidateFixtureContent(db: SupabaseClient, accountId: string, fixtureId: string): Promise<number> {
   const items = await findContentCoveringFixture(db, accountId, fixtureId);
   const unsent = items.filter(item => !isPublishedContentStatus(item.status) && !isInFlightStatus(item.status));
-  if (!unsent.length) return;
+  if (!unsent.length) return 0;
   // A post that went out, or may have, is left exactly as it is.
   const sent = await postIdsWithSentJobs(db, unsent.map(item => item.id), accountId);
   const ids = unsent.map(item => item.id).filter(id => !sent.has(id));
-  if (!ids.length) return;
+  if (!ids.length) return 0;
   // Checked again as it is written: a post may have started sending since the read.
   const { data: held, error: contentError } = await db
     .from('content_items')
@@ -127,7 +130,8 @@ export async function invalidateFixtureContent(db: SupabaseClient, accountId: st
     .select('id');
   if (contentError) throw contentError;
   const heldIds = ((held ?? []) as Array<{ id: string }>).map(item => item.id);
-  if (!heldIds.length) return;
+  if (!heldIds.length) return 0;
   const { error: jobsError } = await db.from('publish_jobs').update({ status: 'failed', error_message: 'Screening changed. Review and regenerate.', last_error: 'Screening changed. Review and regenerate.', error_code: 'SCREENING_REVIEW_REQUIRED', next_attempt_at: null }).eq('account_id', accountId).in('content_item_id', heldIds).in('status', ['scheduled','queued','pending','failed']);
   if (jobsError) throw jobsError;
+  return heldIds.length;
 }

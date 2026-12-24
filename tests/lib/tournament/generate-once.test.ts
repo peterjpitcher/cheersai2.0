@@ -42,7 +42,16 @@ function seed(bookingUrl: string | null = 'https://venue.example/book') {
     upload: async () => ({ error: null }),
     remove: async () => ({ error: null }),
   }) };
-  state.client = { ...db.client, storage };
+  // The database gives a new post and picture an id; the stand-in does not.
+  let nextId = 0;
+  const from = (table: string) => {
+    const query = db.client.from(table);
+    if (table !== 'content_items' && table !== 'media_assets') return query;
+    const insert = (query.insert as (row: Record<string, unknown>) => unknown).bind(query);
+    query.insert = ((row: Record<string, unknown>) => insert({ id: `${table}-${++nextId}`, ...row })) as unknown as typeof query.insert;
+    return query;
+  };
+  state.client = { ...db.client, from, storage };
   return db;
 }
 
@@ -122,6 +131,30 @@ describe('generating a game', () => {
 
     expect(db.tables.content_items).toHaveLength(0);
     expect(db.tables.tournament_fixtures![0]!.content_generated).toBe(false);
+  });
+
+  it('says a post is kept as a draft when it cannot be taken back', async () => {
+    const db = seed();
+    db.fail({ table: 'content_items', operation: 'delete' });
+    vi.mocked(compositeOverlay).mockImplementationOnce(async () => {
+      Object.assign(db.tables.tournament_fixtures![0]!, { kick_off_at: '2027-06-20T15:00:00Z' });
+      return Buffer.from('picture');
+    });
+
+    const failed = generateFixtureContent(tournament as never, fixture as never);
+
+    await expect(failed).rejects.toThrow('1 post could not be removed and is kept as a draft');
+    await expect(failed).rejects.not.toThrow('nothing was kept');
+    expect(db.tables.content_items![0]!.status).toBe('draft');
+  });
+
+  it('says what it had already removed when a new set then fails', async () => {
+    const db = seed();
+    db.tables.content_items!.push({ id: 'old', account_id: 'acc-1', platform: 'facebook', placement: 'feed', status: 'scheduled', deleted_at: null, prompt_context: { source: 'tournament', tournament_fixture_id: 'f-1' } });
+    vi.mocked(compositeOverlay).mockRejectedValueOnce(new Error('render failed'));
+
+    await expect(generateFixtureContent(tournament as never, fixture as never, 0, { replace: true }))
+      .rejects.toThrow('1 unsent post removed');
   });
 
   it.each(['publishing', 'uncertain'])('does not make a second post for one that is %s', async (status) => {

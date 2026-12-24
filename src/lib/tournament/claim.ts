@@ -41,17 +41,20 @@ export async function withGenerationClaim<T>(
       const free = await claim().in('id', chunk).is('generation_claimed_at', null).select('id');
       let error = free.error;
       const got = ((free.data ?? []) as Array<{ id: string }>).map((row) => row.id);
+      // Recorded as soon as they are ours, so a later failure still releases them.
+      claimed.push(...got);
       if (!error && got.length < chunk.length) {
         const stale = await claim().in('id', chunk.filter((id) => !got.includes(id))).lt('generation_claimed_at', expired).select('id');
         error = stale.error;
-        got.push(...((stale.data ?? []) as Array<{ id: string }>).map((row) => row.id));
+        const taken = ((stale.data ?? []) as Array<{ id: string }>).map((row) => row.id);
+        got.push(...taken);
+        claimed.push(...taken);
       }
       if (error) {
         if (!isColumnMissing(error)) throw error;
         tournamentDebugError('generate.claim.column-missing', error, {});
         break;
       }
-      claimed.push(...got);
       if (got.length < chunk.length) throw new OwnerError(busyMessage);
     }
     return await run();

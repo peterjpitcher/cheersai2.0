@@ -77,4 +77,20 @@ describe('the generation claim', () => {
 
     expect(work).toHaveBeenCalledTimes(1);
   });
+
+  it('releases the games it did claim when a later step of the claim fails', async () => {
+    const db = filteringDb({ tournament_fixtures: [
+      { id: 'f-1', generation_claimed_at: null },
+      { id: 'f-2', generation_claimed_at: new Date().toISOString() },
+    ] });
+    let claims = 0;
+    // The first claim succeeds; the look for cut-off claims fails.
+    db.fail({ table: 'tournament_fixtures', operation: 'update', when: (payload) => payload.generation_claimed_at !== null && ++claims === 2 });
+    const work = vi.fn(async () => undefined);
+
+    await expect(withGenerationClaim(db.client as never, ['f-1', 'f-2'], work)).rejects.toThrow();
+
+    expect(work).not.toHaveBeenCalled();
+    expect(db.tables.tournament_fixtures![0]!.generation_claimed_at).toBeNull();
+  });
 });
