@@ -6,7 +6,6 @@ import { ProviderCard } from "@/features/connections/provider-card";
 import { requireAuthContext } from "@/lib/auth/server";
 import { cardState } from "@/lib/connections/card-state";
 import { getGoogleConnectionSummary } from "@/lib/connections/google-data";
-import { GOOGLE_CONNECT_MESSAGES } from "@/lib/connections/google-messages";
 import { readLastPosted } from "@/lib/connections/last-posted";
 
 interface GoogleConnectionCardProps {
@@ -34,10 +33,12 @@ export async function GoogleConnectionCard({ canManage }: GoogleConnectionCardPr
       who={summary.locationTitle ?? "Your Google business profile"}
       lastPosted={await readLastPosted(accountId, "gbp")}
       canManage={canManage}
-      notes={[
-        ...(summary.configured ? [] : [GOOGLE_CONNECT_MESSAGES.notSetUp]),
-        "One location is linked. To use a different one, connect again and choose it.",
-      ]}
+      available={summary.configured}
+      notes={
+        summary.configured && stored && summary.locationTitle
+          ? ["One location is linked. To use a different one, connect again and choose it."]
+          : []
+      }
     >
       {summary.configured ? <ConnectionOAuthButton provider="gbp" hasAccessToken={stored} /> : null}
       {stored ? <ConnectionDisconnectButton provider="gbp" /> : null}

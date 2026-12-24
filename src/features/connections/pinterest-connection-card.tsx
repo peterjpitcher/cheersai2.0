@@ -7,7 +7,6 @@ import { requireAuthContext } from '@/lib/auth/server';
 import { cardState } from '@/lib/connections/card-state';
 import { readLastPosted } from '@/lib/connections/last-posted';
 import { getPinterestConnectionSummary } from '@/lib/connections/pinterest-data';
-import { PINTEREST_CONNECT_MESSAGES } from '@/lib/connections/pinterest-messages';
 
 /** The Pinterest card. Renders nothing for a brand without Pinterest switched on. */
 export async function PinterestConnectionCard({ canManage }: { canManage: boolean }): Promise<ReactElement | null> {
@@ -15,7 +14,7 @@ export async function PinterestConnectionCard({ canManage }: { canManage: boolea
   if (!summary) return null;
   const { accountId } = await requireAuthContext();
 
-  const notes: string[] = summary.configured ? [] : [PINTEREST_CONNECT_MESSAGES.notSetUp];
+  const notes: string[] = [];
   if (summary.hasAccessToken) notes.push(`Default board: ${summary.boardName ?? 'none chosen'}`);
 
   return (
@@ -25,6 +24,7 @@ export async function PinterestConnectionCard({ canManage }: { canManage: boolea
       who={summary.accountName ?? 'Your Pinterest account'}
       lastPosted={await readLastPosted(accountId, 'pinterest')}
       canManage={canManage}
+      available={summary.configured}
       notes={notes}
     >
       {summary.configured ? <ConnectionOAuthButton provider="pinterest" hasAccessToken={summary.hasAccessToken} /> : null}

@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup } from "@testing-library/react";
 
-import { formatUkDateTime } from "@/lib/utils/date";
+import { formatUkShortDateTime } from "@/lib/utils/date";
 
 /**
  * What the Facebook and Instagram cards show.
@@ -72,7 +72,7 @@ describe("ConnectionCards: what each card says", () => {
 
     expect(screen.getByText("Connected")).toBeDefined();
     expect(screen.getByText("The Anchor")).toBeDefined();
-    expect(screen.getByText(formatUkDateTime("2026-12-20T17:00:00.000Z"))).toBeDefined();
+    expect(screen.getByText(formatUkShortDateTime("2026-12-20T17:00:00.000Z"))).toBeDefined();
     expect(screen.getByText("Nothing to do.")).toBeDefined();
     expect(container.textContent).not.toMatch(/token|Graph|\bID\b/i);
     expect(screen.queryByRole("textbox")).toBeNull();

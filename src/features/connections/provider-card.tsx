@@ -1,8 +1,8 @@
-import type { ReactElement, ReactNode } from "react";
+import { Children, type ReactElement, type ReactNode } from "react";
 
 import { CARD_STATE_LABELS, nextStepFor, type CardState } from "@/lib/connections/card-state";
 import type { LastPosted } from "@/lib/connections/last-posted";
-import { formatUkDateTime } from "@/lib/utils/date";
+import { formatUkShortDateTime } from "@/lib/utils/date";
 
 const STATE_STYLES: Record<CardState, string> = {
   connected: "bg-emerald-100 text-emerald-700",
@@ -18,6 +18,8 @@ export interface ProviderCardProps {
   who: string | null;
   lastPosted: LastPosted;
   canManage: boolean;
+  /** False when the server is not set up for this provider, so nobody can connect it. */
+  available?: boolean;
   /** Extra plain lines about this connection. */
   notes?: string[];
   /** Buttons, shown to owners only. */
@@ -25,7 +27,7 @@ export interface ProviderCardProps {
 }
 
 /** One card for every provider: who is connected, when it last posted, what to do next. */
-export function ProviderCard({ title, state, who, lastPosted, canManage, notes = [], children }: ProviderCardProps): ReactElement {
+export function ProviderCard({ title, state, who, lastPosted, canManage, available = true, notes = [], children }: ProviderCardProps): ReactElement {
   return (
     <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
       <span className={`inline-block rounded-full px-3 py-1 text-xs font-semibold ${STATE_STYLES[state]}`}>
@@ -41,20 +43,20 @@ export function ProviderCard({ title, state, who, lastPosted, canManage, notes =
             {lastPosted.lastPublishedUnknown
               ? "Could not load"
               : lastPosted.lastPublishedAt
-                ? formatUkDateTime(lastPosted.lastPublishedAt)
+                ? formatUkShortDateTime(lastPosted.lastPublishedAt)
                 : "Nothing yet"}
           </dd>
         </div>
       </dl>
 
-      <p className="mt-4 text-sm font-medium text-slate-800">{nextStepFor(state, canManage)}</p>
+      <p className="mt-4 text-sm font-medium text-slate-800">{available || state === "connected" ? nextStepFor(state, canManage) : "Not available yet."}</p>
       {notes.map((note) => (
         <p key={note} className="mt-2 break-words text-xs text-slate-500">
           {note}
         </p>
       ))}
 
-      {canManage && children ? <div className="mt-6 flex flex-col gap-2">{children}</div> : null}
+      {canManage && Children.toArray(children).length ? <div className="mt-6 flex flex-col gap-2">{children}</div> : null}
     </article>
   );
 }

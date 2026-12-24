@@ -7,7 +7,6 @@ import { requireAuthContext } from '@/lib/auth/server';
 import { cardState } from '@/lib/connections/card-state';
 import { readLastPosted } from '@/lib/connections/last-posted';
 import { getLinkedInConnectionSummary } from '@/lib/connections/linkedin-data';
-import { LINKEDIN_CONNECT_MESSAGES } from '@/lib/connections/linkedin-messages';
 import { formatUkDate } from '@/lib/utils/date';
 
 /** The LinkedIn card. Renders nothing for a brand without LinkedIn switched on. */
@@ -16,7 +15,7 @@ export async function LinkedInConnectionCard({ canManage }: { canManage: boolean
   if (!summary) return null;
   const { accountId } = await requireAuthContext();
 
-  const notes: string[] = summary.configured ? [] : [LINKEDIN_CONNECT_MESSAGES.notSetUp];
+  const notes: string[] = [];
   if (summary.hasAccessToken && !summary.hasRefreshToken && summary.tokenExpiresAt) {
     notes.push(`Reconnect by ${formatUkDate(new Date(summary.tokenExpiresAt))}.`);
   }
@@ -28,6 +27,7 @@ export async function LinkedInConnectionCard({ canManage }: { canManage: boolean
       who={summary.organisationName ?? 'Your company page'}
       lastPosted={await readLastPosted(accountId, 'linkedin')}
       canManage={canManage}
+      available={summary.configured}
       notes={notes}
     >
       {summary.configured ? <ConnectionOAuthButton provider="linkedin" hasAccessToken={summary.hasAccessToken} /> : null}

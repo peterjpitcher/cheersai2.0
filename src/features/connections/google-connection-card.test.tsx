@@ -64,6 +64,7 @@ describe("GoogleConnectionCard", () => {
     expect(screen.getByText("The Anchor")).toBeDefined();
     expect(screen.getByText("Connected")).toBeDefined();
     expect(screen.getByText("Nothing to do.")).toBeDefined();
+    expect(screen.getByText(/One location is linked/)).toBeDefined();
     expect(screen.queryByText(/expire|token/i)).toBeNull();
     expect(screen.getByTestId("oauth-button-gbp").getAttribute("data-stored")).toBe("true");
     expect(screen.getByTestId("disconnect-button-gbp")).toBeDefined();
@@ -76,7 +77,9 @@ describe("GoogleConnectionCard", () => {
 
     render((await GoogleConnectionCard({ canManage: true }))!);
 
-    expect(screen.getByText("Google posting is not set up.")).toBeDefined();
+    expect(screen.getByText("Not available yet.")).toBeDefined();
+    expect(screen.queryByText(/not set up|Connect to start posting/)).toBeNull();
+    expect(screen.queryByText(/location is linked/)).toBeNull();
     expect(screen.queryByTestId("oauth-button-gbp")).toBeNull();
     expect(screen.queryByTestId("disconnect-button-gbp")).toBeNull();
   });
@@ -99,6 +102,7 @@ describe("GoogleConnectionCard", () => {
     expect(screen.getAllByText("Not connected").length).toBeGreaterThan(0);
     // Never having connected is not shown as an error.
     expect(screen.queryByText("Connect Google before publishing.")).toBeNull();
+    expect(screen.queryByText(/location is linked/)).toBeNull();
     expect(screen.getByTestId("oauth-button-gbp").getAttribute("data-stored")).toBe("false");
     expect(screen.queryByTestId("disconnect-button-gbp")).toBeNull();
   });

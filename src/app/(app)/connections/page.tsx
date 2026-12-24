@@ -39,7 +39,7 @@ export default async function ConnectionsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6 h-full font-sans">
+    <div className="flex flex-col h-full font-sans">
       <PageHeader
         title="Connections"
         description="The accounts your posts go out to."

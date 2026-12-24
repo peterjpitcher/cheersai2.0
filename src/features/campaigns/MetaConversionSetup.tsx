@@ -77,7 +77,9 @@ export function MetaConversionSetup({ status, compact = false }: MetaConversionS
             </h2>
             <p className="mt-1 text-sm" style={{ color: "var(--c-ink-3)" }}>
               {ready
-                ? `Using pixel ${status.metaPixelId} and Purchase optimisation for booking campaigns. CAPI is ${status.conversionsApiConfigured ? "configured" : "not configured"}.`
+                ? status.conversionsApiConfigured
+                  ? `Set up: pixel ${status.metaPixelId} and the Conversions API token.`
+                  : `Set up: pixel ${status.metaPixelId}. Not set up: the Conversions API token, so CheersAI does not send bookings to Meta.`
                 : "Booking campaigns will stay blocked until the venue pixel is configured."}
             </p>
             {!ready && status.conversionIssues.length > 0 ? (
@@ -99,7 +101,7 @@ export function MetaConversionSetup({ status, compact = false }: MetaConversionS
               inputMode="numeric"
               pattern="[0-9]*"
               placeholder="123456789012345"
-              className="mt-2 w-full rounded-md border border-[var(--c-line)] bg-[var(--c-paper)] px-3 py-2 text-sm focus:outline-none"
+              className="mt-2 min-h-11 w-full rounded-md border border-[var(--c-line)] bg-[var(--c-paper)] px-3 py-2 text-base sm:text-sm focus:outline-none"
               style={{ color: "var(--c-ink)" }}
             />
           </label>
@@ -108,8 +110,8 @@ export function MetaConversionSetup({ status, compact = false }: MetaConversionS
             <input
               value={capiToken}
               onChange={(event) => setCapiToken(event.target.value)}
-              placeholder={status.conversionsApiConfigured ? "Configured - paste a new token to replace" : "Paste Meta CAPI token"}
-              className="mt-2 w-full rounded-md border border-[var(--c-line)] bg-[var(--c-paper)] px-3 py-2 text-sm focus:outline-none"
+              placeholder={status.conversionsApiConfigured ? "Saved. Paste a new one to replace it" : "Paste the token from Meta"}
+              className="mt-2 min-h-11 w-full rounded-md border border-[var(--c-line)] bg-[var(--c-paper)] px-3 py-2 text-base sm:text-sm focus:outline-none"
               style={{ color: "var(--c-ink)" }}
             />
           </label>
@@ -119,7 +121,7 @@ export function MetaConversionSetup({ status, compact = false }: MetaConversionS
                 Event: Purchase
               </p>
             </div>
-            <Btn type="submit" disabled={isPending} icon={Save}>
+            <Btn type="submit" disabled={isPending} icon={Save} className="min-h-11">
               {isPending ? "Saving" : "Save"}
             </Btn>
           </div>
