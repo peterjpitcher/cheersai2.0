@@ -1,6 +1,6 @@
 # SPEC — Multi-Brand Tenancy (shared logins, per-brand access)
 
-- **Version:** 2 (revised after independent developer review — see `tasks/REVIEW-SPEC-multi-brand-tenancy.md` and Appendix A)
+- **Version:** 2 (revised after independent developer review — see `tasks/archive/REVIEW-SPEC-multi-brand-tenancy.md` and Appendix A)
 - **Date:** 2026-07-14
 - **Status:** Draft for review (v2 closes all P0/P1 findings; carries no unresolved blockers)
 - **Complexity:** 5 / XL — ships as multiple PRs under an expand-and-contract release (see §14)

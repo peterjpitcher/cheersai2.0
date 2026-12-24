@@ -19,7 +19,7 @@ AI-powered social media management platform for hospitality venues. Owners creat
 | Auth | Supabase Auth (JWT + HTTP-only cookies) |
 | AI | OpenAI (content generation, review replies) |
 | Email | Resend (transactional + notification) |
-| Queues | QStash (publish pipeline reliability) |
+| Queues | `publish_jobs` with the `publish-queue` edge function; QStash for the food campaign job |
 | Rate limiting | Upstash Redis |
 | Image gen | Satori + Sharp (banner overlays) |
 | Dates | Luxon (Europe/London default) |
@@ -34,7 +34,7 @@ AI-powered social media management platform for hospitality venues. Owners creat
 | `(auth)/*` | Redirect if logged in | Login, signup |
 | `(public)/*` | None | Link-in-bio pages, privacy policy |
 | `api/cron/*` | CRON_SECRET header | Scheduled background jobs |
-| `api/webhooks/*` | QStash signature | Publish pipeline callbacks |
+| `api/webhooks/*` | QStash signature | Food campaign job |
 | `api/oauth/*` | OAuth state | Social platform callbacks |
 | `api/*` (other) | Mixed (session / secret) | Content, planner, feeds |
 
@@ -50,7 +50,7 @@ See [[relationships]] for cross-reference map.
 |---------|----------------|---------|
 | OpenAI | `src/lib/ai/client.ts` | Content generation, review replies |
 | Resend | `src/lib/email/resend.ts` | Failure notifications, expiring connections, token health |
-| QStash | `src/lib/qstash/client.ts` | Publish dispatch + webhook verification |
+| QStash | `src/lib/qstash/client.ts` | Food campaign job + webhook verification |
 | Upstash Redis | `src/lib/auth/rate-limit.ts` | Rate limiting |
 | Sharp | `src/lib/banner/render-server.ts` | Banner image processing |
 | Satori | `src/lib/banner/render-server.ts` | HTML-to-image rendering |

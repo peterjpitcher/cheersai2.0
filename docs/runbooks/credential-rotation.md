@@ -21,9 +21,7 @@ Triggered by:
 | OPENAI_API_KEY | Vercel env vars | Regenerate in OpenAI dashboard |
 | RESEND_API_KEY | Vercel env vars | Regenerate in Resend dashboard |
 | CRON_SECRET | Vercel env vars | Generate new random string |
-| ALERTS_SECRET | Vercel env vars | Generate new random string |
 | FACEBOOK_APP_SECRET | Vercel env vars | Regenerate in Meta developer console |
-| INSTAGRAM_APP_SECRET | Vercel env vars | Regenerate in Meta developer console |
 | GOOGLE_MY_BUSINESS_CLIENT_SECRET | Vercel env vars | Regenerate in Google Cloud console |
 | QSTASH_TOKEN | Vercel env vars | Regenerate in Upstash console |
 
@@ -111,18 +109,16 @@ started again.
 5. Redeploy
 6. Test: trigger any cron job (e.g., notify-expiring-connections) and verify it succeeds
 
-### CRON_SECRET / ALERTS_SECRET
+### CRON_SECRET
 
-1. Generate new secrets:
+1. Generate a new secret:
    ```bash
    openssl rand -hex 32  # for CRON_SECRET
-   openssl rand -hex 32  # for ALERTS_SECRET
    ```
 2. Update in Vercel env vars
 3. Update in Vercel Cron configuration (if cron jobs pass the secret as a header)
-4. Update in QStash message headers (if QStash passes CRON_SECRET)
-5. Redeploy
-6. Test: manually trigger a cron endpoint and verify 200 response
+4. Redeploy
+5. Test: manually trigger a cron endpoint and verify 200 response
 
 ### Third-Party API Keys (OpenAI, Resend, Meta, Google)
 
@@ -136,14 +132,14 @@ started again.
    - Meta: verify Facebook/Instagram connection health
    - Google: verify GBP connection health
 
-### QSTASH_TOKEN
+### UPSTASH_QSTASH_TOKEN
 
 1. Log in to Upstash console (https://console.upstash.com)
 2. Navigate to QStash > Settings
 3. Regenerate the token
-4. Update in Vercel: `QSTASH_TOKEN=<new_token>`
+4. Update in Vercel: `UPSTASH_QSTASH_TOKEN=<new_token>`
 5. Redeploy
-6. Test: schedule a test publish and verify QStash dispatch succeeds
+6. Test: check the next food campaign job run (`/api/cron/materialise-food-windows`) in the logs
 
 ## Emergency Rotation (Credential Leak)
 

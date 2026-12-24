@@ -9,7 +9,7 @@
 **Tech Stack:** Next.js 16 App Router + React 19, TypeScript strict, Supabase (Postgres + Storage), Vitest, Sharp (server image render), Luxon (timezone), react-hook-form + Zod (forms), Tailwind v4 (styling).
 
 **Spec:** [docs/superpowers/specs/2026-05-07-banner-overlay-consistency-design.md](../specs/2026-05-07-banner-overlay-consistency-design.md)
-**Adversarial review:** [tasks/codex-qa-review/2026-05-07-banner-overlay-consistency-adversarial-review.md](../../../tasks/codex-qa-review/2026-05-07-banner-overlay-consistency-adversarial-review.md)
+**Adversarial review:** [tasks/archive/codex-qa-review/2026-05-07-banner-overlay-consistency-adversarial-review.md](../../../tasks/archive/codex-qa-review/2026-05-07-banner-overlay-consistency-adversarial-review.md)
 
 ---
 

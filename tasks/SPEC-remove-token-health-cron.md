@@ -19,7 +19,7 @@ PR #105.
   QStash token in `.env.local`).
 - The `notifications` table holds no `connection_expired` or `connection_disconnected` rows, and
   this route is their only writer. That is not proof it never ran: until PR #109
-  (`tasks/SPEC-notification-insert-message.md`) the shared `insertNotification` helper never
+  (`tasks/archive/SPEC-notification-insert-message.md`) the shared `insertNotification` helper never
   inserted a row, and the route treated that as "already notified", so it could not have sent
   an alert or an email even when run.
 
@@ -78,4 +78,4 @@ in production.
 
 ## Update, 2026-09-26
 
-PR #111 scheduled this route nightly (02:00 UTC) twelve seconds after Peter approved its removal here, on a question that did not mention the risk. This change also removes that `vercel.json` entry and marks `tasks/SPEC-token-health-schedule.md` superseded. Reason: the nightly run would email offboarded brands and anyone who disconnected on purpose (the new Disconnect buttons) a reconnect notice every night for up to 30 days.
+PR #111 scheduled this route nightly (02:00 UTC) twelve seconds after Peter approved its removal here, on a question that did not mention the risk. This change also removes that `vercel.json` entry and marks `tasks/archive/SPEC-token-health-schedule.md` superseded. Reason: the nightly run would email offboarded brands and anyone who disconnected on purpose (the new Disconnect buttons) a reconnect notice every night for up to 30 days.

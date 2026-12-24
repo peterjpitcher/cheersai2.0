@@ -3,7 +3,7 @@
 **Date:** 2026-05-07
 **Author:** Brainstormed with Peter
 **Status:** Design approved (post-codex-qa-review), awaiting implementation plan
-**Adversarial review:** [tasks/codex-qa-review/story-series-*-findings.json](../../tasks/codex-qa-review) — applied 3 material findings (G1 weekly contradiction, G2 complete grep audit, G3 stale-client handling)
+**Adversarial review:** [tasks/archive/codex-qa-review/story-series-*-findings.json](../../tasks/archive/codex-qa-review) — applied 3 material findings (G1 weekly contradiction, G2 complete grep audit, G3 stale-client handling)
 
 ## Problem
 

@@ -101,8 +101,6 @@ section 5 of `docs/agent-reference.md`.
 
 | Path | Method | Auth | File |
 |------|--------|------|------|
-| `/api/webhooks/qstash-publish` | POST | QStash signature | `src/app/api/webhooks/qstash-publish/route.ts` |
-| `/api/webhooks/qstash-publish/failure` | POST | QStash signature | `src/app/api/webhooks/qstash-publish/failure/route.ts` |
 | `/api/webhooks/qstash-food-materialise` | POST | QStash signature | `src/app/api/webhooks/qstash-food-materialise/route.ts` |
 | `/api/stripe/webhook` | POST | Stripe signature (`STRIPE_WEBHOOK_SECRET`); not behind the login gate | `src/app/api/stripe/webhook/route.ts` |
 

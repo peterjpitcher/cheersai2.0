@@ -1,6 +1,6 @@
 # SPEC: New customer readiness (assisted paid launch, then self-serve)
 
-Status: v2, 2026-09-24. Revised after `tasks/REVIEW-SPEC-new-customer-readiness.md` (R01 to R19). Discovery only; no code changed.
+Status: v2, 2026-09-24. Revised after `tasks/archive/REVIEW-SPEC-new-customer-readiness.md` (R01 to R19). Discovery only; no code changed.
 
 ## 1. Verdict and baseline
 

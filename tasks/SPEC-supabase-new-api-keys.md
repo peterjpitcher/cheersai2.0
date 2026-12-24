@@ -113,7 +113,7 @@ The Supabase CLI (`db push`, `functions deploy`) and the Supabase MCP server sig
 
 Updated in steps 4 and 10: `CLAUDE.md` (environment list), `docs/agent-reference.md` section 6, `docs/architecture/relationships.md`, `docs/runbooks/credential-rotation.md` (its service role section describes regenerating a key that the legacy scheme cannot regenerate on its own), `README.md`, `.env.example`, `Obsidian/OJ-CheersAI2.0/Architecture/Overview.md`, and the comments in `supabase/config.toml`.
 
-Left as historical records: `HANDOFF.md`, `.planning/`, `docs/redesign-plan/`, `docs/publishing-consultant-report.md`, `docs/plans/`, `docs/superpowers/plans/`, `tasks/codex-qa-review/`, `tasks/banner-orchestration/`, `tasks/PLAN-multi-brand-PR1-foundation.md`, `tasks/SPEC-magic-link-resend.md`, `tasks/tournament-module-patterns.md`.
+Left as historical records: `HANDOFF.md`, `.planning/`, `docs/redesign-plan/`, `docs/publishing-consultant-report.md`, `docs/plans/`, `docs/superpowers/plans/`, `tasks/archive/codex-qa-review/`, `tasks/archive/banner-orchestration/`, `tasks/PLAN-multi-brand-PR1-foundation.md`, `tasks/archive/SPEC-magic-link-resend.md`, `tasks/archive/tournament-module-patterns.md`.
 
 ## Decisions
 
@@ -300,7 +300,7 @@ Rollback: re-activate them in the same place.
 
 ## Timeline
 
-The order matters more than the dates. The dates avoid Fridays, the weekday food test (it ends on Friday 16 October per `tasks/READOUT-weekday-food-queries.md`, and the Production switch waits until after it so its daily sync and optimiser runs are not disturbed), and the clock change on Sunday 25 October.
+The order matters more than the dates. The dates avoid Fridays, the weekday food test (it ends on Friday 16 October per `tasks/archive/READOUT-weekday-food-queries.md`, and the Production switch waits until after it so its daily sync and optimiser runs are not disturbed), and the clock change on Sunday 25 October.
 
 - Tue 29 Sep: this plan.
 - Thu 1 Oct: step 1. Mon 5 Oct: step 2. Tue 6 Oct: step 3. Wed 7 Oct: step 4.

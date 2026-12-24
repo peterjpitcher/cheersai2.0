@@ -3,7 +3,7 @@
 **Date:** 2026-04-10
 **Status:** Draft (v2 — updated after QA review)
 **Complexity:** L (7+ files, new scheduling algorithm, prompt changes, schema changes)
-**QA Report:** `tasks/codex-qa-review/2026-04-10-smart-scheduling-copy-codex-qa-report.md`
+**QA Report:** `tasks/archive/codex-qa-review/2026-04-10-smart-scheduling-copy-codex-qa-report.md`
 
 ## Problem
 

@@ -25,16 +25,13 @@ project: cheersai-2.0
 | Email client | `src/lib/email/resend.ts` | Shared `sendEmail()` function |
 | Failure notifications | `src/app/api/cron/notify-failures/route.ts` | Alert on publish failures |
 | Expiring connections | `src/app/api/cron/notify-expiring-connections/route.ts` | Token expiry warnings |
-| QStash failure webhook | `src/app/api/webhooks/qstash-publish/failure/route.ts` | Publish failure alerts |
 
-### QStash (Background Jobs)
+### QStash (food campaign job)
 
 | Consumer | File | Purpose |
 |----------|------|---------|
-| Publish dispatch | `src/lib/publishing/dispatch.ts` | Enqueue publish jobs |
-| Webhook handler | `src/app/api/webhooks/qstash-publish/route.ts` | Process publish jobs |
-| Failure handler | `src/app/api/webhooks/qstash-publish/failure/route.ts` | Handle failed jobs |
-| Scheduler | `src/app/api/cron/publish-scheduler/route.ts` | Dispatch due jobs |
+| Food cron | `src/app/api/cron/materialise-food-windows/route.ts` | Queues the weekly job |
+| Webhook | `src/app/api/webhooks/qstash-food-materialise/route.ts` | Runs it |
 
 ### Auth rate limits (Supabase)
 
@@ -54,7 +51,7 @@ project: cheersai-2.0
 Used across 20+ files for timezone-aware date handling. Key locations:
 - Planner (calendar, scheduling, content detail)
 - Create wizard
-- Scheduling library (materialise, conflicts, spread)
+- Scheduling library (conflicts, spread)
 - Analytics aggregations
 - Campaign time utilities
 - Cron jobs (purge-trash, publish scheduling)
@@ -103,11 +100,11 @@ Request
 
 | Feature | Tables | Integrations |
 |---------|--------|-------------|
-| Create | content_items, content_variants, media_assets | OpenAI, QStash |
+| Create | content_items, content_variants, media_assets | OpenAI |
 | Planner | content_items, content_variants, publish_jobs | Luxon |
 | Campaigns | campaigns, meta_campaigns, ad_sets, ads, meta_optimisation_* | Meta Graph API, OpenAI |
 | Tournaments | tournaments, tournament_fixtures, content_items | Sharp, Satori |
-| Publishing | publish_jobs, publish_attempts, content_items | QStash, Meta API, GBP API |
+| Publishing | publish_jobs, content_items | `publish-queue` edge function, Meta API |
 | Connections | social_connections, token_vault | OAuth (Meta, GBP) |
 | Reviews | gbp_reviews | OpenAI, GBP API |
 | Analytics | analytics_snapshots, gbp_daily_metrics | Meta API, GBP API |
@@ -127,10 +124,7 @@ Request
 | OPENAI_API_KEY | AI content generation |
 | RESEND_API_KEY / RESEND_FROM | Email notifications |
 | FACEBOOK_APP_SECRET | Meta OAuth |
-| INSTAGRAM_APP_SECRET / INSTAGRAM_APP_ID | Instagram OAuth |
-| INSTAGRAM_VERIFY_TOKEN | Instagram webhook verification |
 | GOOGLE_MY_BUSINESS_CLIENT_ID / SECRET | GBP OAuth |
-| ALERTS_SECRET | Internal alerts |
 | BOOKING_CONVERSION_INGEST_SECRET | Booking API |
 | UPSTASH_QSTASH_TOKEN | QStash dispatch |
 | UPSTASH_QSTASH_CURRENT/NEXT_SIGNING_KEY | QStash webhook verification |

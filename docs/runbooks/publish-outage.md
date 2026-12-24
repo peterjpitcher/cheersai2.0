@@ -3,7 +3,7 @@
 **Last updated:** 24 December 2026
 **Severity:** critical
 
-Facebook and Instagram posts are sent by the Supabase edge function `publish-queue`. Vercel Cron calls `/api/cron/publish-scheduler` every minute and that route invokes the function. QStash, `/api/webhooks/qstash-publish` and `src/lib/publishing/handler.ts` play no part. LinkedIn and Pinterest (`platform-send` cron) and Google (`google-posts` cron) are separate senders with their own job tables.
+Facebook and Instagram posts are sent by the Supabase edge function `publish-queue`. Vercel Cron calls `/api/cron/publish-scheduler` every minute and that route invokes the function. QStash plays no part. LinkedIn and Pinterest (`platform-send` cron) and Google (`google-posts` cron) are separate senders with their own job tables.
 
 A job in `publish_jobs` is `queued`, `in_progress`, `succeeded`, `failed` or `held`. There is no `platform` column: the platform is on `content_items`.
 

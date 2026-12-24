@@ -61,7 +61,7 @@ The brief also arrives with raw formatting (markdown headings, `\r\n`) and its o
 
 These come from a fixed template, not the AI (`src/lib/tournament/generate.ts:177`, `src/lib/tournament/screening.ts:83` and `:90`). In the 36 scheduled feed posts:
 
-- Ireland v Argentina (posts on 3 November) is still on the old template (`nations-screening-v2`) and says "the end of the match may be missed". That contradicts the 5 September decision to stay open while people are still watching (`tasks/SPEC-nations-late-screenings.md`).
+- Ireland v Argentina (posts on 3 November) is still on the old template (`nations-screening-v2`) and says "the end of the match may be missed". That contradicts the 5 September decision to stay open while people are still watching (`tasks/archive/SPEC-nations-late-screenings.md`).
 - All 18 Facebook posts carry a doubled call to action: "Book a table for this game:" with nothing after it, then "Book a table: link".
 - 6 have a run-on sentence, for example "...the end of the match may be missed Book a table for food and rugby."
 - All use 24-hour times ("kick-off 20:10", "Pub open 12:00 to 22:00").
@@ -92,7 +92,7 @@ Ordered by value. Size is rough build effort.
 ### Before 3 November
 
 1. **Rugby posts.** Rewrite the template in plain, friendly words: 12-hour times, one booking line, kick-off and closing wording that matches the 5 September decision, and a short hook per match. Fix the collapsed line breaks. Then regenerate every unpublished match post. Size: small.
-2. **Rugby volume.** Consider one round-up post per match day instead of one post per match (needs an owner decision; the three-days-before rule came from `tasks/SPEC-tournament-defaults.md`). Size: medium.
+2. **Rugby volume.** Consider one round-up post per match day instead of one post per match (needs an owner decision; the three-days-before rule came from `tasks/archive/SPEC-tournament-defaults.md`). Size: medium.
 
 ### The writing engine
 

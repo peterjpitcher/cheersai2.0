@@ -1,7 +1,7 @@
 # RUNBOOK: weekday food ads, The Anchor
 
 The one current source for this campaign (review finding F22). Where the brief
-(`tasks/ADS-weekday-food.md`), the plan (`tasks/PLAN-weekday-food-campaign.md`) or the approval
+(`tasks/archive/ADS-weekday-food.md`), the plan (`tasks/archive/PLAN-weekday-food-campaign.md`) or the approval
 page disagree with this file, this file wins. The approval page is the historical record of what
 the owner approved before the build; do not execute from it.
 
@@ -56,7 +56,7 @@ paused rewrite, which uses a campaign-level code.
 
 ## 3. Owner decisions after the independent review (10 September 2026)
 
-Review: `tasks/REVIEW-weekday-food-campaign-2026-09-10.md`.
+Review: `tasks/archive/REVIEW-weekday-food-campaign-2026-09-10.md`.
 
 | Finding | Decision |
 |---|---|
@@ -117,7 +117,7 @@ under-25s in the image. Owner decision: keep.
 | Food takings | Management app cash-up, `food_sales`, submitted sessions | Gross; the cross-check |
 | Staff tally | Paper sheet, photo each Monday | L2 or D4 = lunch or dinner table and people |
 
-Queries: `tasks/READOUT-weekday-food-queries.md` (use 2026-09-11 as the start date).
+Queries: `tasks/archive/READOUT-weekday-food-queries.md` (use 2026-09-11 as the start date).
 
 ## 5. Attribution rules (F11)
 
