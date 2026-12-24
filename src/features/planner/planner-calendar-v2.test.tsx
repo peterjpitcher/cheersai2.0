@@ -84,7 +84,10 @@ describe("<PlannerCalendar />", () => {
     );
 
     // Earlier days of the week show, but a post cannot be started on a day that has gone.
-    expect(screen.getByLabelText("Create post for 24 May")).toHaveAttribute("href", "/create?date=2026-05-24");
+    // One in the grid and one in the phone list, and both carry the date.
+    const links = screen.getAllByLabelText("Create post for 24 May");
+    expect(links).toHaveLength(2);
+    for (const link of links) expect(link).toHaveAttribute("href", "/create?date=2026-05-24");
     expect(screen.queryByLabelText("Create post for 18 May")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Create post for 4 May")).not.toBeInTheDocument();
   });

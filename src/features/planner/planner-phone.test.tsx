@@ -111,7 +111,7 @@ describe('planner on a phone', () => {
   it('has a touch sized add button for each day, and one for an empty period', () => {
     renderCalendar();
     const add = phone().getByRole('link', { name: 'Create post for 20 May' });
-    expect(add).toHaveAttribute('href', '/create');
+    expect(add).toHaveAttribute('href', '/create?date=2026-05-20');
     expect(add.className).toContain('size-11');
     cleanup();
 

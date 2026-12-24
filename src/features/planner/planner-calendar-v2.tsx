@@ -222,14 +222,16 @@ export function PlannerCalendar({
                     </span>
                   )}
                 </p>
-                <Link
-                  href="/create"
-                  aria-label={`Create post for ${date.toFormat('d LLLL')}`}
-                  className="flex size-11 shrink-0 items-center justify-center rounded-full"
-                  style={{ border: '1.5px dashed var(--c-line-2)', color: 'var(--c-ink-3)' }}
-                >
-                  <Plus className="size-4" aria-hidden="true" />
-                </Link>
+                {date >= now.startOf('day') && (
+                  <Link
+                    href={`/create?date=${date.toISODate()}`}
+                    aria-label={`Create post for ${date.toFormat('d LLLL')}`}
+                    className="flex size-11 shrink-0 items-center justify-center rounded-full"
+                    style={{ border: '1.5px dashed var(--c-line-2)', color: 'var(--c-ink-3)' }}
+                  >
+                    <Plus className="size-4" aria-hidden="true" />
+                  </Link>
+                )}
               </div>
               {!loading && dayItems.length === 0 && (
                 <p className="text-sm" style={{ color: 'var(--c-ink-3)' }}>Nothing planned today.</p>
