@@ -13,7 +13,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { classifyUrgency } from './routing';
+import { classifyUrgency, REPEATED_WARNING_CATEGORIES } from './routing';
 
 interface InsertNotificationParams {
   supabase: SupabaseClient; // service-role client
@@ -34,11 +34,20 @@ export type InsertNotificationResult =
   | { status: 'duplicate' }
   | { status: 'failed'; error: string };
 
+type WarningRow = { id: string; metadata: Record<string, unknown> | null };
+
+/** The notice's own facts, without what was done about the last occurrence. */
+function withoutOutcome(metadata: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(metadata).filter(([key]) => key !== 'solved' && !/^(operatorEmail|email)(At|Tries)?$/.test(key)));
+}
+
 /**
  * Insert a notification with correct schema columns and idempotency check.
  *
  * Idempotency: if resourceType and resourceId are provided, checks for an
  * existing notification with the same category + resource within the last 24h.
+ * A repeated warning that is still open is brought up to date instead of being
+ * stored again (and still counts as new once a day has passed).
  */
 export async function insertNotification(
   params: InsertNotificationParams,
@@ -46,26 +55,57 @@ export async function insertNotification(
   const { supabase, accountId, category, title, body, resourceType, resourceId } = params;
   const urgency = classifyUrgency(category);
 
+  const repeated = REPEATED_WARNING_CATEGORIES.has(category);
+
   // Idempotency: check if notification with same category + resource already exists in last 24h
   if (resourceType && resourceId) {
     const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const { data: existing, error: lookupError } = await supabase
       .from('notifications')
-      .select('id')
+      .select('id, metadata')
       .eq('account_id', accountId)
       .eq('category', category)
       .eq('resource_type', resourceType)
       .eq('resource_id', resourceId)
-      .gte('created_at', cutoff)
-      .limit(1);
+      .gte('created_at', cutoff);
 
     if (lookupError) {
       // Without the lookup a duplicate cannot be told from a new alert.
       return { status: 'failed', error: `Duplicate check failed: ${lookupError.message}` };
     }
 
-    if (existing && existing.length > 0) {
+    // A warning that was solved and has come back is news, however recent.
+    if ((existing as WarningRow[] | null)?.some((row) => !repeated || !row.metadata?.solved)) {
       return { status: 'duplicate' };
+    }
+  }
+
+  if (resourceType && resourceId && repeated) {
+    const { data: open, error: openError } = await supabase
+      .from('notifications')
+      .select('id, metadata')
+      .eq('account_id', accountId)
+      .eq('category', category)
+      .eq('resource_type', resourceType)
+      .eq('resource_id', resourceId)
+      .is('dismissed_at', null)
+      .limit(1);
+    if (openError) return { status: 'failed', error: `Duplicate check failed: ${openError.message}` };
+    const current = (open as WarningRow[] | null)?.[0];
+    if (current) {
+      const { error: updateError } = await supabase
+        .from('notifications')
+        .update({
+          title,
+          message: title,
+          body: body ?? null,
+          created_at: new Date().toISOString(),
+          // A solved warning that returns lights the badge and is emailed again.
+          ...(current.metadata?.solved ? { read_at: null, metadata: withoutOutcome(current.metadata) } : {}),
+        })
+        .eq('id', current.id)
+        .eq('account_id', accountId);
+      return updateError ? { status: 'failed', error: updateError.message } : { status: 'inserted' };
     }
   }
 

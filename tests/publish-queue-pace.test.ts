@@ -150,16 +150,18 @@ describe('a time-out before anything was published', () => {
     expect(db.tables.notifications!.map((row) => row.category)).toEqual(['story_publish_failed']);
   });
 
-  it('is not undone by an alert email that cannot be sent', async () => {
+  it('sends the operator no email for a failure the owner is told about by the app', async () => {
     const db = world([{ id: 'a' }]);
     publishToFacebook.mockRejectedValue(new Error('No'));
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(timeout()));
+    const fetched = vi.fn();
+    vi.stubGlobal('fetch', fetched);
     const config = { ...createDefaultConfig(), resendApiKey: 'k', resendFrom: 'a@b.test', alertEmail: 'c@d.test' };
     config.retries.maxAttempts = 1;
 
-    const result = await new Worker(config, db.client as never).processDueJobs('test');
+    await new Worker(config, db.client as never).processDueJobs('test');
 
-    expect(result.results?.[0]?.status).toBe('processed');
+    expect(jobOf(db, 'a').status).toBe('failed');
+    expect(fetched).not.toHaveBeenCalled();
   });
 });
 
@@ -258,5 +260,46 @@ describe('a result that will not save, when marking it unconfirmed fails too', (
     expect(jobOf(db, 'x').status).toBe('succeeded');
     expect(postOf(db, 'x').status).toBe('posted');
     expect(publishToFacebook).toHaveBeenCalledOnce();
+  });
+});
+
+describe('a story that hits a passing error', () => {
+  const story = (scheduledFor: string) =>
+    world([{ id: 's', job: { placement: 'story' }, content: { placement: 'story', scheduled_for: scheduledFor } }]);
+  const serverError = () =>
+    Object.assign(new Error('Meta had a problem'), { graph: { status: 500, message: 'unknown', code: 2, subcode: null } });
+
+  it('is tried again within seconds when nothing can have been created', async () => {
+    const db = story(NOW);
+    publishToFacebook.mockRejectedValue(serverError());
+
+    await run(db);
+
+    expect(jobOf(db, 's')).toMatchObject({ status: 'queued', next_attempt_at: '2026-10-25T12:00:45.000Z' });
+  });
+
+  it('is failed at once when the next try would be outside its window', async () => {
+    const db = story(new Date(Date.parse(NOW) - 9.5 * 60_000).toISOString());
+    publishToFacebook.mockRejectedValue(serverError());
+
+    await run(db);
+
+    // The ordinary final failure records when it happened.
+    expect(jobOf(db, 's')).toMatchObject({ status: 'failed', last_error: 'Meta had a problem', completed_at: expect.any(String) });
+  });
+
+  it('is never sent again when the publishing call itself gave no clear answer', async () => {
+    const db = story(NOW);
+    publishToFacebook.mockImplementation(async (request: ProviderPublishRequest) => {
+      await request.beforePublish?.({});
+      throw serverError();
+    });
+
+    await run(db);
+    vi.setSystemTime(Date.now() + 60_000);
+    await run(db);
+
+    expect(publishToFacebook).toHaveBeenCalledOnce();
+    expect(jobOf(db, 's').status).toBe('uncertain');
   });
 });

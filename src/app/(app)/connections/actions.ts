@@ -462,6 +462,8 @@ export async function updateConnectionMetadata(input: unknown) {
     account_id: accountId,
     category: "connection_metadata_updated",
     message,
+    // Routine: kept in the history, nothing to do.
+    read_at: new Date().toISOString(),
     metadata: {
       provider,
       metadataKey: key,

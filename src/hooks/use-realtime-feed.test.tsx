@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FeedEvent } from '@/types/notifications';
@@ -30,7 +30,7 @@ vi.mock('@/lib/supabase/client', () => ({
   })),
 }));
 
-import { useFailedPublishCount, useRealtimeFeed } from './use-realtime-feed';
+import { useRealtimeFeed } from './use-realtime-feed';
 
 describe('realtime feed hooks', () => {
   beforeEach(() => {
@@ -43,20 +43,6 @@ describe('realtime feed hooks', () => {
 
   afterEach(() => {
     cleanup();
-  });
-
-  it('keeps the initial failed count when websocket subscription is unavailable', () => {
-    mockSubscribe.mockImplementationOnce(() => {
-      throw new Error('WebSocket not available');
-    });
-
-    const { result, unmount } = renderHook(() => useFailedPublishCount('acc-1', 3));
-
-    expect(result.current).toBe(3);
-    expect(mockChannel).toHaveBeenCalledWith('failures:acc-1');
-
-    unmount();
-    expect(mockRemoveChannel).toHaveBeenCalledOnce();
   });
 
   it('keeps initial activity events when websocket subscription is unavailable', () => {
@@ -77,7 +63,38 @@ describe('realtime feed hooks', () => {
 
     const { result } = renderHook(() => useRealtimeFeed('acc-1', initialEvents));
 
-    expect(result.current).toEqual(initialEvents);
+    expect(result.current.events).toEqual(initialEvents);
     expect(mockChannel).toHaveBeenCalledWith('activity-feed:acc-1');
+  });
+
+  const event = (id: string): FeedEvent => ({
+    id,
+    type: 'publish_failure',
+    platform: null,
+    message: id,
+    timestamp: '2026-05-21T12:00:00.000Z',
+    category: 'publish_failed',
+    metadata: null,
+    resourceId: null,
+    readAt: null,
+  });
+
+  it('listens to the notifications table only', () => {
+    renderHook(() => useRealtimeFeed('acc-1', []));
+
+    const tables = mockOn.mock.calls.map((call) => (call as unknown as [string, { table: string }])[1].table);
+    expect(new Set(tables)).toEqual(new Set(['notifications']));
+  });
+
+  it('takes an item off at once, and follows a fresh list from the server', () => {
+    const { result, rerender } = renderHook(({ initial }) => useRealtimeFeed('acc-1', initial), {
+      initialProps: { initial: [event('a'), event('b')] },
+    });
+
+    act(() => result.current.remove('a'));
+    expect(result.current.events.map((item) => item.id)).toEqual(['b']);
+
+    rerender({ initial: [event('c')] });
+    expect(result.current.events.map((item) => item.id)).toEqual(['c']);
   });
 });

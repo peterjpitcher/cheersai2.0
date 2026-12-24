@@ -231,6 +231,27 @@ describe('the Facebook post decides', () => {
     expect(version(versionId)).toMatchObject({ state: 'skipped', hold_reason: reason });
   });
 
+  it('brings back a version skipped for a binned post once the post is due to go out again', async () => {
+    const { postId, versionId } = await prepare();
+    Object.assign(post(postId), { deleted_at: '2026-11-16T11:00:00.000Z' });
+    world.clock.set('2026-11-16T12:01:00.000Z');
+    await send();
+    expect(version(versionId).state).toBe('skipped');
+
+    Object.assign(post(postId), { deleted_at: null, status: 'scheduled', scheduled_for: '2026-11-17T12:00:00.000Z' });
+    await send();
+    expect(version(versionId)).toMatchObject({ state: 'pending', hold_reason: null });
+  });
+
+  it('leaves a version a person chose not to send', async () => {
+    const { postId, versionId } = await prepare();
+    Object.assign(version(versionId), { state: 'skipped', hold_reason: 'skipped_by_person' });
+    post(postId).status = 'scheduled';
+    post(postId).scheduled_for = '2026-11-17T12:00:00.000Z';
+    await send();
+    expect(version(versionId).state).toBe('skipped');
+  });
+
   it.each(['failed', 'posted', 'publishing'])('still sends when the Facebook post is %s (Google is independent)', async (status) => {
     const { postId, versionId } = await prepare();
     post(postId).status = status;
@@ -641,6 +662,22 @@ describe('finding out what happened to an uncertain send', () => {
     expect(creates()).toHaveLength(2);
     expect(version(versionId).state).toBe('uncertain');
     expect(alerts().filter((row) => row.category === 'google_post_unconfirmed')).toHaveLength(1);
+  });
+
+  it.each([
+    ['Google does not have it', () => listed([])],
+    ['it is still unclear', () => { throw new Error('socket hang up'); }],
+  ])('leaves a dismissed post alone when %s', async (_case, lookup) => {
+    const versionId = await uncertain();
+    version(versionId).hold_reason = 'skipped_by_person';
+    world.setGoogle(({ method }) => (method === 'GET' ? lookup() : json({ name: POST_NAME, state: 'PROCESSING' })));
+    world.clock.set('2026-11-17T12:11:00.000Z');
+
+    await send();
+
+    expect(creates()).toHaveLength(1);
+    expect(version(versionId)).toMatchObject({ state: 'uncertain', resend_count: 0 });
+    expect(alerts().filter((row) => row.category === 'google_post_unconfirmed')).toHaveLength(0);
   });
 
   it('treats a claim a crashed run left behind as uncertain, never re-sending it', async () => {

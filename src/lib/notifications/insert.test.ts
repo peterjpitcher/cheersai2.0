@@ -123,3 +123,69 @@ describe('insertNotification', () => {
     expect(table.rows).toHaveLength(0);
   });
 });
+
+describe('repeated warnings', () => {
+  const account = '6f1b1c1e-8c2a-4c47-9a53-1f2e3d4c5b6a';
+  const resource = '3c2b1a09-8f7e-4d6c-9b5a-4f3e2d1c0b9a';
+  const store = (table: InMemoryNotificationsTable, category: string, title: string) =>
+    insertNotification({
+      supabase: table as never, accountId: account, category, title, resourceType: 'campaign', resourceId: resource,
+    });
+
+  it('brings an open warning up to date a day later instead of raising another', async () => {
+    const table = new InMemoryNotificationsTable();
+    table.seed({
+      account_id: account, category: 'event_order_conflict', message: '2 posts', resource_type: 'campaign',
+      resource_id: resource, created_at: new Date(Date.now() - 25 * 3_600_000).toISOString(),
+    });
+
+    await store(table, 'event_order_conflict', '3 posts');
+
+    expect(table.rows).toHaveLength(1);
+    expect(table.rows[0]!.message).toBe('3 posts');
+  });
+});
+
+describe('a solved warning that comes back', () => {
+  const solved = (hoursAgo: number, extra: Record<string, unknown> = {}) => {
+    const table = new InMemoryNotificationsTable();
+    table.seed({
+      account_id: ACCOUNT_ID, category: 'capi_send_failed', message: 'Bookings are not reaching Meta', resource_type: 'account',
+      resource_id: ACCOUNT_ID, read_at: new Date().toISOString(), metadata: { solved: true, email: 'sent', emailAt: 'x', reason: 'token' },
+      created_at: new Date(Date.now() - hoursAgo * HOUR_MS).toISOString(), ...extra,
+    });
+    return table;
+  };
+  const raise = (table: InMemoryNotificationsTable) =>
+    insertNotification({
+      supabase: table as never, accountId: ACCOUNT_ID, category: 'capi_send_failed', title: 'Bookings are not reaching Meta',
+      resourceType: 'account', resourceId: ACCOUNT_ID,
+    });
+
+  it.each([2, 30])('counts as unread again after %i hours, without the old email record', async (hours) => {
+    const table = solved(hours);
+
+    await expect(raise(table)).resolves.toEqual({ status: 'inserted' });
+
+    expect(table.rows).toHaveLength(1);
+    expect(table.rows[0]!.read_at).toBeNull();
+    expect(table.rows[0]!.metadata).toEqual({ reason: 'token' });
+  });
+
+  it('is raised afresh when the solved one had been dismissed', async () => {
+    const table = solved(2, { dismissed_at: new Date().toISOString() });
+
+    await expect(raise(table)).resolves.toEqual({ status: 'inserted' });
+
+    expect(table.rows).toHaveLength(2);
+  });
+
+  it('leaves a warning that is still open as the owner left it', async () => {
+    const table = solved(30, { metadata: null });
+
+    await raise(table);
+
+    expect(table.rows).toHaveLength(1);
+    expect(table.rows[0]!.read_at).toBeTruthy();
+  });
+});

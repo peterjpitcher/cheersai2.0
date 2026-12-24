@@ -1,18 +1,18 @@
 import Link from "next/link";
 
-import { listPlannerNotifications } from "@/lib/planner/notifications";
+import { listNotificationHistory } from "@/lib/planner/notifications";
 import { mapCategoryToLevel } from "@/lib/planner/data";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ActivityCard, type PlannerActivityItem } from "@/features/planner/activity-feed";
 
 export default async function PlannerNotificationsPage() {
-  const notifications = await listPlannerNotifications();
+  const notifications = await listNotificationHistory();
 
   return (
     <div className="flex flex-col gap-6 h-full font-sans">
       <PageHeader
         title="Notification history"
-        description="Recent automation events, publish outcomes, and alerts. Entries drop off after 50 items."
+        description="Recent automation events, publish outcomes, and alerts. Dismissed items are kept. Entries drop off after 100 items."
         action={
           <Link
             href="/planner"

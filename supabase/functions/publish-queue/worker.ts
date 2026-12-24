@@ -671,6 +671,7 @@ export class PublishQueueWorker {
                 last_error: message,
                 next_attempt_at: spent ? null : nowIso,
                 updated_at: nowIso,
+                ...(spent ? { completed_at: nowIso } : {}),
             })
             .eq("id", job.id)
             .eq("status", "in_progress")
@@ -803,6 +804,7 @@ export class PublishQueueWorker {
                     error_message: UNCONFIRMED_MESSAGE,
                     last_error: null,
                     next_attempt_at: null,
+                    completed_at: nowIso,
                     provider_response: { send: { ...reference, stage: "unconfirmed" } },
                     updated_at: nowIso,
                 })
@@ -831,10 +833,6 @@ export class PublishQueueWorker {
             "publish_unconfirmed",
             `Did this post go out? We could not confirm a ${content.platform} ${content.placement}`,
             { jobId, contentId: content.id, platform: content.platform, placement: content.placement },
-        );
-        await this.sendEmailNotification(
-            `Publish unconfirmed on ${content.platform} (${content.placement})`,
-            `<p>We could not confirm whether content (${content.id}) reached <strong>${content.platform} ${content.placement}</strong>. It will not be sent again until the owner answers on the post.</p>`,
         );
         return true;
     }
@@ -1138,6 +1136,7 @@ export class PublishQueueWorker {
                         ? this.shortRetryDelayMs()
                         : this.getBackoffMinutes(attempt) * 60 * 1000)).toISOString(),
                 updated_at: nowIso,
+                ...(spent ? { completed_at: nowIso } : {}),
             })
             .eq("id", job.id)
             .eq("status", "in_progress");
@@ -1322,10 +1321,6 @@ export class PublishQueueWorker {
                 message: metadataResult.error,
                 retryable: false,
             });
-            await this.sendEmailNotification(
-                `Action needed: ${connection.provider} metadata missing`,
-                `<p>We could not publish <strong>${connection.provider}</strong> content because required metadata is missing.</p><p>${metadataResult.error}</p>`
-            );
             return;
         }
 
@@ -1457,7 +1452,8 @@ export class PublishQueueWorker {
                 graphError,
                 nowIso,
             });
-            const retryableInstagramStoryPublishError = this.isRetryableInstagramStoryPublishError(content, message, graphError, connectionAction);
+            const retryableStoryError = this.isRetryableStoryPublishError(content, message, graphError, connectionAction)
+                && this.withinStoryWindow(content, now);
 
             if (derivativeMissing) {
                 if (currentAttempt <= this.config.retries.maxVariantRetries) {
@@ -1481,15 +1477,10 @@ export class PublishQueueWorker {
                     retryable: false,
                     graphError,
                 });
-
-                await this.sendEmailNotification(
-                    `Publish failed on ${content.platform} (${content.placement})`,
-                    `<p>We attempted to publish content (${content.id}) to <strong>${content.platform} ${content.placement}</strong> but it failed.</p><p><strong>Error:</strong> ${message}</p>`
-                );
                 return;
             }
 
-            if (retryableInstagramStoryPublishError && currentAttempt <= this.config.retries.maxVariantRetries) {
+            if (retryableStoryError && currentAttempt <= this.config.retries.maxVariantRetries) {
                 await this.scheduleStoryPublishRetry({
                     job,
                     content,
@@ -1510,11 +1501,6 @@ export class PublishQueueWorker {
                 retryable: !connectionAction.needsAction && (connectionAction.retryable ?? true),
                 graphError,
             });
-
-            await this.sendEmailNotification(
-                `Publish failed on ${content.platform} (${content.placement})`,
-                `<p>We attempted to publish content (${content.id}) to <strong>${content.platform} ${content.placement}</strong> but it failed.</p><p><strong>Error:</strong> ${message}</p>`
-            );
 
             if (connectionAction.needsAction) {
                 await this.forceConnectionNeedsAction(connection, content.account_id, connectionAction.reason ?? message, nowIso);
@@ -2151,17 +2137,18 @@ export class PublishQueueWorker {
         );
     }
 
-    private isRetryableInstagramStoryPublishError(
+    /**
+     * A passing error that certainly created nothing. Only reached before the
+     * publish call, or when Meta refused it outright: an unclear answer is
+     * recorded as unconfirmed first.
+     */
+    private isRetryableStoryPublishError(
         content: ContentRow,
         message: string,
         graphError?: MetaGraphErrorDetails | null,
         connectionAction?: ConnectionFailureAction,
     ) {
-        if (content.platform !== "instagram" || content.placement !== "story") {
-            return false;
-        }
-
-        if (connectionAction?.needsAction) {
+        if (content.placement !== "story" || connectionAction?.needsAction) {
             return false;
         }
 
@@ -2170,6 +2157,13 @@ export class PublishQueueWorker {
             /\(code\s*9007\)/i.test(message) ||
             isRetryableMetaGraphFailure(graphError)
         );
+    }
+
+    /** Whether another try, seconds from now, would still be inside the story's window. */
+    private withinStoryWindow(content: ContentRow, now: Date) {
+        if (!content.scheduled_for) return true;
+        const deadline = Date.parse(content.scheduled_for) + this.config.retries.storyGraceMinutes * 60 * 1000;
+        return now.getTime() + this.shortRetryDelayMs() <= deadline;
     }
 
     private async scheduleStoryPublishRetry({
@@ -2211,7 +2205,7 @@ export class PublishQueueWorker {
         await this.insertNotification(
             content.account_id,
             "story_publish_retry",
-            "Retrying instagram story publish shortly",
+            `Retrying ${content.platform} story shortly`,
             this.withGraphMetadata({
                 jobId: job.id,
                 attempt,
@@ -2385,6 +2379,7 @@ export class PublishQueueWorker {
                 status: "failed",
                 last_error: message,
                 next_attempt_at: null,
+                completed_at: nowIso,
                 updated_at: nowIso,
             })
             .eq("id", jobId);
@@ -2563,6 +2558,10 @@ export class PublishQueueWorker {
                 category,
                 message,
                 metadata: metadata ?? null,
+                // A retry needs nothing doing: it is kept in the history, already read.
+                ...(category === "publish_retry" || category === "story_publish_retry"
+                    ? { read_at: new Date().toISOString() }
+                    : {}),
             });
 
         if (error) {
@@ -2594,6 +2593,7 @@ export class PublishQueueWorker {
                 error_message: message,
                 error_code: CONTENT_NOT_PUBLISHABLE_CODE,
                 next_attempt_at: null,
+                completed_at: nowIso,
                 updated_at: nowIso,
             })
             .eq("id", job.id);
@@ -2610,6 +2610,7 @@ export class PublishQueueWorker {
                 status: "failed",
                 last_error: "Content item missing",
                 next_attempt_at: null,
+                completed_at: nowIso,
                 updated_at: nowIso,
             })
             .eq("id", jobId);

@@ -2,14 +2,16 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { AlertTriangle, X } from 'lucide-react';
 
-import { useFailedPublishCount } from '@/hooks/use-realtime-feed';
+import { useNotificationRefresh } from '@/hooks/use-realtime-feed';
 import { Button } from '@/components/ui/button';
 
 interface AttentionNeededBannerProps {
   accountId: string;
-  initialCount: number;
+  /** Null when the failed posts could not be checked. */
+  initialCount: number | null;
 }
 
 /**
@@ -18,7 +20,10 @@ interface AttentionNeededBannerProps {
  * Dismissible per-session (useState, not localStorage).
  */
 export function AttentionNeededBanner({ accountId, initialCount }: AttentionNeededBannerProps) {
-  const count = useFailedPublishCount(accountId, initialCount);
+  const router = useRouter();
+  // The number is counted by the server; a new notice asks for it again.
+  useNotificationRefresh(accountId, () => router.refresh());
+  const count = initialCount;
   const [dismissed, setDismissed] = useState(false);
 
   if (count === 0 || dismissed) return null;
@@ -51,13 +56,13 @@ export function AttentionNeededBanner({ accountId, initialCount }: AttentionNeed
           className="text-[14px] font-medium leading-tight"
           style={{ color: 'var(--c-ink)' }}
         >
-          {count} post{count !== 1 ? 's' : ''} need{count === 1 ? 's' : ''} attention
+          {count === null ? 'We could not check for failed posts' : `${count} post${count !== 1 ? 's' : ''} need${count === 1 ? 's' : ''} attention`}
         </p>
         <p
           className="text-[13px] leading-tight mt-0.5"
           style={{ color: 'var(--c-ink-2)' }}
         >
-          Review and fix failed posts to keep your publishing on track.
+          {count === null ? 'Refresh the page to try again.' : 'Review and fix failed posts to keep your publishing on track.'}
         </p>
       </div>
 

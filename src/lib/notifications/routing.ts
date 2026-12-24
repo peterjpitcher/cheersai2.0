@@ -28,7 +28,11 @@ export type NotificationCategory =
   | 'platform_post_failed'
   | 'platform_post_unconfirmed'
   | 'platform_reconnect_needed'
-  | 'platform_post_held';
+  | 'platform_post_held'
+  | 'publish_held'
+  | 'publish_unconfirmed'
+  | 'capi_send_failed'
+  | 'post_results_stopped';
 
 type Urgency = 'urgent' | 'standard';
 
@@ -55,6 +59,15 @@ const EMAIL_CATEGORIES: ReadonlySet<string> = new Set([
   'connection_expired',
   'connection_disconnected',
   'connection_expiring', // email when <= 4 days per NOTIF-04
+]);
+
+/** Warnings that are checked again and again: an open one is updated, not raised again. */
+export const REPEATED_WARNING_CATEGORIES: ReadonlySet<string> = new Set([
+  'event_order_conflict',
+  'connection_expiring',
+  'connection_needs_action',
+  'capi_send_failed',
+  'post_results_stopped',
 ]);
 
 /**

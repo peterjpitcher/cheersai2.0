@@ -333,6 +333,14 @@ const CONNECTION_KINDS: ReadonlySet<PublishFailureKind> = new Set<PublishFailure
   "not_connected",
 ]);
 
+/** True when reconnecting the platform is what would put this failure right. */
+export function needsReconnecting(input: PublishFailureInput): boolean {
+  // LinkedIn and Pinterest reasons are already plain words, so they are read as written.
+  if (input.platform === "linkedin" || input.platform === "pinterest") return /reconnect|connection/i.test(input.error ?? "");
+  const failure = describePublishFailure(input);
+  return failure !== null && CONNECTION_KINDS.has(failure.kind);
+}
+
 /**
  * Why the worker marked a connection as needing reconnection. Its
  * connection_needs_action notification keeps Meta's text in metadata.reason.

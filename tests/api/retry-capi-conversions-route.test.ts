@@ -11,6 +11,9 @@ const { createServiceSupabaseClientMock, forwardToCapiMock, verifyCronAuthMock }
   verifyCronAuthMock: vi.fn(),
 }));
 
+const insertNotificationMock = vi.hoisted(() => vi.fn(async () => ({ status: 'inserted' })));
+vi.mock('@/lib/notifications/insert', () => ({ insertNotification: insertNotificationMock }));
+
 vi.mock('@/lib/supabase/service', () => ({
   createServiceSupabaseClient: createServiceSupabaseClientMock,
 }));
@@ -223,5 +226,35 @@ describe('retry-capi-conversions cron', () => {
     expect(bookingIds).toEqual(expect.arrayContaining(['B-1', 'B-2']));
     // Unconfigured rows stay retryable for when the pixel is set up.
     expect(captured.updates.map((u) => u.filters.find(([c]) => c === 'booking_id')?.[1])).toEqual(['B-1', 'B-2']);
+  });
+});
+
+describe('bookings Meta refuses', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    verifyCronAuthMock.mockReturnValue({ authorised: true });
+    createServiceSupabaseClientMock.mockReturnValue(
+      buildSupabaseMock([makeRow(), makeRow({ booking_id: 'TB-2', meta_event_id: 'TB-2' })], { updates: [] }),
+    );
+  });
+
+  it('tells the brand how many did not get through and fails the run when none did', async () => {
+    forwardToCapiMock.mockResolvedValue({ status: 'failed', error: 'Invalid OAuth access token' });
+
+    const response = await GET(makeRequest());
+
+    expect(response.status).toBe(500);
+    expect(insertNotificationMock).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: 'acc-1', category: 'capi_send_failed', title: 'Bookings not sent to Meta: 2' }),
+    );
+  });
+
+  it('passes the run when some got through, and says nothing for a skip', async () => {
+    forwardToCapiMock.mockResolvedValueOnce({ status: 'sent' }).mockResolvedValueOnce({ status: 'skipped', reason: 'not_configured' });
+
+    const response = await GET(makeRequest());
+
+    expect(response.status).toBe(200);
+    expect(insertNotificationMock).not.toHaveBeenCalled();
   });
 });

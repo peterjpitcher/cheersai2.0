@@ -1,8 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { DateTime } from 'luxon';
 
 import { env } from '@/env';
 import { logAdminEvent } from '@/lib/admin/audit';
+import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { sendEmail } from '@/lib/email/resend';
+import { readAll, readChunked } from '@/lib/supabase/paged';
 
 /**
  * Operator alerts: tell us (not the customer) when a brand keeps failing to
@@ -27,28 +30,47 @@ export async function alertRepeatedPublishFailures(
 ): Promise<OperatorAlertResult> {
   const cutoff = new Date(now.getTime() - WINDOW_MS).toISOString();
 
-  const { data: failedJobs, error: jobsError } = await service
-    .from('publish_jobs')
-    .select('content_item_id')
-    // A send that could not be confirmed counts too.
-    .in('status', ['failed', 'uncertain'])
-    .gt('updated_at', cutoff)
-    .returns<Array<{ content_item_id: string }>>();
-  if (jobsError) throw new Error(`publish_jobs lookup failed: ${jobsError.message}`);
+  type Failed = { content_item_id: string };
+  const jobs = await readAll<Failed>((from, to) =>
+    service
+      .from('publish_jobs')
+      .select('content_item_id')
+      // A send that could not be confirmed counts too.
+      .in('status', ['failed', 'uncertain'])
+      // When the sender failed it: a later edit of the row is not a new failure.
+      .gt('completed_at', cutoff)
+      .order('id')
+      .range(from, to),
+  );
+  if (jobs.error) throw new Error(`publish_jobs lookup failed: ${jobs.error.message}`);
 
-  const contentIds = [...new Set((failedJobs ?? []).map((job) => job.content_item_id))];
+  const sends = await readAll<Failed>((from, to) =>
+    service
+      .from('platform_send_jobs')
+      .select('content_item_id')
+      .in('state', ['failed', 'uncertain'])
+      .gt('updated_at', cutoff)
+      .order('id')
+      .range(from, to),
+  );
+  if (sends.error) throw new Error(`platform_send_jobs lookup failed: ${sends.error.message}`);
+  const google = await readAll<Failed>((from, to) =>
+    service.from('gbp_posts').select('content_item_id').eq('state', 'failed').gt('updated_at', cutoff).order('id').range(from, to),
+  );
+  if (google.error) throw new Error(`gbp_posts lookup failed: ${google.error.message}`);
+  const failures = [...jobs.data, ...sends.data, ...google.data];
+
+  const contentIds = [...new Set(failures.map((job) => job.content_item_id))];
   if (contentIds.length === 0) return { alerted: [], skipped: [] };
 
-  const { data: items, error: itemsError } = await service
-    .from('content_items')
-    .select('id, account_id')
-    .in('id', contentIds)
-    .returns<Array<{ id: string; account_id: string }>>();
+  const { data: items, error: itemsError } = await readChunked<{ id: string; account_id: string }>(contentIds, (chunk, from, to) =>
+    service.from('content_items').select('id, account_id').in('id', chunk).order('id').range(from, to),
+  );
   if (itemsError) throw new Error(`content_items lookup failed: ${itemsError.message}`);
 
-  const accountByContent = new Map((items ?? []).map((item) => [item.id, item.account_id]));
+  const accountByContent = new Map(items.map((item) => [item.id, item.account_id]));
   const failuresByAccount = new Map<string, number>();
-  for (const job of failedJobs ?? []) {
+  for (const job of failures) {
     const accountId = accountByContent.get(job.content_item_id);
     if (accountId) failuresByAccount.set(accountId, (failuresByAccount.get(accountId) ?? 0) + 1);
   }
@@ -90,6 +112,8 @@ export async function alertRepeatedPublishFailures(
 <p>Check the brand's connections and planner. You will not get another alert for this brand for 24 hours.</p>
 `.trim(),
       required: true,
+      // Sent before it is recorded, so a run that cannot record it must not send a second.
+      idempotencyKey: `operator-repeated-failures/${accountId}/${DateTime.fromJSDate(now, { zone: DEFAULT_TIMEZONE }).toISODate()}`,
     });
 
     await logAdminEvent({

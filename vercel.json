@@ -47,7 +47,7 @@
     },
     {
       "path": "/api/cron/notify-failures",
-      "schedule": "30 * * * *"
+      "schedule": "*/5 * * * *"
     },
     {
       "path": "/api/cron/refresh-platform-tokens",

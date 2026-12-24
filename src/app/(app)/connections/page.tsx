@@ -13,6 +13,7 @@ import { LinkedInConnectionCard } from "@/features/connections/linkedin-connecti
 import { PinterestConnectionCard } from "@/features/connections/pinterest-connection-card";
 import { AdAccountSetup } from "@/features/campaigns/AdAccountSetup";
 import { MetaConversionSetup } from "@/features/campaigns/MetaConversionSetup";
+import { MetaBookingsWarning } from "@/features/notifications/meta-bookings-warning";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { PanelError } from "@/components/layout/route-states";
 import { createLogger } from "@/lib/logging";
@@ -68,6 +69,12 @@ export default async function ConnectionsPage() {
             {features.pinterest ? <PinterestConnectionCard canManage={isOwner(ctx)} /> : null}
           </ConnectionCards>
         </section>
+
+        {features.paidAds ? (
+          <Suspense fallback={null}>
+            <MetaBookingsWarning />
+          </Suspense>
+        ) : null}
 
         {adStatusFailed ? <PanelError what="Your Meta Ads connection" /> : null}
 

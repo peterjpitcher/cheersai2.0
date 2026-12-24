@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { forwardBookingConversionToMetaCapi } from '@/lib/meta/conversions-api';
+import { insertNotification } from '@/lib/notifications/insert';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { verifyCronAuth } from '@/lib/security/cron-auth';
 import { createLogger } from '@/lib/logging';
@@ -110,6 +111,7 @@ async function handle(request: Request) {
   let sent = 0;
   let failed = 0;
   let skipped = 0;
+  const failedByAccount = new Map<string, number>();
 
   for (const row of rows) {
     const metaEventId = row.meta_event_id?.trim() || row.booking_id;
@@ -141,7 +143,10 @@ async function handle(request: Request) {
     });
 
     if (result.status === 'sent') sent++;
-    if (result.status === 'failed') failed++;
+    if (result.status === 'failed') {
+      failed++;
+      failedByAccount.set(row.account_id, (failedByAccount.get(row.account_id) ?? 0) + 1);
+    }
     if (result.status === 'skipped') skipped++;
 
     // 'not_configured' skips (missing pixel/token) and 'missing_match_keys' skips
@@ -175,7 +180,24 @@ async function handle(request: Request) {
     }
   }
 
-  return NextResponse.json({ attempted: rows.length, sent, failed, skipped });
+  for (const [accountId, count] of failedByAccount) {
+    const notice = await insertNotification({
+      supabase,
+      accountId,
+      category: 'capi_send_failed',
+      title: `Bookings not sent to Meta: ${count}`,
+      body: 'Meta refused them. Check the Conversions API token and pixel in Settings.',
+      resourceType: 'account',
+      resourceId: accountId,
+    });
+    if (notice.status === 'failed') {
+      console.error('[retry-capi-conversions] Could not store a notice', notice.error);
+    }
+  }
+
+  // Nothing getting through at all is a failed run, so it shows in Vercel.
+  const status = failed > 0 && sent === 0 ? 500 : 200;
+  return NextResponse.json({ attempted: rows.length, sent, failed, skipped }, { status });
 }
 
 export async function GET(request: Request) {

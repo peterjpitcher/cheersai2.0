@@ -14,7 +14,10 @@ vi.mock('@/env', () => ({
 }));
 vi.mock('@/lib/email/resend', () => ({ sendEmail }));
 vi.mock('@/lib/admin/audit', () => ({ logAdminEvent }));
-vi.mock('@/lib/supabase/service', () => ({ tryCreateServiceSupabaseClient: () => service.client }));
+vi.mock('@/lib/supabase/service', () => ({
+  tryCreateServiceSupabaseClient: () => service.client,
+  createServiceSupabaseClient: () => service.client,
+}));
 vi.mock('@/lib/notifications/operator-alerts', () => ({ alertRepeatedPublishFailures: vi.fn().mockResolvedValue({}) }));
 vi.mock('@/lib/auth/server', () => ({ requireAuthContext: auth }));
 
@@ -43,7 +46,7 @@ beforeEach(() => {
 describe.each(['uncertain', 'failed'])('an unconfirmed send stored as %s', (status) => {
   it('emails the owner the question once, not a failure notice', async () => {
     const db = filteringDb({
-      publish_jobs: [{ ...unconfirmedJob(status), updated_at: new Date().toISOString() }],
+      publish_jobs: [{ ...unconfirmedJob(status), updated_at: new Date().toISOString(), completed_at: new Date().toISOString() }],
       content_items: [{ id: 'content-1', account_id: 'acc-1', platform: 'facebook', placement: 'feed' }],
       accounts: [{ id: 'acc-1', email: 'owner@pub.test', display_name: 'Sam' }],
     });
@@ -54,14 +57,17 @@ describe.each(['uncertain', 'failed'])('an unconfirmed send stored as %s', (stat
     expect(response.status).toBe(200);
     expect(sendEmail).toHaveBeenCalledOnce();
     const email = sendEmail.mock.calls[0]![0] as { subject: string; html: string };
-    expect(email.subject).toBe('Did this post go out? Please check');
+    expect(email.subject).toBe('Did your Facebook post go out? Please check');
     expect(email.html).toContain('https://cheers.test/planner/content-1');
     expect(`${email.subject}${email.html}`).not.toMatch(/undefined|null|Invalid Date|NaN/);
-    expect(db.tables.notifications!.map((row) => row.category)).toEqual(['publish_failed_email_sent']);
+    expect(db.tables.notifications!.map((row) => row.category)).toEqual(['publish_unconfirmed']);
   });
 
   it('is in the list of posts needing attention', async () => {
-    auth.mockResolvedValue({ accountId: 'acc-1', supabase: filteringDb({ publish_jobs: [unconfirmedJob(status)] }).client });
+    const job = unconfirmedJob(status);
+    const db = filteringDb({ publish_jobs: [job], content_items: [{ ...job.content_items, account_id: 'acc-1' }] });
+    service.client = db.client;
+    auth.mockResolvedValue({ accountId: 'acc-1', supabase: db.client });
 
     const list = await listActiveFailedPosts();
 

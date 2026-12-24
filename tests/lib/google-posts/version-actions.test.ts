@@ -132,6 +132,25 @@ describe('Google version actions', () => {
     expect(await skipGoogleVersion({ contentId: skipped })).toEqual({ success: false, error: GOOGLE_VERSION_ACTION_MESSAGES.notSkippable });
   });
 
+  it('lets a person dismiss a post that was too late, unconfirmed or rejected, keeping what happened to it', async () => {
+    for (const [state, extra] of [
+      ['skipped', { hold_reason: 'too_late' }],
+      ['uncertain', { claimed_at: '2026-12-24T09:00:00.000Z' }],
+      ['sent', { google_state: 'REJECTED', google_post_name: 'posts/1', sent_at: '2026-12-24T09:00:00.000Z' }],
+    ] as const) {
+      const postId = addVersion(state, extra);
+      expect(await skipGoogleVersion({ contentId: postId })).toMatchObject({ success: true });
+      expect(row(postId)).toMatchObject({ state, hold_reason: 'skipped_by_person' });
+      expect(await skipGoogleVersion({ contentId: postId })).toEqual({ success: false, error: GOOGLE_VERSION_ACTION_MESSAGES.notSkippable });
+    }
+  });
+
+  it('forgets the old claim on a retry, so a second failure is a new one', async () => {
+    const failed = addVersion('failed', { claimed_at: '2026-12-24T09:00:00.000Z' });
+    await retryGoogleVersion({ contentId: failed });
+    expect(row(failed).claimed_at).toBeNull();
+  });
+
   it('retries only a failed version, with its attempts reset', async () => {
     const failed = addVersion('failed', { attempts: 5, last_error: 'Google refused this post.' });
     expect(await retryGoogleVersion({ contentId: failed })).toMatchObject({ success: true });

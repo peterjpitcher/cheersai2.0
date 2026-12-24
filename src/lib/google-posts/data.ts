@@ -15,6 +15,7 @@ import {
   type GoogleVersionRow,
   type GoogleVersionView,
 } from "@/lib/google-posts/model";
+import { DISMISSED_REASON, googleProblem } from "@/lib/google-posts/failed";
 import { deriveGoogleSummary, holdForWording } from "@/lib/google-posts/summary";
 
 function statusLine(row: GoogleVersionRow): string {
@@ -39,6 +40,11 @@ function statusLine(row: GoogleVersionRow): string {
     default:
       return "Google version.";
   }
+}
+
+/** Before it is sent, or to take a problem that cannot be retried off the failed list. */
+function canSkip(row: GoogleVersionRow): boolean {
+  return row.state === "pending" || row.state === "held" || googleProblem(row) !== null;
 }
 
 export function toGoogleVersionView(row: GoogleVersionRow): GoogleVersionView {
@@ -67,7 +73,7 @@ export function toGoogleVersionView(row: GoogleVersionRow): GoogleVersionView {
     lastError: row.state === "pending" || row.state === "held" ? null : row.last_error,
     canEdit: row.state === "pending" || row.state === "held",
     canRelease: row.state === "held",
-    canSkip: row.state === "pending" || row.state === "held" || row.state === "failed",
+    canSkip: canSkip(row),
     canRetry: row.state === "failed",
   };
 }
@@ -199,10 +205,12 @@ export async function skipGoogleVersion(
 ): Promise<GoogleVersionChange> {
   const row = await readRow(db, accountId, contentItemId);
   if (!row) return { success: false, error: GOOGLE_VERSION_ACTION_MESSAGES.notFound };
-  if (row.state !== "pending" && row.state !== "held" && row.state !== "failed") {
+  if (!canSkip(row)) {
     return { success: false, error: GOOGLE_VERSION_ACTION_MESSAGES.notSkippable };
   }
-  return change(db, accountId, row, { state: "skipped", hold_reason: "skipped_by_person", next_attempt_at: null });
+  // A post Google already has, or may have, keeps its state: only the question is closed.
+  if (row.state === "sent" || row.state === "uncertain") return change(db, accountId, row, { hold_reason: DISMISSED_REASON });
+  return change(db, accountId, row, { state: "skipped", hold_reason: DISMISSED_REASON, next_attempt_at: null });
 }
 
 /** A failed version back in the queue, with its attempts reset. Its time is unchanged. */
@@ -220,6 +228,8 @@ export async function retryGoogleVersion(
     attempts: 0,
     next_attempt_at: null,
     last_error: null,
+    // The next failure is a new one, timed from when it happens.
+    claimed_at: null,
   });
 }
 

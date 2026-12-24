@@ -6,6 +6,7 @@
  */
 
 export type Row = Record<string, unknown>;
+const ROW_CAP = 1000;
 type Operation = 'select' | 'update' | 'insert' | 'upsert' | 'delete';
 
 interface Failure {
@@ -31,12 +32,15 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
     let payload: Row | Row[] = {};
     let max = Number.POSITIVE_INFINITY;
     let start = 0;
+    let tooLong = false;
     const sorts: Array<[string, number]> = [];
 
     const run = (): { data: Row[] | null; error: { message: string; code?: string } | null } => {
       const failure = failures.find(
         (f) => f.table === table && f.operation === operation && f.times > 0 && (!f.when || f.when(payload as Row)),
       );
+      // A very long `in` list makes a request address the server refuses.
+      if (tooLong) return { data: null, error: { message: 'URI too long' } };
       if (failure) {
         failure.times -= 1;
         return { data: null, error: { message: 'connection reset', code: failure.code } };
@@ -45,13 +49,18 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
         return { data: null, error: { message: 'publish_jobs_status_check', code: '23514' } };
       }
       if (operation === 'insert' || operation === 'upsert') {
-        const added = (Array.isArray(payload) ? payload : [payload]).map((row) => ({ ...row }));
+        const added = (Array.isArray(payload) ? payload : [payload]).map((row) => ({
+          // What the database fills in for a notice.
+          ...(table === 'notifications' ? { id: `notice-${rows.length + 1}`, created_at: new Date().toISOString() } : {}),
+          ...row,
+        }));
         rows.push(...added);
         return { data: added, error: null };
       }
       const compare = (a: Row, b: Row) =>
         sorts.reduce((result, [column, way]) => result || way * String(a[column]).localeCompare(String(b[column])), 0);
-      const matched = rows.filter((row) => filters.every((filter) => filter(row))).sort(compare).slice(start, start + max);
+      // As the hosted database does: a read returns at most 1,000 rows.
+      const matched = rows.filter((row) => filters.every((filter) => filter(row))).sort(compare).slice(start, start + Math.min(max, ROW_CAP));
       if (operation === 'update') matched.forEach((row) => Object.assign(row, payload));
       if (operation === 'delete') matched.forEach((row) => rows.splice(rows.indexOf(row), 1));
       return { data: matched.map((row) => ({ ...row })), error: null };
@@ -93,7 +102,10 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
       return where((row) => (row[column] as Row | undefined)?.[key] === value);
     };
     builder.is = (column: string, value: unknown) => where((row) => (read(row, column) ?? null) === value);
-    builder.in = (column: string, values: unknown[]) => where((row) => values.includes(read(row, column)));
+    builder.in = (column: string, values: unknown[]) => {
+      tooLong ||= values.length > 100;
+      return where((row) => values.includes(read(row, column)));
+    };
     builder.lt = (column: string, value: string) => where((row) => Date.parse(String(row[column])) < Date.parse(value));
     builder.lte = (column: string, value: string) => where((row) => Date.parse(String(row[column])) <= Date.parse(value));
     builder.gt = (column: string, value: string) => where((row) => Date.parse(String(row[column])) > Date.parse(value));

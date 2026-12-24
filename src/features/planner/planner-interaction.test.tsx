@@ -7,7 +7,7 @@ import { render, screen, cleanup } from '@testing-library/react';
 
 // Mock the realtime hook used by the banner
 vi.mock('@/hooks/use-realtime-feed', () => ({
-  useFailedPublishCount: (_accountId: string, initial: number) => initial,
+  useNotificationRefresh: () => {},
 }));
 
 // Mock next/link to render a plain anchor
@@ -26,9 +26,16 @@ vi.mock('@/components/ui/button', () => ({
   },
 }));
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
+
 import { AttentionNeededBanner } from '@/features/planner/attention-needed-banner';
 
 describe('AttentionNeededBanner', () => {
+  it('says it could not check rather than showing nothing', () => {
+    render(<AttentionNeededBanner accountId="acc-1" initialCount={null} />);
+    expect(screen.getByText('We could not check for failed posts')).toBeTruthy();
+  });
+
   afterEach(() => {
     cleanup();
   });

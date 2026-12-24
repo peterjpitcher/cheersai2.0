@@ -153,6 +153,7 @@ describe('handleJob refuses content that may not be published', () => {
       attempt: 0,
       error_code: CONTENT_NOT_PUBLISHABLE_CODE,
       next_attempt_at: null,
+      completed_at: expect.any(String),
     });
     expect(refusal?.payload.error_message).toMatch(/still a draft/);
     expect(refusal?.payload.last_error).toBe(refusal?.payload.error_message);

@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 
 import { createBrowserSupabaseClient } from '@/lib/supabase/client';
-import type { FeedEvent, NotificationRow, PublishJobRow } from '@/types/notifications';
+import type { FeedEvent, NotificationRow } from '@/types/notifications';
 
 const MAX_FEED_ITEMS = 50;
 type BrowserSupabaseClient = ReturnType<typeof createBrowserSupabaseClient>;
@@ -14,50 +14,7 @@ type RealtimeChannel = ReturnType<BrowserSupabaseClient['channel']>;
 // Helpers: map Realtime payloads to FeedEvent
 // ---------------------------------------------------------------------------
 
-function mapPublishJobToFeedEvent(
-  payload: RealtimePostgresChangesPayload<PublishJobRow>,
-): FeedEvent | null {
-  const row = payload.new as PublishJobRow | undefined;
-  if (!row) return null;
-
-  const status = row.status;
-  let type: FeedEvent['type'];
-
-  if (status === 'published') {
-    type = 'publish_success';
-  } else if (status === 'failed') {
-    type = 'publish_failure';
-  } else {
-    // Skip intermediate states like 'queued', 'publishing'
-    return null;
-  }
-
-  const platformLabel = row.platform
-    ? row.platform.charAt(0).toUpperCase() + row.platform.slice(1)
-    : 'Unknown';
-
-  const message =
-    type === 'publish_success'
-      ? `Post published to ${platformLabel}`
-      : `Post failed on ${platformLabel}`;
-
-  return {
-    id: `pj-${row.id}-${row.updated_at}`,
-    type,
-    platform: row.platform,
-    message,
-    timestamp: row.updated_at,
-    category: type === 'publish_success' ? 'publish_success' : 'publish_failed',
-    metadata: { contentItemId: row.content_item_id, errorMessage: row.error_message ?? row.last_error ?? null },
-    resourceId: row.content_item_id,
-    readAt: null,
-  };
-}
-
-function mapNotificationToFeedEvent(
-  payload: RealtimePostgresChangesPayload<NotificationRow>,
-): FeedEvent | null {
-  const row = payload.new as NotificationRow | undefined;
+function mapNotificationRow(row: NotificationRow): FeedEvent | null {
   if (!row) return null;
 
   return {
@@ -100,114 +57,65 @@ function removeChannelSafely(
 // Hook: useRealtimeFeed
 // ---------------------------------------------------------------------------
 
+/** Calls `onRow` for each notification stored or updated for the account. */
+function useNotificationChanges(accountId: string, channelName: string, onRow: (row: NotificationRow) => void): void {
+  const handler = useRef(onRow);
+  useEffect(() => {
+    handler.current = onRow;
+  });
+
+  useEffect(() => {
+    const supabase = createBrowserSupabaseClient();
+    const channel = supabase.channel(`${channelName}:${accountId}`);
+    for (const event of ['INSERT', 'UPDATE'] as const) {
+      channel.on<NotificationRow>(
+        'postgres_changes',
+        { event: event as 'INSERT', schema: 'public', table: 'notifications', filter: `account_id=eq.${accountId}` },
+        (payload: RealtimePostgresChangesPayload<NotificationRow>) => {
+          const row = payload.new as NotificationRow | undefined;
+          if (row?.id) handler.current(row);
+        },
+      );
+    }
+
+    const subscribedChannel = subscribeSafely(channel);
+
+    return () => {
+      removeChannelSafely(supabase, subscribedChannel ?? channel);
+    };
+  }, [accountId, channelName]);
+}
+
 /**
- * Subscribes to Supabase Realtime for publish_jobs and notifications changes
- * scoped to a single account. Prepends new events to the feed, capped at 50.
+ * The activity feed: the server's list, kept up to date from the notifications
+ * table. `remove` takes an item off at once.
  */
 export function useRealtimeFeed(
   accountId: string,
   initialEvents: FeedEvent[],
-): FeedEvent[] {
+): { events: FeedEvent[]; remove: (id: string) => void } {
   const [events, setEvents] = useState<FeedEvent[]>(initialEvents);
-  const accountIdRef = useRef(accountId);
-  useEffect(() => {
-    accountIdRef.current = accountId;
-  }, [accountId]);
+  const [seen, setSeen] = useState(() => JSON.stringify(initialEvents));
+  // A fresh list from the server replaces what is held.
+  const incoming = JSON.stringify(initialEvents);
+  if (incoming !== seen) {
+    setSeen(incoming);
+    setEvents(initialEvents);
+  }
 
-  useEffect(() => {
-    const supabase = createBrowserSupabaseClient();
+  useNotificationChanges(accountId, 'activity-feed', (row) => {
+    setEvents((prev) => {
+      const without = prev.filter((item) => item.id !== row.id);
+      const event = mapNotificationRow(row);
+      return event && !row.dismissed_at ? [event, ...without].slice(0, MAX_FEED_ITEMS) : without;
+    });
+  });
 
-    const channel = supabase
-      .channel(`activity-feed:${accountId}`)
-      .on<PublishJobRow>(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'publish_jobs',
-          filter: `account_id=eq.${accountId}`,
-        },
-        (payload) => {
-          const event = mapPublishJobToFeedEvent(payload);
-          if (event) {
-            setEvents((prev) => [event, ...prev].slice(0, MAX_FEED_ITEMS));
-          }
-        },
-      )
-      .on<NotificationRow>(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'notifications',
-          filter: `account_id=eq.${accountId}`,
-        },
-        (payload) => {
-          const event = mapNotificationToFeedEvent(payload);
-          if (event) {
-            setEvents((prev) => [event, ...prev].slice(0, MAX_FEED_ITEMS));
-          }
-        },
-      );
-
-    const subscribedChannel = subscribeSafely(channel);
-
-    return () => {
-      removeChannelSafely(supabase, subscribedChannel ?? channel);
-    };
-  }, [accountId]);
-
-  return events;
+  const remove = useCallback((id: string) => setEvents((prev) => prev.filter((item) => item.id !== id)), []);
+  return { events, remove };
 }
 
-// ---------------------------------------------------------------------------
-// Hook: useFailedPublishCount
-// ---------------------------------------------------------------------------
-
-/**
- * Tracks the count of failed publish jobs in realtime via Supabase Realtime.
- * Increments when a job transitions to 'failed', decrements when it leaves 'failed'.
- */
-export function useFailedPublishCount(
-  accountId: string,
-  initialCount: number,
-): number {
-  const [count, setCount] = useState(initialCount);
-
-  useEffect(() => {
-    const supabase = createBrowserSupabaseClient();
-
-    const channel = supabase
-      .channel(`failures:${accountId}`)
-      .on<PublishJobRow>(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'publish_jobs',
-          filter: `account_id=eq.${accountId}`,
-        },
-        (payload) => {
-          const newRow = payload.new as PublishJobRow | undefined;
-          const oldRow = payload.old as Partial<PublishJobRow> | undefined;
-
-          const oldWasActiveFailed = oldRow?.status === 'failed' && !oldRow.resolved_at;
-          const newIsActiveFailed = newRow?.status === 'failed' && !newRow.resolved_at;
-
-          if (newIsActiveFailed && !oldWasActiveFailed) {
-            setCount((prev) => prev + 1);
-          } else if (oldWasActiveFailed && !newIsActiveFailed) {
-            setCount((prev) => Math.max(0, prev - 1));
-          }
-        },
-      );
-
-    const subscribedChannel = subscribeSafely(channel);
-
-    return () => {
-      removeChannelSafely(supabase, subscribedChannel ?? channel);
-    };
-  }, [accountId]);
-
-  return count;
+/** Runs `onChange` when anything is stored or updated in the account's notifications. */
+export function useNotificationRefresh(accountId: string, onChange: () => void): void {
+  useNotificationChanges(accountId, 'notification-refresh', onChange);
 }

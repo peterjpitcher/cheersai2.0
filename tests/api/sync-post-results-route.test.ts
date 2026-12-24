@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   tryCreateServiceSupabaseClient: vi.fn(),
   loadConnectedAccounts: vi.fn(),
   syncAccountPostResults: vi.fn(),
+  insertNotification: vi.fn(async () => ({ status: 'inserted' })),
+  clearPostResultsNotices: vi.fn(async () => {}),
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
@@ -18,16 +20,31 @@ vi.mock('@/lib/analytics/post-results', () => ({
 }));
 vi.mock('@/lib/analytics/post-results-token', () => ({ tokenForPlatform: vi.fn() }));
 vi.mock('@/lib/meta/graph', () => ({ getMetaGraphApiBase: () => 'https://graph.facebook.com/v24.0' }));
+vi.mock('@/lib/notifications/resolve', () => ({ clearPostResultsNotices: mocks.clearPostResultsNotices }));
+vi.mock('@/lib/notifications/insert', () => ({ insertNotification: mocks.insertNotification }));
 vi.mock('@/lib/logging', () => ({ createLogger: () => mocks.logger }));
 
 import { GET } from '@/app/api/cron/sync-post-results/route';
+
+// Answers the one lookup the route makes: the brand's connection for a platform.
+const database = {
+  from: () => {
+    const filters: Record<string, string> = {};
+    const query = {
+      select: () => query,
+      eq: (column: string, value: string) => ((filters[column] = value), query),
+      maybeSingle: async () => ({ data: { id: `${filters.account_id}-${filters.provider}` }, error: null }),
+    };
+    return query;
+  },
+};
 
 const request = (): Request => new Request('https://cheers.example.com/api/cron/sync-post-results');
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.verifyCronAuth.mockReturnValue({ authorised: true });
-  mocks.tryCreateServiceSupabaseClient.mockReturnValue({ service: true });
+  mocks.tryCreateServiceSupabaseClient.mockReturnValue(database);
   mocks.loadConnectedAccounts.mockResolvedValue(['acc-1', 'acc-2']);
   mocks.syncAccountPostResults.mockResolvedValue({ posts: 4, written: 3, skipped: 1, refused: {} });
 });
@@ -44,7 +61,7 @@ describe('sync-post-results cron', () => {
     const response = await GET(request());
     expect(response.status).toBe(200);
     expect(mocks.syncAccountPostResults).toHaveBeenCalledTimes(2);
-    expect(mocks.syncAccountPostResults).toHaveBeenCalledWith({ db: { service: true }, accountId: 'acc-1' }, expect.objectContaining({ tokenFor: expect.any(Function) }));
+    expect(mocks.syncAccountPostResults).toHaveBeenCalledWith({ db: database, accountId: 'acc-1' }, expect.objectContaining({ tokenFor: expect.any(Function) }));
     expect(await response.json()).toEqual({ brands: 2, posts: 8, written: 6, skipped: 2, failures: 0 });
   });
 
@@ -60,6 +77,29 @@ describe('sync-post-results cron', () => {
     expect(response.status).toBe(500);
     expect(mocks.syncAccountPostResults).toHaveBeenCalledTimes(2);
     expect(await response.json()).toMatchObject({ brands: 1, failures: 1 });
+  });
+
+  it('says so in the app and fails the run when Meta no longer accepts the token', async () => {
+    mocks.syncAccountPostResults.mockResolvedValueOnce({ posts: 2, written: 0, skipped: 2, refused: {}, deadTokens: ['facebook'] });
+
+    const response = await GET(request());
+
+    expect(response.status).toBe(500);
+    expect(mocks.insertNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: 'acc-1', category: 'post_results_stopped', title: 'Post results have stopped for Facebook' }),
+    );
+  });
+
+  it('keys that notice by the connection, and clears it once results are read again', async () => {
+    mocks.syncAccountPostResults.mockResolvedValueOnce({ posts: 2, written: 1, skipped: 1, refused: {}, deadTokens: ['facebook'], readPlatforms: ['instagram'] });
+
+    await GET(request());
+
+    expect(mocks.insertNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ resourceType: 'connection', resourceId: 'acc-1-facebook' }),
+    );
+    expect(mocks.clearPostResultsNotices).toHaveBeenCalledTimes(1);
+    expect(mocks.clearPostResultsNotices).toHaveBeenCalledWith(database, 'acc-1', 'acc-1-instagram');
   });
 
   it('fails the run when the connections cannot be read', async () => {

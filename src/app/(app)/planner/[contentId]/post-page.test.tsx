@@ -15,6 +15,16 @@ const getGooglePostSection = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/planner/data", () => ({ getPlannerContentDetail }));
 vi.mock("@/lib/auth/server", () => ({
   getCurrentUser: vi.fn().mockResolvedValue({ businessName: "The Test Arms" }),
+  requireAuthContext: vi.fn().mockResolvedValue({ accountId: "acc-1" }),
+}));
+// The job waiting to go, for the "retrying" and "on hold" notice.
+const waitingJob = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>> }));
+vi.mock("@/lib/supabase/service", () => ({
+  createServiceSupabaseClient: () => {
+    const query: Record<string, unknown> = { then: (done: (value: unknown) => unknown) => Promise.resolve({ data: waitingJob.rows }).then(done) };
+    for (const method of ["from", "select", "eq", "in", "limit"]) query[method] = () => query;
+    return query;
+  },
 }));
 // The "Did this post go out?" question reads the database and has its own tests.
 const UnconfirmedSendSection = vi.hoisted(() => vi.fn(async () => null));
@@ -116,7 +126,7 @@ describe("planner post page actions", () => {
   });
 
   it("offers Reconnect and Try again now on a failed post, with no second publish button in the footer", async () => {
-    await renderPage(makeDetail({ status: "failed", lastError: "Facebook rejected the post." }));
+    await renderPage(makeDetail({ status: "failed", lastError: "Error validating access token (code 190)" }));
 
     expect(screen.getByRole("link", { name: /Reconnect Facebook/ })).toHaveAttribute("href", "/connections");
     expect(screen.getByRole("button", { name: "Try again now" })).toBeInTheDocument();
@@ -192,6 +202,23 @@ describe("planner post page failure text", () => {
       ),
     ).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("Error validating access token");
+  });
+
+  it("does not show a post waiting for another try as failed", async () => {
+    waitingJob.rows = [{ status: "queued", next_attempt_at: "2026-10-03T13:05:00.000Z" }];
+    await renderPage(makeDetail({ status: "scheduled", lastError: "status=500 unknown error" }));
+
+    expect(screen.getByText(/^Retrying at .*14:05/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Reconnect/ })).toBeNull();
+    expect(document.body.textContent).not.toContain("accept this post");
+    expect(document.body.textContent).not.toContain("provider response");
+    waitingJob.rows = [];
+  });
+
+  it("offers no Reconnect for a failure that reconnecting would not fix", async () => {
+    await renderPage(makeDetail({ status: "failed", lastError: "Story missed its scheduled window" }));
+
+    expect(screen.queryByRole("link", { name: /Reconnect/ })).toBeNull();
   });
 
   it("keeps the wording of a billing hold", async () => {

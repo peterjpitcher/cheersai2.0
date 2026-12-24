@@ -416,6 +416,8 @@ async function reconcileUncertain(ctx: RunContext): Promise<void> {
     .select(GOOGLE_VERSION_COLUMNS)
     .eq("account_id", ctx.brand.accountId)
     .eq("state", "uncertain")
+    // One a person has dismissed is neither checked nor sent again.
+    .is("hold_reason", null)
     .lte("next_attempt_at", nowIso)
     .order("next_attempt_at", { ascending: true })
     .limit(3);
@@ -439,12 +441,14 @@ async function reconcileUncertain(ctx: RunContext): Promise<void> {
 
     if (found.ok && row.resend_count < 1) {
       // Nothing on Google after the grace period: exactly one more send is allowed.
-      const done = await transition(ctx, row, "uncertain", {
-        state: "pending",
-        resend_count: row.resend_count + 1,
-        next_attempt_at: null,
-        last_error: null,
-      });
+      const done = await transition(
+        ctx,
+        row,
+        "uncertain",
+        { state: "pending", resend_count: row.resend_count + 1, next_attempt_at: null, last_error: null },
+        // A dismissal saved while Google was being asked must stop the second send.
+        { unchangedSince: row.updated_at },
+      );
       if (done) ctx.summary.resent += 1;
       continue;
     }
@@ -468,6 +472,58 @@ interface DueVersion {
 }
 
 /** Which pending versions are due, after skipping those whose parent rules them out. */
+/**
+ * A version skipped because its Facebook post was binned or went back to draft
+ * returns once that post is due to go out again. A skip a person chose stays.
+ */
+async function reviveSkipped(ctx: RunContext): Promise<void> {
+  const { db } = ctx.deps;
+  const { data, error } = await db
+    .from("gbp_posts")
+    .select("id, content_item_id, scheduled_for")
+    .eq("account_id", ctx.brand.accountId)
+    .eq("state", "skipped")
+    .in("hold_reason", ["parent_removed", "parent_draft"])
+    .is("sent_at", null)
+    .limit(50);
+  if (error) {
+    ctx.summary.errors += 1;
+    return;
+  }
+  const rows = (data ?? []) as Array<{ id: string; content_item_id: string; scheduled_for: string | null }>;
+  if (!rows.length) return;
+  const { data: parents, error: parentError } = await db
+    .from("content_items")
+    .select("id, status, scheduled_for, deleted_at")
+    .eq("account_id", ctx.brand.accountId)
+    .in("id", rows.map((row) => row.content_item_id));
+  if (parentError) {
+    ctx.summary.errors += 1;
+    return;
+  }
+  const byId = new Map(((parents ?? []) as Array<ParentRow & { id: string }>).map((parent) => [parent.id, parent]));
+  const now = ctx.deps.now().getTime();
+  for (const row of rows) {
+    const parent = byId.get(row.content_item_id);
+    if (!parent || parent.deleted_at || !["scheduled", "queued"].includes(parent.status)) continue;
+    const time = effectiveTimeMs(row, parent);
+    if (time === null || time <= now) continue;
+    const { error: updateError } = await db
+      .from("gbp_posts")
+      .update({
+        state: "pending",
+        hold_reason: null,
+        last_error: null,
+        next_attempt_at: null,
+        updated_at: ctx.deps.now().toISOString(),
+      })
+      .eq("id", row.id)
+      .eq("account_id", ctx.brand.accountId)
+      .eq("state", "skipped");
+    if (updateError) ctx.summary.errors += 1;
+  }
+}
+
 async function findDue(ctx: RunContext): Promise<DueVersion[]> {
   const { db } = ctx.deps;
   const now = ctx.deps.now().getTime();
@@ -735,6 +791,7 @@ export async function sendDueVersions(
 
   await sweepStaleClaims(ctx);
   await reconcileUncertain(ctx);
+  await reviveSkipped(ctx);
 
   const due = await findDue(ctx);
   for (const item of due) {

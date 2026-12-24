@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createGraphGet,
   insightValue,
+  loadConnectedAccounts,
   loadPublishedPosts,
   PostResultsError,
   publishedLondonDate,
@@ -11,6 +12,7 @@ import {
   syncAccountPostResults,
   type GraphGet,
 } from '@/lib/analytics/post-results';
+import { filteringDb } from '../../helpers/filtering-db';
 
 const TOKEN = 'fixture-page-token';
 
@@ -134,7 +136,8 @@ function jobsDb(jobs: Row[], { upsertError = null as { message: string } | null 
     });
   }
   builder.select = vi.fn(() => builder);
-  builder.returns = vi.fn().mockResolvedValue({ data: jobs, error: null });
+  builder.order = vi.fn(() => builder);
+  builder.range = vi.fn().mockResolvedValue({ data: jobs, error: null });
   builder.upsert = vi.fn(async (row: Row, options: unknown) => {
     upserts.push({ row, options });
     return { error: upsertError };
@@ -186,7 +189,7 @@ describe('syncAccountPostResults', () => {
       { get: graph(answers), tokenFor: async () => TOKEN },
     );
 
-    expect(summary).toMatchObject({ posts: 2, written: 2, skipped: 0 });
+    expect(summary).toMatchObject({ posts: 2, written: 2, skipped: 0, readPlatforms: ['facebook', 'instagram'] });
     expect(summary.refused).toMatchObject({ post_media_view: 1, views: 1 });
     expect(upserts.map((upsert) => upsert.options)).toEqual([
       { onConflict: 'publish_job_id,platform,snapshot_date' },
@@ -235,5 +238,13 @@ describe('createGraphGet', () => {
 
     await expect(get('123_456/insights', { metric: 'post_media_view' }, TOKEN))
       .resolves.toEqual({ ok: false, status: 403, code: 10, message: 'Requires read_insights permission' });
+  });
+});
+
+describe('loadConnectedAccounts', () => {
+  it('reads every connection, past the first thousand', async () => {
+    const connections = Array.from({ length: 1200 }, (_, index) => ({ id: String(index).padStart(4, '0'), account_id: `acc-${index}`, provider: 'facebook' }));
+
+    expect(await loadConnectedAccounts(filteringDb({ social_connections: connections }).client as never)).toHaveLength(1200);
   });
 });
