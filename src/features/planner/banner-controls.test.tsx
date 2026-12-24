@@ -162,9 +162,7 @@ describe("<BannerControls />", () => {
     });
   });
 
-  it("keeps the overlay OFF when a post with no text is re-saved blank (regression)", async () => {
-    updatePlannerBannerConfigMock.mockResolvedValueOnce({});
-
+  it("writes nothing when a blank box is left, so a strip that is off stays off (regression)", () => {
     render(
       <BannerControls
         contentItemId="content-1"
@@ -176,16 +174,10 @@ describe("<BannerControls />", () => {
 
     const input = screen.getByLabelText("Custom overlay text");
     expect(input).toHaveValue("");
-    // Editing then blurring with no text must persist an explicit OFF, never
-    // re-enable the banner (the trap this fix closes).
     fireEvent.focus(input);
     fireEvent.blur(input);
 
-    await waitFor(() => {
-      expect(updatePlannerBannerConfigMock).toHaveBeenCalledWith(
-        expect.objectContaining({ enabled: false, textOverride: null }),
-      );
-    });
+    expect(updatePlannerBannerConfigMock).not.toHaveBeenCalled();
   });
 
   it("rejects invalid overlay text with a toast and does not persist", async () => {

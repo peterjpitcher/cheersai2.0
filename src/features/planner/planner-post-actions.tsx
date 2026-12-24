@@ -15,6 +15,7 @@ import {
 import { useToast } from "@/components/providers/toast-provider";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Button, type ButtonProps } from "@/components/ui/button";
+import { resendQuestion } from "@/features/planner/resend-question";
 
 /**
  * The live publish worker takes anything due within its five minute lead
@@ -35,6 +36,9 @@ interface PublishNowButtonProps {
   icon?: keyof typeof PUBLISH_ICONS;
   /** Asked before sending, for a post that may already be out. */
   confirmMessage?: string;
+  /** The confirm message asks about sending a second time, so a yes to it covers that. */
+  confirmResend?: boolean;
+  platformName?: string;
   /** Called once the request has been answered, sent or refused. */
   onSettled?: () => void;
 }
@@ -45,6 +49,8 @@ export function PublishNowButton({
   variant = "amber",
   icon = "play",
   confirmMessage,
+  confirmResend = false,
+  platformName = "the platform",
   onSettled,
 }: PublishNowButtonProps): React.JSX.Element {
   const router = useRouter();
@@ -54,9 +60,20 @@ export function PublishNowButton({
 
   const handleClick = async () => {
     if (confirmMessage && !(await confirm({ title: "Send it now?", description: confirmMessage, confirmLabel: "Send it now" }))) return;
+    send(confirmResend);
+  };
+
+  const send = (resend: boolean) => {
     startTransition(async () => {
       try {
-        const result = await publishPlannerContentNow({ contentId });
+        const result = await publishPlannerContentNow({ contentId, ...(resend ? { confirmResend: true } : {}) });
+
+        if ("needsResendConfirm" in result && result.needsResendConfirm) {
+          void confirm(resendQuestion(platformName, "Send it now")).then((yes) => {
+            if (yes) send(true);
+          });
+          return;
+        }
 
         if ("error" in result && typeof result.error === "string") {
           toast.error("Could not publish", { description: result.error });

@@ -84,7 +84,7 @@ export default async function PlannerContentPage({
     : null;
   // Only a scheduled post is going to go out by itself.
   const countdown =
-    detail.status === "scheduled" && detail.holdState !== "held" && scheduledLocal && scheduledLocal > DateTime.now()
+    detail.status === "scheduled" && !detail.holdState && scheduledLocal && scheduledLocal > DateTime.now()
       ? relativeCountdown(scheduledLocal)
       : null;
   // Placement first: a story made without a content type is stored as an instant post.

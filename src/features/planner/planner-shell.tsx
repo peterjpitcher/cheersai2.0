@@ -31,7 +31,12 @@ export interface PlannerShellProps {
   items: ContentItem[];
   /** Google posts as tiles, shown beside the content items. */
   googleItems?: ContentItem[];
+  /** The month the server read (yyyy-MM). */
   month?: string;
+  /** Today on the brand's clock when the server read it (yyyy-MM-dd). */
+  today?: string;
+  /** The posts could not be read, so an empty calendar means nothing. */
+  loadFailed?: boolean;
   initialView: 'cal' | 'list';
   initialShowImages: boolean;
   initialStatus?: string;
@@ -52,6 +57,8 @@ export function PlannerShell({
   items,
   googleItems,
   month,
+  today,
+  loadFailed = false,
   initialView,
   initialShowImages,
   initialStatus,
@@ -68,11 +75,18 @@ export function PlannerShell({
   const [view, setView] = useState<string>(initialView);
   const [showImages, setShowImages] = useState(initialShowImages);
   const businessName = useAuth()?.businessName;
-  const [displayedMonth, setDisplayedMonth] = useState<string | undefined>(month);
+  // The month asked for and not yet read. `param` is what the address says for it.
+  const [asked, setAsked] = useState<{ month: string | undefined; param: string | null } | null>(null);
 
-  useEffect(() => {
-    setDisplayedMonth(month);
-  }, [month]);
+  // A new read from the server answers whatever was asked for.
+  const readKey = `${month ?? ''}|${today ?? ''}`;
+  const [seenReadKey, setSeenReadKey] = useState(readKey);
+  if (seenReadKey !== readKey) {
+    setSeenReadKey(readKey);
+    setAsked(null);
+  }
+
+  const displayedMonth = asked ? asked.month : month;
 
   const activeDisplayMonth = useMemo(() => {
     const parsed = displayedMonth
@@ -88,12 +102,17 @@ export function PlannerShell({
   });
   // Once the owner changes them, a status left in the address must not come back.
   const filtersChanged = useRef(false);
-  const [isLoadingMonth, startMonthChange] = useTransition();
+  const [isPending, startMonthChange] = useTransition();
+  const isLoadingMonth = isPending || (asked !== null && asked.month !== month);
 
+  const [seenStatus, setSeenStatus] = useState(initialStatus);
+  if (seenStatus !== initialStatus) {
+    setSeenStatus(initialStatus);
+    if (initialStatus) setFilters((current) => ({ ...current, statuses: [initialStatus as PlannerStatusFilterValue] }));
+  }
+  // A status newly in the address is the address's own again.
   useEffect(() => {
-    if (!initialStatus) return;
-    filtersChanged.current = false;
-    setFilters((current) => ({ ...current, statuses: [initialStatus as PlannerStatusFilterValue] }));
+    if (initialStatus) filtersChanged.current = false;
   }, [initialStatus]);
 
   const buildHref = useCallback(
@@ -104,9 +123,12 @@ export function PlannerShell({
       if (next.images ?? showImages) params.delete('show_images');
       else params.set('show_images', 'false');
       if (filtersChanged.current) params.delete('status');
+      // An address written while a month loads must not put the old one back.
+      if (asked?.param) params.set('month', asked.param);
+      else if (asked) params.delete('month');
       return params;
     },
-    [searchParams, showImages, view],
+    [asked, searchParams, showImages, view],
   );
 
   const toPath = (params: URLSearchParams) => (params.size ? `/planner?${params.toString()}` : '/planner');
@@ -115,30 +137,37 @@ export function PlannerShell({
   // place, so nothing is read from the server again.
   const handleViewChange = useCallback(
     (newView: string) => {
+      // Writing the address while a month loads would cancel the change.
+      if (isLoadingMonth) return;
       setView(newView);
       window.history.replaceState(null, '', toPath(buildHref({ view: newView })));
     },
-    [buildHref],
+    [buildHref, isLoadingMonth],
   );
 
   const handleImageToggle = useCallback(() => {
+    if (isLoadingMonth) return;
     setShowImages(!showImages);
     window.history.replaceState(null, '', toPath(buildHref({ images: !showImages })));
-  }, [buildHref, showImages]);
+  }, [buildHref, isLoadingMonth, showImages]);
 
   const handleFiltersChange = useCallback(
     (next: PlannerFilters) => {
       setFilters(next);
       filtersChanged.current = true;
-      if (searchParams.has('status')) window.history.replaceState(null, '', toPath(buildHref({})));
+      if (!searchParams.has('status')) return;
+      const path = toPath(buildHref({}));
+      // Writing the address in place while a month loads would cancel the change.
+      if (isLoadingMonth) startMonthChange(() => router.replace(path, { scroll: false }));
+      else window.history.replaceState(null, '', path);
     },
-    [buildHref, searchParams],
+    [buildHref, isLoadingMonth, router, searchParams],
   );
 
   // Another month is another set of posts, so this one does go to the server.
   const handleMonthChange = useCallback(
     (newMonth: string) => {
-      setDisplayedMonth(newMonth);
+      setAsked({ month: newMonth, param: newMonth });
       const params = buildHref({});
       params.set('month', newMonth);
       startMonthChange(() => router.push(toPath(params), { scroll: false }));
@@ -149,9 +178,11 @@ export function PlannerShell({
   const handleTodayClick = useCallback(() => {
     const params = buildHref({});
     params.delete('month');
-    setDisplayedMonth(undefined);
+    const thisMonth = today?.slice(0, 7);
+    // Already showing it: nothing new will arrive, so nothing is waited for.
+    setAsked(thisMonth && thisMonth === month ? null : { month: thisMonth, param: null });
     startMonthChange(() => router.push(toPath(params), { scroll: false }));
-  }, [buildHref, router]);
+  }, [buildHref, month, router, today]);
 
   // Build summary line
   const summaryParts: string[] = [];
@@ -199,25 +230,27 @@ export function PlannerShell({
             />
           ) : null}
 
-          {/* Image toggle chip — only relevant in calendar view */}
-          {view !== 'list' && (
-            <ToggleChip
-              active={showImages}
-              onClick={handleImageToggle}
-              icon={Image}
-              className="max-md:min-h-11"
-            >
-              Images
-            </ToggleChip>
-          )}
+          <div className={`flex items-center gap-2${isLoadingMonth ? ' opacity-50' : ''}`} inert={isLoadingMonth}>
+            {/* Image toggle chip, only relevant in calendar view */}
+            {view !== 'list' && (
+              <ToggleChip
+                active={showImages}
+                onClick={handleImageToggle}
+                icon={Image}
+                className="max-md:min-h-11"
+              >
+                Images
+              </ToggleChip>
+            )}
 
-          {/* Calendar / Agenda segmented control */}
-          <Segmented
-            options={VIEW_OPTIONS}
-            value={view}
-            onChange={handleViewChange}
-            className="max-md:[&_button]:min-h-11"
-          />
+            {/* Calendar / Agenda segmented control */}
+            <Segmented
+              options={VIEW_OPTIONS}
+              value={view}
+              onChange={handleViewChange}
+              className="max-md:[&_button]:min-h-11"
+            />
+          </div>
 
           <Button variant="ghost" size="sm" className="max-md:min-h-11" asChild>
             <Link href="/planner/drafts">Drafts</Link>
@@ -262,6 +295,8 @@ export function PlannerShell({
             items={items}
             googleItems={googleItems}
             month={displayedMonth}
+            today={today}
+            loading={isLoadingMonth || loadFailed}
             showImages={showImages}
             initialStatus={initialStatus}
             onMonthChange={handleMonthChange}
@@ -273,6 +308,8 @@ export function PlannerShell({
             items={items}
             googleItems={googleItems}
             month={displayedMonth}
+            today={today}
+            loading={isLoadingMonth || loadFailed}
             onMonthChange={handleMonthChange}
             filters={filters}
             onFiltersChange={handleFiltersChange}

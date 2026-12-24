@@ -40,6 +40,25 @@ describe('publishNowFixture', () => {
     expect(db.tables.content_items![0]!.status).toBe('publishing');
   });
 
+  it('does not send again a post the owner chose to leave', async () => {
+    const db = filteringDb({
+      content_items: [
+        {
+          id: 'content-1', account_id: 'acc-1', status: 'failed', placement: 'feed', platform: 'facebook',
+          deleted_at: null, prompt_context: { source: 'tournament', tournament_fixture_id: 'f-1' },
+        },
+      ],
+      content_variants: [{ id: 'variant-1', content_item_id: 'content-1' }],
+      publish_jobs: [{ id: 'job-1', content_item_id: 'content-1', status: 'failed', error_code: 'SEND_UNCONFIRMED_LEFT' }],
+    });
+    context.value = { supabase: db.client, accountId: 'acc-1' };
+
+    await publishNowFixture('t-1', 'f-1');
+
+    expect(db.tables.publish_jobs).toEqual([expect.objectContaining({ status: 'failed' })]);
+    expect(db.tables.content_items![0]!.status).toBe('failed');
+  });
+
   it('re-arms the job already waiting, not an older failed one beside it', async () => {
     const db = filteringDb({
       content_items: [

@@ -34,6 +34,7 @@ import {
   assertEditable,
   claimForEdit,
   EDIT_REFUSALS,
+  isLeftUnconfirmedJob,
   EDITABLE_CONTENT_STATUSES,
   readPublishJobs,
   SENDING_JOB_STATUSES,
@@ -55,6 +56,7 @@ const BANNER_SAVE_FAILED = "We could not save the date strip settings. Please tr
 
 const approveSchema = z.object({
   contentId: z.string().uuid(),
+  confirmResend: z.boolean().optional(),
 });
 
 const dismissSchema = z.object({
@@ -102,12 +104,18 @@ const loadPlannerMediaLibrarySchema = z
 const updateBodySchema = z.object({
   contentId: z.string().uuid(),
   body: z.string().max(10_000, "Keep the post under 10k characters"),
+  /** The caption the owner started from: a save over a different one is refused. */
+  baseBody: z.string().optional(),
 });
+
+/** Line endings and outer space do not count as a change. */
+const comparableCaption = (value: string): string => value.replace(/\r\n/g, "\n").trim();
 
 const updateScheduleSchema = z.object({
   contentId: z.string().uuid(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Provide a date in YYYY-MM-DD format"),
   time: z.string().regex(/^\d{2}:\d{2}$/, "Provide a time in HH:MM format"),
+  confirmResend: z.boolean().optional(),
 });
 
 const createSchema = z.object({
@@ -117,7 +125,12 @@ const createSchema = z.object({
 
 const publishNowSchema = z.object({
   contentId: z.string().uuid(),
+  confirmResend: z.boolean().optional(),
 });
+
+/** Sent back with `needsResendConfirm`: the screen asks, then calls again with `confirmResend`. */
+const RESEND_REFUSAL =
+  "This post may already be out. Check the page first: sending it again will post it twice.";
 
 const PUBLISH_NOW_REFUSALS: Partial<Record<string, string>> = {
   draft: "Approve this draft before publishing it.",
@@ -311,7 +324,7 @@ function reservePlannerSlotOnSameDay({
 
 export async function approveDraftContent(payload: unknown) {
   const parsed = approveSchema.parse(payload);
-  const { contentId } = parsed;
+  const { contentId, confirmResend } = parsed;
   const { supabase, accountId, features } = await requireEntitledContext('publish');
 
   const { data: content, error } = await supabase
@@ -383,6 +396,9 @@ export async function approveDraftContent(payload: unknown) {
   const jobRefusal = assertEditable({ status: content.status, jobs });
   if (jobRefusal) {
     return { error: jobRefusal } as const;
+  }
+  if (!confirmResend && jobs.some(isLeftUnconfirmedJob)) {
+    return { error: RESEND_REFUSAL, needsResendConfirm: true } as const;
   }
   const target = jobToRearm(jobs);
 
@@ -1457,7 +1473,7 @@ export async function permanentlyDeleteAllTrashedPlannerContent(payload?: unknow
 }
 
 export async function updatePlannerContentBody(payload: unknown) {
-  const { contentId, body } = updateBodySchema.parse(payload);
+  const { contentId, body, baseBody } = updateBodySchema.parse(payload);
   const trimmedBody = body.trim();
 
   const { supabase, accountId } = await requireEntitledContext('create');
@@ -1491,6 +1507,21 @@ export async function updatePlannerContentBody(payload: unknown) {
   if (requiresBody && isMetaPlatform(content.platform)) {
     const [issue] = metaCaptionLimitIssues(content.platform, resolvedBody);
     if (issue) return { error: issue.message } as const;
+  }
+  if (requiresBody && baseBody !== undefined) {
+    const { data: stored, error: storedError } = await supabase
+      .from("content_variants")
+      .select("body")
+      .eq("content_item_id", contentId)
+      .maybeSingle<{ body: string | null }>();
+    if (storedError) {
+      throw storedError;
+    }
+    const currentBody = stored?.body ?? "";
+    const current = comparableCaption(currentBody);
+    if (current !== comparableCaption(baseBody) && current !== comparableCaption(resolvedBody)) {
+      return { error: "This caption was changed somewhere else, so yours was not saved.", currentBody } as const;
+    }
   }
   if (!(await claimForEdit(supabase, accountId, contentId))) {
     return { error: EDIT_REFUSALS.changed } as const;
@@ -1545,7 +1576,7 @@ export async function updatePlannerContentBody(payload: unknown) {
 }
 
 export async function updatePlannerContentSchedule(payload: unknown) {
-  const { contentId, date, time } = updateScheduleSchema.parse(payload);
+  const { contentId, date, time, confirmResend } = updateScheduleSchema.parse(payload);
   const { supabase, accountId, features } = await requireEntitledContext('publish');
 
   const { data: content, error: contentError } = await supabase
@@ -1710,6 +1741,10 @@ export async function updatePlannerContentSchedule(payload: unknown) {
     if (existingJobs.some((job) => SENT_JOB_STATUSES.includes(job.status))) {
       return { error: "This post has already been published." } as const;
     }
+    // A draft only moves, so it is asked about when it is approved.
+    if (!confirmResend && content.status !== "draft" && existingJobs.some(isLeftUnconfirmedJob)) {
+      return { error: RESEND_REFUSAL, needsResendConfirm: true } as const;
+    }
   }
 
   const contentUpdate: Record<string, unknown> = {
@@ -1855,7 +1890,7 @@ export async function publishPlannerContentNow(
 ): Promise<Awaited<ReturnType<typeof updatePlannerContentSchedule>> | { readonly error: string }> {
   // Delegates to updatePlannerContentSchedule, which checks the entitlement
   // again: this guard must run before the status read, not only after it.
-  const { contentId } = publishNowSchema.parse(payload);
+  const { contentId, confirmResend } = publishNowSchema.parse(payload);
   const { supabase, accountId } = await requireEntitledContext('publish');
 
   const { data: content, error: contentError } = await supabase
@@ -1905,7 +1940,7 @@ export async function publishPlannerContentNow(
     throw new Error(`Unable to work out the current time in ${timezone}.`);
   }
 
-  return updatePlannerContentSchedule({ contentId, date, time: target.toFormat("HH:mm") });
+  return updatePlannerContentSchedule({ contentId, date, time: target.toFormat("HH:mm"), confirmResend });
 }
 
 /**

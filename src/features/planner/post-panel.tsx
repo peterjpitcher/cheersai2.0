@@ -80,6 +80,9 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
   const [draft, setDraft] = useState<{ base: string; text: string } | null>(null);
   const [saved, setSaved] = useState<{ from: string; to: string } | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
+  /** The newer caption a save was refused for, until the owner chooses. */
+  const [theirs, setTheirs] = useState<string | null>(null);
+  const [isApproving, setIsApproving] = useState(false);
   const [isSaving, startSaving] = useTransition();
   const body = saved && saved.from === detail.body ? saved.to : detail.body;
   const untouched = !draft || draft.text === draft.base;
@@ -95,8 +98,11 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
   const persistCaption = async (): Promise<string | null> => {
     const trimmed = text.trim();
     if (!trimmed) return "Write something before saving.";
-    const result = await updatePlannerContentBody({ contentId: detail.id, body: trimmed });
-    if ("error" in result && result.error) return result.error;
+    const result = await updatePlannerContentBody({ contentId: detail.id, body: trimmed, baseBody: draft?.base ?? body });
+    if ("error" in result && result.error) {
+      if ("currentBody" in result && typeof result.currentBody === "string") setTheirs(result.currentBody);
+      return result.error;
+    }
     setSaved({ from: detail.body, to: trimmed });
     setDraft(null);
     return null;
@@ -133,6 +139,13 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
   // --- Strip on the picture -------------------------------------------
   const nowMinute = useNowMinute();
   const [bannerOverride, setBannerOverride] = useState<ResolvedConfig | null>(null);
+  // What was just set here gives way to the next read of the post.
+  const overridesKey = JSON.stringify(detail.bannerOverrides);
+  const [readOverridesKey, setReadOverridesKey] = useState(overridesKey);
+  if (readOverridesKey !== overridesKey) {
+    setReadOverridesKey(overridesKey);
+    setBannerOverride(null);
+  }
   const bannerConfig = bannerOverride ?? detail.bannerConfig;
   const bannerLabel = useMemo(() => {
     if (!bannerConfig.enabled) return null;
@@ -160,7 +173,7 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
   // unconfirmed send is only ever repeated by a button that warns first.
   const canPublishNow = canTransition(detail.status, "queued") && sendState !== "uncertain" && sendState !== "sent";
   const unsavedWarning = isDirty ? UNSAVED_PUBLISH_WARNING : undefined;
-  const leftUnconfirmed = detail.lastError === UNCONFIRMED_LEFT_MESSAGE;
+  const leftUnconfirmed = detail.leftUnconfirmed ?? detail.lastError === UNCONFIRMED_LEFT_MESSAGE;
   const failureText = publishFailureText({ error: detail.lastError, platform: detail.platform, placement: detail.placement });
   const offerReconnect = needsReconnecting({ error: detail.lastError, platform: detail.platform, placement: detail.placement });
   const resendWarning = leftUnconfirmed
@@ -168,7 +181,13 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
     : undefined;
 
   const mediaPlacement = resolveMediaPlacement({ placement: detail.placement });
-  const picturesUnread = detail.mediaIds.length > 0 && detail.media.length === 0;
+  const unshown = detail.unshownMedia ?? [];
+  const lost = detail.lostMediaCount ?? 0;
+  const picturesUnread =
+    detail.mediaUnread ?? (detail.mediaIds.length > 0 && detail.media.length === 0 && !unshown.length && !lost);
+  // What the editor starts with is what saving keeps, so it includes the pictures with no preview.
+  const known = new Map([...detail.media, ...unshown].map((media) => [media.id, media]));
+  const attached = detail.mediaIds.length ? detail.mediaIds.flatMap((id) => known.get(id) ?? []) : detail.media;
 
   const recovery = isFailed ? (
     <section className="space-y-3 rounded-[var(--r-xl)] border border-[var(--c-line-2)] bg-[var(--c-card-raised)] p-4 sm:p-6">
@@ -212,6 +231,8 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
             contentId={detail.id}
             label={leftUnconfirmed ? "Send it again" : "Try again now"}
             confirmMessage={[unsavedWarning, resendWarning].filter(Boolean).join(" ") || undefined}
+            confirmResend={leftUnconfirmed}
+            platformName={platformName}
             variant="secondary"
             icon="retry"
             onSettled={changed}
@@ -244,6 +265,7 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
       canEdit={isEditable}
       timezone={zone}
       channel={channel}
+      platformName={platformName}
       onSaved={changed}
     />
   );
@@ -266,11 +288,11 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
           {isEditable ? (
             <PlannerMediaSwapButton
               contentId={detail.id}
-              initialMedia={detail.media.map((media) => ({ id: media.id, mediaType: media.mediaType, fileName: media.fileName }))}
+              initialMedia={attached.map((media) => ({ id: media.id, mediaType: media.mediaType, fileName: media.fileName }))}
               placement={detail.placement}
               platform={detail.platform}
-              buttonLabel={detail.media.length > 0 ? "Edit media" : "Add media"}
-              ariaLabel={detail.media.length > 0 ? "Edit media" : "Add media"}
+              buttonLabel={attached.length > 0 ? "Edit media" : "Add media"}
+              ariaLabel={attached.length > 0 ? "Edit media" : "Add media"}
               buttonVariant="ghost"
               buttonSize="sm"
               className="max-md:min-h-11"
@@ -281,11 +303,25 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
             />
           ) : null}
         </div>
+        {!picturesUnread && unshown.length > 0 && (
+          <p role="status" className="text-sm text-[var(--c-ink-2)]">
+            {unshown.length === 1
+              ? "One picture could not be shown here. Saving keeps it on the post."
+              : `${unshown.length} pictures could not be shown here. Saving keeps them on the post.`}
+          </p>
+        )}
+        {!picturesUnread && lost > 0 && (
+          <p role="alert" className="text-sm text-[var(--c-claret)]">
+            {lost === 1
+              ? "A picture on this post is no longer in your library. Choose another one."
+              : `${lost} pictures on this post are no longer in your library. Choose others.`}
+          </p>
+        )}
         {picturesUnread ? (
           <p role="alert" className="text-sm text-[var(--c-claret)]">
             The pictures on this post could not be loaded. Reload the page to try again.
           </p>
-        ) : detail.media.length === 0 ? (
+        ) : attached.length === 0 && !lost ? (
           <p className="text-sm italic text-[var(--c-ink-3)]">No media attached.</p>
         ) : (
           detail.media.map((media) =>
@@ -317,6 +353,7 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
               className="max-md:min-h-11"
               icon={Pencil}
               aria-label="Edit caption"
+              disabled={isApproving}
               onClick={() => setDraft({ base: body, text: body })}
             >
               Edit
@@ -331,11 +368,12 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
               aria-label="Caption"
               value={text}
               onChange={(event) => {
+                if (isApproving) return;
                 setDraft({ base: untouched ? body : draft.base, text: event.target.value });
                 setCopyError(null);
               }}
               rows={8}
-              readOnly={!canEditCopy || isSaving}
+              readOnly={!canEditCopy || isSaving || isApproving}
               className="w-full resize-y rounded-md border border-[var(--c-line-2)] bg-[var(--c-card)] px-3 py-2 text-base leading-relaxed focus:outline-none focus:ring-2 focus:ring-[var(--c-orange)] md:text-sm"
             />
             {!canEditCopy && (
@@ -344,6 +382,42 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
               </p>
             )}
             {copyError && <p role="alert" className="text-sm text-[var(--c-claret)]">{copyError}</p>}
+            {theirs !== null && (
+              <div className="space-y-2 rounded-md border border-[var(--c-orange)] p-3">
+                <p className="text-xs font-medium">The newer text</p>
+                <p className="whitespace-pre-wrap break-words text-sm">{theirs}</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="max-md:min-h-11"
+                    onClick={() => {
+                      setSaved({ from: detail.body, to: theirs });
+                      setDraft(null);
+                      setTheirs(null);
+                      setCopyError(null);
+                      changed();
+                    }}
+                  >
+                    Use the newer text
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="max-md:min-h-11"
+                    onClick={() => {
+                      setDraft({ base: theirs, text });
+                      setTheirs(null);
+                      setCopyError(null);
+                    }}
+                  >
+                    Keep my text
+                  </Button>
+                </div>
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-[var(--c-ink-3)]">{text.length.toLocaleString("en-GB")} characters</span>
               <div className="flex gap-2">
@@ -355,8 +429,9 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
                   onClick={() => {
                     setDraft(null);
                     setCopyError(null);
+                    setTheirs(null);
                   }}
-                  disabled={isSaving}
+                  disabled={isSaving || isApproving}
                 >
                   Cancel
                 </Button>
@@ -366,7 +441,7 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
                   size="sm"
                   className="max-md:min-h-11"
                   onClick={handleSaveCaption}
-                  disabled={!canEditCopy || !isDirty || isSaving}
+                  disabled={!canEditCopy || !isDirty || isSaving || isApproving}
                 >
                   {isSaving ? "Saving…" : "Save caption"}
                 </Button>
@@ -391,6 +466,7 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
       overrides={detail.bannerOverrides}
       autoLabel={bannerLabel}
       onUpdate={setBannerOverride}
+      onChanged={changed}
     />
   ) : null;
 
@@ -400,6 +476,8 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
         contentId={detail.id}
         channel={channel}
         onSettled={changed}
+        onPendingChange={setIsApproving}
+        platformName={platformName}
         disableRefresh
         // A caption that could not be saved must not be approved in its old form.
         onBeforeApprove={async () => {
@@ -412,7 +490,7 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
 
   const publishNow =
     isEditable && canPublishNow && !isFailed ? (
-      <PublishNowButton contentId={detail.id} confirmMessage={unsavedWarning} onSettled={changed} />
+      <PublishNowButton contentId={detail.id} confirmMessage={unsavedWarning} platformName={platformName} onSettled={changed} />
     ) : null;
 
   if (inDrawer) {

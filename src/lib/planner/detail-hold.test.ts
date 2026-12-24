@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { getPlannerContentDetail } from "@/lib/planner/data";
 
-const row = vi.hoisted(() => ({ status: "scheduled", jobs: [] as unknown[] }));
+const row = vi.hoisted(() => ({ status: "scheduled", jobs: [] as unknown[], platform: "facebook" }));
+
+vi.mock("@/lib/platform-send/data", () => ({
+  listPlatformSendJobsForContent: async () => [{ contentItemId: "c-1", state: "uncertain", lastError: null }],
+}));
 
 vi.mock("@/lib/auth/server", () => ({
   requireAuthContext: async () => ({
@@ -12,7 +16,7 @@ vi.mock("@/lib/auth/server", () => ({
         const data =
           table === "content_items"
             ? {
-                id: "c-1", platform: "facebook", placement: "feed", status: row.status, scheduled_for: null,
+                id: "c-1", platform: row.platform, placement: "feed", status: row.status, scheduled_for: null,
                 campaigns: null, content_variants: null, publish_jobs: row.jobs,
               }
             : null;
@@ -39,5 +43,23 @@ describe("whether a post is shown as held or unconfirmed", () => {
     row.jobs = jobs as unknown[];
 
     expect((await getPlannerContentDetail("c-1"))?.holdState).toBe(expected);
+  });
+});
+
+describe("one post's send state", () => {
+  it("says a scheduled LinkedIn post could not be confirmed", async () => {
+    row.status = "scheduled";
+    row.jobs = [];
+    row.platform = "linkedin";
+
+    expect((await getPlannerContentDetail("c-1"))?.holdState).toBe("unconfirmed");
+    row.platform = "facebook";
+  });
+
+  it("says when a send was left unanswered", async () => {
+    row.status = "failed";
+    row.jobs = [{ status: "failed", error_code: "SEND_UNCONFIRMED_LEFT", updated_at: "2026-12-01T00:00:00Z" }];
+
+    expect((await getPlannerContentDetail("c-1"))?.leftUnconfirmed).toBe(true);
   });
 });

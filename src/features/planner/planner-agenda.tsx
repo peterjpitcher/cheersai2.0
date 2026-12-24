@@ -30,6 +30,10 @@ export interface PlannerAgendaProps {
   /** Google posts as rows, shown beside the content items. */
   googleItems?: ContentItem[];
   month?: string;
+  /** Today on the brand's clock, as the server read it (yyyy-MM-dd). */
+  today?: string;
+  /** The posts on screen are not the month's: nothing is said to be empty. */
+  loading?: boolean;
   statusFilter?: PlannerStatusFilterValue[];
   platformFilter?: CreatablePlatform[];
   onMonthChange?: (month: string) => void;
@@ -47,6 +51,8 @@ export function PlannerAgenda({
   items,
   googleItems,
   month,
+  today,
+  loading = false,
   statusFilter: initialStatuses = [],
   platformFilter: initialPlatforms = [],
   onMonthChange,
@@ -54,7 +60,10 @@ export function PlannerAgenda({
   onFiltersChange,
 }: PlannerAgendaProps): React.JSX.Element {
   const zone = useAuth()?.timezone ?? DEFAULT_TIMEZONE;
-  const now = useMemo(() => DateTime.now().setZone(zone), [zone]);
+  const now = useMemo(
+    () => (today ? DateTime.fromISO(today, { zone }) : DateTime.now().setZone(zone)),
+    [today, zone],
+  );
   const { monthStart, monthEnd } = useMemo(() => plannerRange(month, zone, now), [month, zone, now]);
   const [filters, setFilters] = usePlannerFilters(
     { statuses: initialStatuses, platforms: initialPlatforms },
@@ -140,7 +149,7 @@ export function PlannerAgenda({
     <div className="space-y-1">
       <PlannerToolbar monthStart={monthStart} onMonthChange={onMonthChange} filters={filters} onFiltersChange={setFilters} />
 
-      {dayGroups.length === 0 && (
+      {!loading && dayGroups.length === 0 && (
         <p className="py-16 text-center text-[15px]" style={{ color: 'var(--c-ink-3)' }}>
           {statusFilter.length || platformFilter.length
             ? 'Nothing matches these filters.'

@@ -144,7 +144,25 @@ describe('PlannerPage brand resolution', () => {
     const loader = findComponent(await PlannerPage({}), 'PlannerCalendarLoader');
     const render = loader!.type as (props: Record<string, unknown>) => Promise<AnyElement>;
 
-    expect(renderToStaticMarkup(await render(loader!.props))).toContain('Your posts could not be loaded');
+    const tree = await render(loader!.props);
+    expect(renderToStaticMarkup(tree)).toContain('Your posts could not be loaded');
+    // The planner stays, so an open post and what was typed in it are not lost.
+    expect(findComponent(tree, 'PlannerShell')?.props.loadFailed).toBe(true);
+  });
+
+  it("names the month and the day as the brand's clock has them", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-31T20:00:00.000Z'));
+    mocks.requireAuthContext.mockResolvedValue({ accountId: ACCOUNT_ID, role: 'owner', user: { timezone: 'Pacific/Auckland' } });
+
+    const loader = findComponent(await PlannerPage({}), 'PlannerCalendarLoader');
+    const render = loader!.type as (props: Record<string, unknown>) => Promise<AnyElement>;
+    const shellProps = findComponent(await render(loader!.props), 'PlannerShell')!.props;
+    vi.useRealTimers();
+
+    expect(loader!.props.displayMonth).toBe('January');
+    expect(loader!.props.dayLine).toBe('Friday 1 January');
+    expect(shellProps).toMatchObject({ month: '2027-01', today: '2027-01-01' });
   });
 });
 

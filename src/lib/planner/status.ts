@@ -43,10 +43,12 @@ const STORED: Record<string, DisplayStatus> = {
  * Which hold applies to a post in this state. An old job says nothing about a
  * post that has since gone out, so the post's own status decides.
  */
-export function holdFor(status: string, held: boolean, unconfirmed: boolean): SendHoldState | null {
+export function holdFor(status: string, held: boolean, unconfirmed: boolean, appSent = false): SendHoldState | null {
   const shown = STORED[status];
-  if (held && (shown === 'scheduled' || shown === 'queued')) return 'held';
-  if (unconfirmed && shown === 'publishing') return 'unconfirmed';
+  const waiting = shown === 'scheduled' || shown === 'queued';
+  if (held && waiting) return 'held';
+  // LinkedIn and Pinterest leave the post as it was: only their send job says.
+  if (unconfirmed && (shown === 'publishing' || (appSent && waiting))) return 'unconfirmed';
   return null;
 }
 
@@ -54,6 +56,6 @@ export function holdFor(status: string, held: boolean, unconfirmed: boolean): Se
 export function toDisplayStatus(status: string, hold?: SendHoldState | null): DisplayStatus {
   const shown = STORED[status] ?? 'draft';
   if (hold === 'held' && (shown === 'scheduled' || shown === 'queued')) return 'held';
-  if (hold === 'unconfirmed' && shown === 'publishing') return 'unconfirmed';
+  if (hold === 'unconfirmed' && (shown === 'publishing' || shown === 'scheduled' || shown === 'queued')) return 'unconfirmed';
   return shown;
 }

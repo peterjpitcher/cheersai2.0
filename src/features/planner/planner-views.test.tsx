@@ -187,3 +187,58 @@ describe("failed posts banner", () => {
     expect(screen.getByRole("button", { name: "Dismiss banner" }).className).toContain("size-11");
   });
 });
+
+describe("while another month is loading", () => {
+  const nextMonth = () => fireEvent.click(screen.getByRole("button", { name: /^Next month/ }));
+
+  it("holds Agenda and Images, so the month change goes through", () => {
+    shell({ month: "2026-12", today: "2026-12-24" });
+    nextMonth();
+
+    fireEvent.click(screen.getByRole("button", { name: "Agenda" }));
+    fireEvent.click(screen.getByRole("button", { name: "Images" }));
+
+    expect(navigation.push).toHaveBeenCalledWith("/planner?month=2027-01", { scroll: false });
+    expect(replaceState).not.toHaveBeenCalled();
+  });
+
+  it("keeps the month asked for in any address it writes", () => {
+    navigation.params = new URLSearchParams("status=draft");
+    shell({ month: "2026-12", today: "2026-12-24", initialStatus: "draft" });
+    nextMonth();
+
+    fireEvent.click(screen.getByRole("button", { name: "Draft" }));
+
+    // Asked of the router, because writing the address in place would drop the month change.
+    expect(navigation.replace).toHaveBeenLastCalledWith("/planner?month=2027-01", { scroll: false });
+    expect(replaceState).not.toHaveBeenCalled();
+  });
+
+  it.each(["cal", "list"] as const)("does not say there are no posts (%s)", (initialView) => {
+    shell({ month: "2026-12", today: "2026-12-24", initialView });
+    nextMonth();
+
+    expect(screen.getByRole("status")).toHaveTextContent("Loading posts");
+    expect(screen.queryByText(/No posts in/)).toBeNull();
+    expect(screen.queryByText("Nothing planned today.")).toBeNull();
+  });
+
+  it.each(["cal", "list"] as const)("does not say there are no posts when they could not be read (%s)", (initialView) => {
+    shell({ month: "2026-12", today: "2026-12-24", initialView, items: [], loadFailed: true });
+
+    expect(screen.queryByText(/No posts in/)).toBeNull();
+    expect(screen.queryByText("Nothing planned today.")).toBeNull();
+  });
+});
+
+describe("a tab left open over the end of a month", () => {
+  it.each(["cal", "list"] as const)("still shows the month the server read (%s)", (initialView) => {
+    vi.setSystemTime(new Date("2027-01-02T10:00:00.000Z"));
+
+    shell({ month: "2026-12", today: "2026-12-24", initialView, items: [post({ scheduledAt: new Date("2026-12-24T12:00:00.000Z") })] });
+
+    expect(screen.getByText("December 2026")).toBeInTheDocument();
+    // The button, and the mark on the day itself.
+    expect(screen.getAllByText("Today").length).toBeGreaterThan(1);
+  });
+});

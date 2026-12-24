@@ -68,3 +68,12 @@ describe("which calendar posts are held or unconfirmed", () => {
     expect(mocks.filters).toEqual([]);
   });
 });
+
+describe("a LinkedIn or Pinterest send nobody has confirmed", () => {
+  // The send job says so while the post itself still reads as scheduled.
+  it.each(["linkedin", "pinterest"])("is shown on a scheduled %s post", async (platform) => {
+    mocks.sendJobs.mockResolvedValue([{ contentItemId: "a", state: "uncertain" }]);
+
+    expect(Object.fromEntries(await loadSendHolds("acc-1", [item("a", "scheduled", platform)]))).toEqual({ a: "unconfirmed" });
+  });
+});

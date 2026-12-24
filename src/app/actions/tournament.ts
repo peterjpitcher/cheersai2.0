@@ -46,7 +46,7 @@ import { isMetaPlatform } from '@/lib/platforms/registry';
 import {
   EDITABLE_CONTENT_STATUSES,
   EDIT_REFUSALS,
-  isUnconfirmedJob,
+  isLeftUnconfirmedJob, isUnconfirmedJob,
   type PublishJobState,
 } from '@/lib/content/assert-editable';
 import { jobToRearm, rearmPublishJob } from '@/lib/content/publish-job-rearm';
@@ -710,7 +710,8 @@ export async function publishNowFixture(
       }
 
       const alreadyPublished = (existingJobs ?? []).some((job: Record<string, unknown>) =>
-        isPublishedJobStatus(job.status),
+        // Left unanswered by the owner: it may be out, so it is not sent from here.
+        isPublishedJobStatus(job.status) || isLeftUnconfirmedJob(job as { error_code?: string | null }),
       );
       if (alreadyPublished) {
         continue;

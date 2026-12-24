@@ -27,6 +27,8 @@ interface BannerControlsProps {
    */
   autoLabel?: string | null;
   onUpdate?: (config: ResolvedConfig) => void;
+  /** Re-reads the post after a save or a refusal. */
+  onChanged?: () => void;
 }
 
 export function BannerControls({
@@ -36,6 +38,7 @@ export function BannerControls({
   overrides,
   autoLabel,
   onUpdate,
+  onChanged,
 }: BannerControlsProps): React.ReactElement {
   const toast = useToast();
   const [saving, setSaving] = useState(false);
@@ -49,6 +52,23 @@ export function BannerControls({
   const [textOverrideDraft, setTextOverrideDraft] = useState<string>(
     localOverrides.banner_text_override ?? "",
   );
+
+  // A later read of the post replaces what is shown here, but not text still being typed.
+  const overridesKey = JSON.stringify([
+    overrides.banner_enabled,
+    overrides.banner_text_override,
+    overrides.banner_position,
+    overrides.banner_bg,
+    overrides.banner_text_colour,
+  ]);
+  const [readKey, setReadKey] = useState(overridesKey);
+  if (readKey !== overridesKey) {
+    setReadKey(overridesKey);
+    setLocalOverrides(overrides);
+    if (textOverrideDraft === (localOverrides.banner_text_override ?? "")) {
+      setTextOverrideDraft(overrides.banner_text_override ?? "");
+    }
+  }
 
   async function persist(next: PostBannerOverrides, enabled: boolean): Promise<void> {
     if (isLocked) return;
@@ -78,10 +98,11 @@ export function BannerControls({
         textOverride: normalised.banner_text_override,
       });
       if (result && "error" in result && result.error) {
-        toast.error("Failed to save banner settings.");
+        toast.error(result.error);
         setLocalOverrides(previous);
         onUpdate?.(bannerConfigResolver(accountDefaults, previous));
       }
+      onChanged?.();
     } catch {
       toast.error("Failed to save banner settings.");
       setLocalOverrides(previous);
@@ -98,6 +119,8 @@ export function BannerControls({
       return;
     }
     setTextOverrideDraft(check.value ?? "");
+    // Leaving the box without changing it must not write anything back.
+    if ((check.value ?? "") === (localOverrides.banner_text_override ?? "")) return;
     // Typing text implies "on"; clearing it back to blank leaves the strip on
     // and falls back to the automatic label rather than silently switching off.
     void persist(

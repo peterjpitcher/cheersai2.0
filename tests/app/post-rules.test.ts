@@ -377,6 +377,24 @@ describe('changing a post', () => {
     expect(variantBody()).toBe('Quiz on Monday.');
   });
 
+  it('does not write over a caption changed since the owner started typing', async () => {
+    seed({ status: 'scheduled' });
+
+    const result = await (await actions()).updatePlannerContentBody({ contentId: POST, body: 'New words', baseBody: 'Quiz on Sunday.' });
+
+    expect(result).toEqual({ error: expect.stringContaining('changed somewhere else'), currentBody: 'Quiz on Monday.' });
+    expect(variantBody()).toBe('Quiz on Monday.');
+  });
+
+  it('saves when the caption is still the one the owner started from', async () => {
+    seed({ status: 'scheduled' });
+
+    const result = await (await actions()).updatePlannerContentBody({ contentId: POST, body: 'New words', baseBody: 'Quiz on Monday.\r\n' });
+
+    expect(result).toMatchObject({ ok: true });
+    expect(variantBody()).toBe('New words');
+  });
+
   it('writes nothing when the sender takes the post between the read and the write', async () => {
     seed();
     db.beforeWrite = (table) => {

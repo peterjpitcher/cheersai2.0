@@ -54,10 +54,10 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
   const { accountId, role, user } = await requireAuthContext();
   const timezone = user?.timezone ?? DEFAULT_TIMEZONE;
 
-  // Compute display values for header
-  const now = DateTime.now().setZone(DEFAULT_TIMEZONE);
+  // Compute display values for header, on the brand's clock
+  const now = DateTime.now().setZone(timezone);
   const referenceMonth = monthParam
-    ? DateTime.fromFormat(monthParam, 'yyyy-MM', { zone: DEFAULT_TIMEZONE })
+    ? DateTime.fromFormat(monthParam, 'yyyy-MM', { zone: timezone })
     : now;
   const effectiveMonth = referenceMonth.isValid ? referenceMonth : now;
   const dayLine = now.toFormat("cccc d LLLL");
@@ -112,6 +112,7 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
         <PlannerCalendarLoader
           month={monthParam}
           timezone={timezone}
+          today={now.toISODate() ?? ''}
           view={viewParam}
           showImages={showImagesParam}
           initialStatus={failedFilterActive ? undefined : statusParam}
@@ -191,6 +192,7 @@ function ShowAllPosts() {
 async function PlannerCalendarLoader({
   month,
   timezone,
+  today,
   view,
   showImages,
   initialStatus,
@@ -201,6 +203,7 @@ async function PlannerCalendarLoader({
 }: {
   month?: string;
   timezone: string;
+  today: string;
   view?: string;
   showImages: boolean;
   initialStatus?: string;
@@ -209,24 +212,23 @@ async function PlannerCalendarLoader({
   accountId: string;
   initialEvents: PlannerActivityItem[];
 }) {
-  // The same days the calendar draws, in the brand's zone.
-  const { gridStart, gridEnd } = plannerRange(month, timezone);
+  // The same days the calendar draws, in the brand's zone. The browser is told
+  // which month and day these are, so a tab left open does not work out its own.
+  const { monthStart, gridStart, gridEnd } = plannerRange(month, timezone, DateTime.fromISO(today, { zone: timezone }));
   const startDate = gridStart.toISO()!;
   const endDate = gridEnd.toISO()!;
 
   // Every post on the calendar is its own row, weekly ones included. A failed
   // read says so rather than showing an empty calendar.
-  let calendarItems: ContentItem[];
+  // The planner itself stays, so an open post and what was typed in it survive.
+  let calendarItems: ContentItem[] = [];
+  let loadFailed = false;
   try {
     calendarItems = await getContentForCalendar(accountId, startDate, endDate);
   } catch (error) {
     unstable_rethrow(error);
     createLogger('planner').error('Planner posts could not be loaded', toLoggableError(error), { accountId });
-    return (
-      <p role="alert" className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--c-claret)', color: 'var(--c-claret)' }}>
-        Your posts could not be loaded. Refresh the page to try again.
-      </p>
-    );
+    loadFailed = true;
   }
 
   // Resolve thumbnails for all content items via signed Storage URLs
@@ -246,7 +248,7 @@ async function PlannerCalendarLoader({
 
   // Google posts as their own tiles (hidden, and nothing Google read, unless
   // the brand's Google switch is on). A failed read shows the planner without them.
-  const googleItems = await loadGoogleTiles(await requireAuthContext(), {
+  const googleItems = loadFailed ? [] : await loadGoogleTiles(await requireAuthContext(), {
     calendarItems,
     startIso: startDate,
     endIso: endDate,
@@ -273,11 +275,18 @@ async function PlannerCalendarLoader({
 
   return (
     <>
+    {loadFailed ? (
+      <p role="alert" className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--c-claret)', color: 'var(--c-claret)' }}>
+        Your posts could not be loaded. Refresh the page to try again.
+      </p>
+    ) : null}
     {holdsUnread ? <PanelError what="Which posts are held" /> : null}
     <PlannerShell
       items={calendarItems}
       googleItems={googleItems}
-      month={month}
+      month={monthStart.toFormat('yyyy-MM')}
+      today={today}
+      loadFailed={loadFailed}
       initialView={view === 'list' ? 'list' : 'cal'}
       initialShowImages={showImages}
       initialStatus={initialStatus}

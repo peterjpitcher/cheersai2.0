@@ -338,3 +338,65 @@ describe("publishPlannerContentNow never sends a post twice", () => {
     expect(enqueueMock).toHaveBeenCalledOnce();
   });
 });
+
+describe("a send the owner chose to leave", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-27T08:00:20.000Z"));
+    readinessMock.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const LEFT_JOB = { id: "job-1", status: "failed", error_code: "SEND_UNCONFIRMED_LEFT" };
+  const leftPlan = () => ({ ...planFor("failed"), publish_jobs: [{ data: [LEFT_JOB], error: null }, { data: [{ id: "job-1" }], error: null }] });
+
+  async function actions(plan: Record<string, QueryResult[]>) {
+    const supabase = createSupabaseMock(plan);
+    requireEntitledContextMock.mockResolvedValue({ supabase: supabase.client, accountId: ACCOUNT_ID });
+    return { ...(await import("@/app/(app)/planner/actions")), supabase };
+  }
+
+  it("is not sent again by Publish now until the owner has said so", async () => {
+    const { result, supabase } = await publishNow(leftPlan());
+
+    expect(result).toMatchObject({ needsResendConfirm: true, error: expect.any(String) });
+    expect(writes(supabase.calls)).toHaveLength(0);
+    expect(enqueueMock).not.toHaveBeenCalled();
+  });
+
+  it("is not sent again by moving its time", async () => {
+    const plan = leftPlan();
+    plan.content_items = plan.content_items.slice(1);
+    const { updatePlannerContentSchedule, supabase } = await actions(plan);
+
+    const result = await updatePlannerContentSchedule({ contentId: CONTENT_ID, date: "2026-09-30", time: "18:00" });
+
+    expect(result).toMatchObject({ needsResendConfirm: true });
+    expect(writes(supabase.calls)).toHaveLength(0);
+  });
+
+  it("is queued again once the owner has confirmed", async () => {
+    const { publishPlannerContentNow, supabase } = await actions(leftPlan());
+
+    const result = await publishPlannerContentNow({ contentId: CONTENT_ID, confirmResend: true });
+
+    expect(result).toMatchObject({ ok: true });
+    expect(writes(supabase.calls).find((call) => call.table === "publish_jobs")?.payload).toMatchObject({ status: "queued" });
+  });
+
+  it("is not sent again by approving the post", async () => {
+    const { approveDraftContent, supabase } = await actions({
+      content_items: [{ data: { id: CONTENT_ID, status: "draft", placement: "feed", platform: "facebook", scheduled_for: "2026-09-30T17:00:00.000Z" }, error: null }],
+      publish_jobs: [{ data: [LEFT_JOB], error: null }],
+    });
+
+    const result = await approveDraftContent({ contentId: CONTENT_ID });
+
+    expect(result).toMatchObject({ needsResendConfirm: true });
+    expect(writes(supabase.calls)).toHaveLength(0);
+  });
+});

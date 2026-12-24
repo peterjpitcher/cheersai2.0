@@ -18,9 +18,10 @@ const CHUNK = 100;
 
 export async function loadSendHolds(accountId: string, items: ContentItem[]): Promise<Map<string, SendHoldState>> {
   const holds = new Map<string, SendHoldState>();
-  const statusById = new Map(items.map((item) => [item.id, item.status]));
+  const itemById = new Map(items.map((item) => [item.id, item]));
   const note = (id: string, held: boolean, unconfirmed: boolean) => {
-    const hold = holdFor(statusById.get(id) ?? '', held, unconfirmed);
+    const item = itemById.get(id);
+    const hold = holdFor(item?.status ?? '', held, unconfirmed, isSendPlatform(item?.platform));
     if (hold) holds.set(id, hold);
   };
   const waiting = items.filter((item) => WAITING.has(item.status));

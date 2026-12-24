@@ -7,6 +7,8 @@ import { Calendar, Check, Clock, Pencil, X } from "lucide-react";
 import { updatePlannerContentSchedule } from "@/app/(app)/planner/actions";
 import { useToast } from "@/components/providers/toast-provider";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { resendQuestion } from "@/features/planner/resend-question";
 
 interface PostScheduleProps {
   contentId: string;
@@ -16,14 +18,16 @@ interface PostScheduleProps {
   /** "on Facebook", for the message that says what happens next. */
   channel: string;
   onSaved: () => void;
+  platformName?: string;
 }
 
 const INPUT_CLASS =
   "min-h-11 min-w-0 rounded-md border border-[var(--c-line-2)] bg-[var(--c-card-raised)] px-2 text-base md:text-sm";
 
 /** When the post goes out, in the brand's zone, with its one editor. */
-export function PostSchedule({ contentId, scheduledFor, canEdit, timezone, channel, onSaved }: PostScheduleProps): React.JSX.Element {
+export function PostSchedule({ contentId, scheduledFor, canEdit, timezone, channel, onSaved, platformName = "the platform" }: PostScheduleProps): React.JSX.Element {
   const toast = useToast();
+  const { confirm, confirmDialog } = useConfirm();
   const [editing, setEditing] = useState(false);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
@@ -44,12 +48,19 @@ export function PostSchedule({ contentId, scheduledFor, canEdit, timezone, chann
     setEditing(true);
   };
 
-  const save = () => {
+  const save = (confirmResend?: boolean) => {
     if (!date || !time) return;
     setError(null);
     startTransition(async () => {
       try {
-        const result = await updatePlannerContentSchedule({ contentId, date, time });
+        const result = await updatePlannerContentSchedule({ contentId, date, time, ...(confirmResend ? { confirmResend } : {}) });
+        if ("needsResendConfirm" in result && result.needsResendConfirm) {
+          // Not awaited here: the question stays open for as long as the owner likes.
+          void confirm(resendQuestion(platformName, "Send it again")).then((yes) => {
+            if (yes) save(true);
+          });
+          return;
+        }
         if ("error" in result && typeof result.error === "string") {
           setError(result.error);
           toast.error("Could not update", { description: result.error });
@@ -127,7 +138,7 @@ export function PostSchedule({ contentId, scheduledFor, canEdit, timezone, chann
           <p className="text-xs text-[var(--c-ink-3)]">Timezone: {timezone.replace(/_/g, " ")}</p>
           {error && <p role="alert" className="text-sm text-[var(--c-claret)]">{error}</p>}
           <div className="flex gap-2">
-            <Button type="button" variant="primary" size="sm" className="max-md:min-h-11" icon={Check} onClick={save} disabled={isPending || !date || !time}>
+            <Button type="button" variant="primary" size="sm" className="max-md:min-h-11" icon={Check} onClick={() => save()} disabled={isPending || !date || !time}>
               {isPending ? "Saving…" : "Save"}
             </Button>
             <Button type="button" variant="ghost" size="sm" className="max-md:min-h-11" icon={X} onClick={() => setEditing(false)} disabled={isPending}>
@@ -149,6 +160,7 @@ export function PostSchedule({ contentId, scheduledFor, canEdit, timezone, chann
       ) : (
         <p className="text-sm text-[var(--c-ink-3)]">Not scheduled</p>
       )}
+      {confirmDialog}
     </div>
   );
 }

@@ -38,6 +38,14 @@ export function isUnconfirmedJob(job: JobOutcome): boolean {
   );
 }
 
+/**
+ * The owner was asked whether it went out and chose to leave it. It may be out,
+ * so it is only ever sent again after they have been asked once more.
+ */
+export function isLeftUnconfirmedJob(job: { error_code?: string | null }): boolean {
+  return job.error_code === UNCONFIRMED_LEFT_ERROR_CODE;
+}
+
 /** Why a job under way or unanswered stops any change, or null. */
 export function sendingRefusal(jobs: ReadonlyArray<JobOutcome>): string | null {
   if (jobs.some(isUnconfirmedJob)) return EDIT_REFUSALS.unconfirmed;

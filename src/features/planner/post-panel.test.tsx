@@ -101,7 +101,7 @@ describe("post drawer actions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Review & approve" }));
 
     await waitFor(() => expect(mocks.approve).toHaveBeenCalled());
-    expect(mocks.updateBody).toHaveBeenCalledWith({ contentId: "content-1", body: "New words" });
+    expect(mocks.updateBody).toHaveBeenCalledWith({ contentId: "content-1", body: "New words", baseBody: "Saved caption" });
     await waitFor(() =>
       expect(mocks.toast.success).toHaveBeenCalledWith("Draft approved", {
         description: expect.stringMatching(/^Scheduled for .* on Facebook$/),
@@ -173,5 +173,62 @@ describe("post drawer actions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+});
+
+describe("a caption changed somewhere else", () => {
+  const CHANGED = { error: "This caption was changed somewhere else.", currentBody: "Their words" };
+
+  async function refusedSave() {
+    mocks.updateBody.mockResolvedValueOnce(CHANGED).mockResolvedValue({ ok: true });
+    await drawer(content());
+    typeCaption("My words");
+    fireEvent.click(screen.getByRole("button", { name: "Save caption" }));
+    await screen.findByText("Their words");
+  }
+
+  it("shows the newer text and keeps what was typed", async () => {
+    await refusedSave();
+
+    expect(screen.getByRole("textbox", { name: "Caption" })).toHaveValue("My words");
+    expect(screen.getByRole("button", { name: "Use the newer text" })).toBeInTheDocument();
+  });
+
+  it("can keep the owner's text, then save it over the newer one", async () => {
+    await refusedSave();
+
+    fireEvent.click(screen.getByRole("button", { name: "Keep my text" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save caption" }));
+
+    await waitFor(() => expect(mocks.updateBody).toHaveBeenLastCalledWith({ contentId: "content-1", body: "My words", baseBody: "Their words" }));
+  });
+
+  it("can take the newer text", async () => {
+    await refusedSave();
+
+    fireEvent.click(screen.getByRole("button", { name: "Use the newer text" }));
+
+    expect(screen.queryByRole("textbox", { name: "Caption" })).toBeNull();
+    expect(screen.getByText("Their words")).toBeInTheDocument();
+    expect(mocks.updateBody).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("while a draft is being approved", () => {
+  it("takes no more typing", async () => {
+    let finish!: (value: unknown) => void;
+    mocks.updateBody.mockResolvedValue({ ok: true });
+    mocks.approve.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    await drawer(content({ status: "draft" }));
+    typeCaption("New words");
+
+    fireEvent.click(screen.getByRole("button", { name: "Review & approve" }));
+    await waitFor(() => expect(mocks.approve).toHaveBeenCalled());
+
+    const box = screen.queryByRole("textbox", { name: "Caption" });
+    if (box) expect(box).toHaveAttribute("readonly");
+    else expect(screen.getByRole("button", { name: "Edit caption" })).toBeDisabled();
+    finish({ status: "scheduled", scheduledFor: null });
+    await waitFor(() => expect(mocks.toast.success).toHaveBeenCalled());
   });
 });

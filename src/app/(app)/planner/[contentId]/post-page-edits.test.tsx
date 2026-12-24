@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   listMediaAssets: vi.fn(),
   publishNow: vi.fn(),
   push: vi.fn(),
+  replace: vi.fn(),
   refresh: vi.fn(),
 }));
 
@@ -34,7 +35,7 @@ vi.mock("@/app/(app)/planner/actions", () => ({
 }));
 vi.mock("next/navigation", () => ({
   notFound: vi.fn(),
-  useRouter: () => ({ refresh: mocks.refresh, push: mocks.push, replace: vi.fn() }),
+  useRouter: () => ({ refresh: mocks.refresh, push: mocks.push, replace: mocks.replace }),
 }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => <a href={href} {...rest}>{children}</a>,
@@ -126,7 +127,8 @@ describe("unsaved caption on the post page", () => {
     expect(await screen.findByRole("dialog", { name: "Leave without saving?" })).toBeInTheDocument();
     expect(mocks.push).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Leave" }));
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/planner"));
+    // Replaced, so the extra entry that caught Back is not left behind.
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/planner"));
   });
 
   it("stacks the preview under the editor on a narrow screen", async () => {

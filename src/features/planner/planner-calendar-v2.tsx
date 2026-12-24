@@ -32,6 +32,10 @@ export interface PlannerCalendarProps {
   /** Pre-select a status filter from URL search params (e.g. "failed") */
   initialStatus?: string;
   onMonthChange?: (month: string) => void;
+  /** Today on the brand's clock, as the server read it (yyyy-MM-dd). */
+  today?: string;
+  /** The posts on screen are not the month's: nothing is said to be empty. */
+  loading?: boolean;
   /** Given when the caller holds the filters, so they survive a change of view. */
   filters?: PlannerFilters;
   onFiltersChange?: (filters: PlannerFilters) => void;
@@ -51,11 +55,16 @@ export function PlannerCalendar({
   showImages,
   initialStatus,
   onMonthChange,
+  today,
+  loading = false,
   filters: heldFilters,
   onFiltersChange,
 }: PlannerCalendarProps): React.JSX.Element {
   const zone = useAuth()?.timezone ?? DEFAULT_TIMEZONE;
-  const now = useMemo(() => DateTime.now().setZone(zone), [zone]);
+  const now = useMemo(
+    () => (today ? DateTime.fromISO(today, { zone }) : DateTime.now().setZone(zone)),
+    [today, zone],
+  );
   const { monthStart, gridStart } = useMemo(() => plannerRange(month, zone, now), [month, zone, now]);
 
   const [filters, setFilters] = usePlannerFilters(
@@ -151,7 +160,7 @@ export function PlannerCalendar({
     <div className="space-y-4">
       <PlannerToolbar monthStart={monthStart} onMonthChange={onMonthChange} filters={filters} onFiltersChange={setFilters} />
 
-      {filtering && emptyRange && (
+      {!loading && filtering && emptyRange && (
         <p role="status" className="text-sm" style={{ color: 'var(--c-ink-2)' }}>
           Nothing matches these filters.
         </p>
@@ -191,7 +200,7 @@ export function PlannerCalendar({
 
       {/* Phone: one row per post, grouped by day. The bottom padding clears the fixed menu. */}
       <div className="space-y-4 pb-4 md:hidden" data-testid="planner-phone-list">
-        {monthEmpty && !filtering && (
+        {!loading && monthEmpty && !filtering && (
           <div className="flex flex-col items-center gap-3 py-8 text-sm" style={{ color: 'var(--c-ink-3)' }}>
             <p>No posts in {monthStart.toFormat('LLLL')}.</p>
             <Button variant="primary" size="md" className="min-h-11" asChild>
@@ -222,7 +231,7 @@ export function PlannerCalendar({
                   <Plus className="size-4" aria-hidden="true" />
                 </Link>
               </div>
-              {dayItems.length === 0 && (
+              {!loading && dayItems.length === 0 && (
                 <p className="text-sm" style={{ color: 'var(--c-ink-3)' }}>Nothing planned today.</p>
               )}
               {dayItems.map((item) => (
