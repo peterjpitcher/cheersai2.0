@@ -276,3 +276,69 @@ describe('confirming the spend', () => {
     expect(statusWrites).toEqual([]);
   });
 });
+
+describe('checking a campaign whose budget on Meta differs', () => {
+  it('keeps saying it needs attention, and why', async () => {
+    const world = paidAdsWorld({ campaign: { status: 'NEEDS_ATTENTION' } });
+    world.objects.mc!.status = 'ACTIVE';
+    world.objects.ms1!.budget = 20000;
+
+    const result = await checkCampaignOnMeta('c1');
+
+    expect(result.error).toContain('different budget');
+    expect(world.row()!.status).toBe('NEEDS_ATTENTION');
+    expect(world.row()!.publish_error).toContain('different budget');
+  });
+});
+
+describe('pausing when the run to stop has changed', () => {
+  const stamp = (offset: number) => new Date(Math.floor(Date.now() / 2) * 2 - offset * 2).toISOString();
+
+  /** Another run takes over just before a cancel is written, `times` times. */
+  function takeOver(world: ReturnType<typeof paidAdsWorld>, times: number) {
+    const from = world.db.client.from;
+    let taken = 0;
+    world.db.client.from = (table: string) => {
+      const builder = from(table) as Record<string, (value: Record<string, unknown>) => unknown>;
+      const update = builder.update!;
+      builder.update = (value) => {
+        if (typeof value.publish_started_at === 'string' && taken < times) {
+          world.row()!.publish_started_at = stamp(++taken);
+        }
+        return update(value);
+      };
+      return builder;
+    };
+  }
+  const cancelled = (value: unknown) => new Date(value as string).getTime() % 2 === 1;
+
+  it('cancels the run that holds the claim now', async () => {
+    const world = paidAdsWorld({ campaign: { status: 'DRAFT', publish_started_at: stamp(0) } });
+    takeOver(world, 1);
+
+    await pauseCampaign('c1');
+
+    expect(cancelled(world.row()!.publish_started_at)).toBe(true);
+  });
+
+  it('never says paused when the cancel cannot be confirmed', async () => {
+    const world = paidAdsWorld({ campaign: { status: 'ACTIVE', publish_started_at: stamp(0) } });
+    takeOver(world, 99);
+
+    const result = await pauseCampaign('c1');
+
+    expect(result.error).toContain('could not be confirmed');
+    expect(world.row()!.status).toBe('NEEDS_ATTENTION');
+  });
+
+  it('says the same when a run starts during the pause and cannot be cancelled', async () => {
+    const world = paidAdsWorld({ campaign: { status: 'ACTIVE' } });
+    takeOver(world, 99);
+    world.hookAt(0, async () => void (world.row()!.publish_started_at = stamp(0)));
+
+    const result = await pauseCampaign('c1');
+
+    expect(result.error).toContain('could not be confirmed');
+    expect(world.row()!.status).toBe('NEEDS_ATTENTION');
+  });
+});

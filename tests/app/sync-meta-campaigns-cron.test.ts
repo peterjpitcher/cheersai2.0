@@ -25,6 +25,7 @@ vi.mock('@/lib/supabase/service', () => ({
           select: () => query,
           is: () => query,
           not: () => query,
+          eq: () => ({ gte: async () => ({ data: [], error: null }) }),
           in: async () => ({
             data: [
               { id: 'camp-live', account_id: 'brand-live' },

@@ -344,7 +344,7 @@ export async function createMetaCampaign(
   if (useCampaignBudgetOptimization) {
     body.is_adset_budget_sharing_enabled = true;
     if (lifetimeBudget !== undefined) {
-      // Meta requires a campaign end_time whenever a lifetime budget is set; fail fast
+      // Meta requires a campaign stop_time whenever a lifetime budget is set; fail fast
       // (mirroring createMetaAdSet) rather than sending a request Meta will reject.
       if (!endTime) {
         throw new MetaApiError(
@@ -353,7 +353,8 @@ export async function createMetaCampaign(
         );
       }
       body.lifetime_budget = Math.round(lifetimeBudget * 100);
-      body.end_time = endTime;
+      // A campaign's end is stop_time; end_time belongs to ad sets.
+      body.stop_time = endTime;
     } else if (dailyBudget !== undefined) {
       body.daily_budget = Math.round(dailyBudget * 100);
     }

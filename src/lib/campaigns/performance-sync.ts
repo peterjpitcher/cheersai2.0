@@ -1,8 +1,9 @@
 import { DateTime } from 'luxon';
 
+import { isOnAtMeta } from '@/lib/campaigns/dashboard';
 import { isMetaObjectMissing } from '@/lib/campaigns/meta-state';
 import { getMetaAdAccountTokens } from '@/lib/meta/ad-account-tokens';
-import { fetchMetaObjectInsights, type CampaignInsights } from '@/lib/meta/marketing';
+import { fetchMetaObjectInsights, readMetaBudget, type CampaignInsights } from '@/lib/meta/marketing';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { isSchemaMissingErrorWithWarning } from '@/lib/supabase/errors';
 import { noLivePublishFilter } from '@/lib/campaigns/publish-lock';
@@ -154,6 +155,64 @@ export async function syncMetaCampaignPerformance(
     adsSynced,
     failed,
   };
+}
+
+/**
+ * A light look at a Completed campaign, which the sync no longer visits. It only reads from
+ * Meta. One that Meta has on, and that has spent since it was completed or has an end date
+ * still to come there, needs attention.
+ */
+export async function checkCompletedCampaign(campaignId: string, supabase: SupabaseClientLike): Promise<void> {
+  const { data: campaign, error } = await supabase
+    .from('meta_campaigns')
+    .select('id, account_id, meta_campaign_id, campaign_kind, last_synced_at, ad_sets(meta_adset_id)')
+    .eq('id', campaignId)
+    .is('archived_at', null)
+    .maybeSingle<{
+      id: string;
+      account_id: string;
+      meta_campaign_id: string;
+      campaign_kind: string | null;
+      last_synced_at: string;
+      ad_sets?: Array<{ meta_adset_id: string | null }>;
+    }>();
+  if (error) throw new Error(error.message);
+  if (!campaign) return;
+
+  const { accessToken } = await getMetaAdAccountTokens(supabase, campaign.account_id);
+  if (!accessToken) throw new Error('Meta Ads account not connected.');
+
+  const day = (at: DateTime) => at.setZone(DEFAULT_TIMEZONE).toISODate() as string;
+  // The last sync is the one that completed it.
+  const now = await fetchMetaObjectInsights(campaign.meta_campaign_id, accessToken, {
+    since: day(DateTime.fromISO(campaign.last_synced_at)),
+    until: day(DateTime.now()),
+  });
+  // The same reading of "on" as the screen: running with issues is still running.
+  if (!isOnAtMeta(now.effectiveStatus ?? now.status)) return;
+
+  let stillToRun = false;
+  if (!(now.spend > 0)) {
+    for (const { meta_adset_id: adSetId } of campaign.ad_sets ?? []) {
+      if (!adSetId) continue;
+      const { endTime } = await readMetaBudget(adSetId, accessToken, 'adset');
+      stillToRun ||= Boolean(endTime) && Date.parse(endTime as string) > Date.now();
+    }
+    if (!stillToRun) return;
+  }
+
+  const { error: saveError } = await supabase
+    .from('meta_campaigns')
+    .update({
+      status: 'NEEDS_ATTENTION',
+      publish_error: 'Meta has this finished campaign switched on again. Press Pause campaign, or check Ads Manager.',
+    })
+    .eq('id', campaign.id)
+    .eq('account_id', campaign.account_id)
+    .eq('status', 'COMPLETED')
+    .is('archived_at', null)
+    .or(noLivePublishFilter());
+  if (saveError) throw new Error(saveError.message);
 }
 
 /** Days after the end date before a campaign is Completed, so late bookings are still counted. */

@@ -80,6 +80,8 @@ const STILL_RUNNING =
   'Paused on Meta, but something was still running on this campaign. Press Check on Meta in a few minutes.';
 export const BUSY = 'Something else is running on this campaign. Wait a few minutes, then try again.';
 
+const NOT_FOUND = 'Campaign not found.';
+
 async function loadCampaign(
   supabase: SupabaseClientLike,
   accountId: string,
@@ -93,7 +95,7 @@ async function loadCampaign(
     .is('archived_at', null)
     .maybeSingle<LifecycleCampaign>();
   if (error) return { error: `Could not load the campaign: ${error.message}` };
-  if (!data) return { error: 'Campaign not found.' };
+  if (!data) return { error: NOT_FOUND };
   return { campaign: data };
 }
 
@@ -225,6 +227,33 @@ async function stopAfterFailure(
   return { error: message };
 }
 
+const UNCANCELLED =
+  'The pause could not be confirmed: something else is running on this campaign and may switch it on. Press Pause campaign again.';
+
+/**
+ * Cancel whatever run holds the campaign, looking again once if it changed hands. True only
+ * when the run is marked cancelled or nothing holds the campaign.
+ */
+async function cancelCurrentClaim(
+  supabase: SupabaseClientLike,
+  accountId: string,
+  campaignId: string,
+  stamp: string,
+): Promise<boolean> {
+  try {
+    if (await cancelClaim(supabase, campaignId, accountId, stamp)) return true;
+    const latest = await loadCampaign(supabase, accountId, campaignId);
+    // A removed campaign has no run to cancel: nothing can claim it.
+    if ('error' in latest) return latest.error === NOT_FOUND;
+    const current = latest.campaign.publish_started_at;
+    if (!isPublishInProgress(current)) return true;
+    return await cancelClaim(supabase, campaignId, accountId, current as string);
+  } catch (error) {
+    console.error('[campaigns] Could not cancel the run in progress', { campaignId, error });
+    return false;
+  }
+}
+
 /** Pause never waits for another run: stopping spend comes first. */
 export async function pauseOnMeta(supabase: SupabaseClientLike, accountId: string, campaignId: string): Promise<Result> {
   const loaded = await loadCampaign(supabase, accountId, campaignId);
@@ -232,14 +261,13 @@ export async function pauseOnMeta(supabase: SupabaseClientLike, accountId: strin
   const { campaign } = loaded;
 
   const running = isPublishInProgress(campaign.publish_started_at);
-  if (running) {
-    try {
-      await cancelClaim(supabase, campaignId, accountId, campaign.publish_started_at as string);
-    } catch (error) {
-      console.error('[campaigns] Could not cancel the run in progress', { campaignId, error });
-    }
-  }
+  const cancelled = !running ||
+    (await cancelCurrentClaim(supabase, accountId, campaignId, campaign.publish_started_at as string));
   if (!campaign.meta_campaign_id) {
+    if (!cancelled) {
+      await saveUnproven(supabase, accountId, campaignId, UNCANCELLED);
+      return { error: UNCANCELLED };
+    }
     return running
       ? { success: true, message: 'Publishing is being stopped.' }
       : { error: 'Campaign has not been published to Meta yet.' };
@@ -254,6 +282,12 @@ export async function pauseOnMeta(supabase: SupabaseClientLike, accountId: strin
     // A row already shown as on stays so; anything that read as off must not.
     if (campaign.status !== 'ACTIVE') await saveUnproven(supabase, accountId, campaignId, message);
     return { error: message };
+  }
+
+  // A run that could not be cancelled may switch the campaign on again at any moment.
+  if (!cancelled) {
+    await saveUnproven(supabase, accountId, campaignId, UNCANCELLED);
+    return { error: UNCANCELLED };
   }
 
   const built = isFullyBuilt(campaign);
@@ -289,14 +323,19 @@ export async function pauseOnMeta(supabase: SupabaseClientLike, accountId: strin
 
     // Something else ran while Meta was answering, and may have switched the campaign on.
     const latest = await loadCampaign(supabase, accountId, campaignId);
-    if ('campaign' in latest && isPublishInProgress(latest.campaign.publish_started_at)) {
-      await cancelClaim(supabase, campaignId, accountId, latest.campaign.publish_started_at as string);
-    }
+    const stopped = 'error' in latest
+      ? latest.error === NOT_FOUND
+      : !isPublishInProgress(latest.campaign.publish_started_at) ||
+        (await cancelCurrentClaim(supabase, accountId, campaignId, latest.campaign.publish_started_at as string));
     const again = await stopOnMeta(campaign.meta_campaign_id, access.accessToken, access.adAccountId);
     if (!again.stopped) {
       const message = `Meta did not confirm the pause, so the campaign may still be spending. ${again.reason}`;
       await saveUnproven(supabase, accountId, campaignId, message);
       return { error: message };
+    }
+    if (!stopped) {
+      await saveUnproven(supabase, accountId, campaignId, UNCANCELLED);
+      return { error: UNCANCELLED };
     }
     await mustWrite(update(unsettled).select('id'), 'the pause');
     return { success: true, message: STILL_RUNNING };
@@ -344,6 +383,25 @@ export async function checkOnMeta(supabase: SupabaseClientLike, accountId: strin
       return { error: `Meta reports an unexpected state (${configured || 'none'}), so nothing was changed.` };
     }
 
+    // On or off is not enough: a change cut short can leave Meta holding another budget.
+    if (built && configured !== 'DELETED') {
+      let difference: string | null;
+      try {
+        difference = await budgetDifference(campaign, access.accessToken);
+      } catch (error) {
+        return { error: `Meta could not be checked, so nothing was changed. ${error instanceof Error ? error.message : ''}`.trim() };
+      }
+      if (difference) {
+        const problem = `${message} ${difference} Press Pause campaign, then save the budget again.`;
+        try {
+          await saveClaimed(run, { status: 'NEEDS_ATTENTION', meta_status: effective, publish_error: problem });
+        } catch {
+          return { error: `${problem} That could not be saved here, so check again.` };
+        }
+        return { error: problem };
+      }
+    }
+
     try {
       await saveClaimed(run, {
         status,
@@ -355,6 +413,38 @@ export async function checkOnMeta(supabase: SupabaseClientLike, accountId: strin
     }
     return { success: true, message };
   });
+}
+
+/**
+ * Why the budget Meta holds is not the one shown here, or null when they agree. Throws when
+ * Meta cannot be read.
+ */
+async function budgetDifference(campaign: LifecycleCampaign, accessToken: string): Promise<string | null> {
+  const food = campaign.campaign_kind === 'food_booking';
+  const adSets = campaign.ad_sets ?? [];
+  const totalPence = pencesOf(campaign.budget_amount);
+  if (!food) {
+    // A finished stage keeps the daily amount it ran at, so only the rest must match a daily
+    // budget. A total budget covers every stage.
+    const counted = campaign.budget_type === 'DAILY'
+      ? adSets.filter((adSet) => !adSet.phase_end || adSet.phase_end >= todayInLondon())
+      : adSets;
+    const stored = counted.map((adSet) => pencesOf(adSet.budget_amount));
+    if (adSets.some((adSet) => !adSet.meta_adset_id) || splitError(budgetShape(campaign), counted, totalPence, stored)) {
+      return 'The ad set budgets do not add up to the campaign budget.';
+    }
+  }
+
+  const field = campaign.budget_type === 'DAILY' ? 'dailyBudgetMinor' : 'lifetimeBudgetMinor';
+  const targets = food
+    ? [{ metaId: campaign.meta_campaign_id as string, pence: totalPence, type: 'campaign' as const }]
+    : adSets.map((adSet) => ({ metaId: adSet.meta_adset_id as string, pence: pencesOf(adSet.budget_amount), type: 'adset' as const }));
+  for (const { metaId, pence, type } of targets) {
+    const held = (await readMetaBudget(metaId, accessToken, type))[field];
+    if (held === null) return 'Meta did not say what budget it holds.';
+    if (held !== pence) return `Meta holds a different budget (${formatPounds(held / 100)}) from the one shown here.`;
+  }
+  return null;
 }
 
 export async function resumeOnMeta(
@@ -384,39 +474,12 @@ async function resume(run: Run, confirmed: SpendTerms | undefined): Promise<Resu
   }
 
   // What Meta is about to be allowed to spend must be what was confirmed.
-  const adSets = campaign.ad_sets ?? [];
-  const totalPence = pencesOf(campaign.budget_amount);
-  if (!food) {
-    // A finished stage keeps the daily amount it ran at, so only the rest must match a daily
-    // budget. A total budget covers every stage.
-    const counted = campaign.budget_type === 'DAILY'
-      ? adSets.filter((adSet) => !adSet.phase_end || adSet.phase_end >= todayInLondon())
-      : adSets;
-    const stored = counted.map((adSet) => pencesOf(adSet.budget_amount));
-    if (adSets.some((adSet) => !adSet.meta_adset_id) || splitError(budgetShape(campaign), counted, totalPence, stored)) {
-      return { error: 'The ad set budgets do not add up to the campaign budget. Save the budget again before resuming.' };
-    }
-  }
-
   const access = await loadMetaAccess(supabase, accountId);
   if ('error' in access) return access;
 
   try {
-    const field = campaign.budget_type === 'DAILY' ? 'dailyBudgetMinor' : 'lifetimeBudgetMinor';
-    const targets = food
-      ? [{ metaId: campaign.meta_campaign_id, pence: totalPence, type: 'campaign' as const }]
-      : adSets.map((adSet) => ({ metaId: adSet.meta_adset_id as string, pence: pencesOf(adSet.budget_amount), type: 'adset' as const }));
-    for (const { metaId, pence, type } of targets) {
-      const held = (await readMetaBudget(metaId, access.accessToken, type))[field];
-      if (held === null) {
-        return { error: 'Meta did not say what budget it holds, so the campaign stays paused.' };
-      }
-      if (held !== pence) {
-        return {
-          error: `Meta holds a different budget (${formatPounds(held / 100)}) from the one shown here. Save the budget again before resuming.`,
-        };
-      }
-    }
+    const difference = await budgetDifference(campaign, access.accessToken);
+    if (difference) return { error: `${difference} Save the budget again before resuming.` };
   } catch (error) {
     return { error: `Meta could not be checked, so the campaign stays paused. ${error instanceof Error ? error.message : ''}`.trim() };
   }

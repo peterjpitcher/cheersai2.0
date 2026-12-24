@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { syncMetaCampaignPerformance } from '@/lib/campaigns/performance-sync';
+import { checkCompletedCampaign, syncMetaCampaignPerformance } from '@/lib/campaigns/performance-sync';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { verifyCronAuth } from '@/lib/security/cron-auth';
 import { createLogger } from '@/lib/logging';
@@ -30,6 +30,19 @@ async function handle(request: Request) {
     return NextResponse.json({ error: `meta_campaigns lookup failed: ${publishedError.message}` }, { status: 500 });
   }
 
+  // Completed campaigns are not synced, but one switched on again in Ads Manager must not go
+  // unseen. Those completed (last synced) in the last 90 days get a light, read-only look.
+  const { data: completed, error: completedError } = await supabase
+    .from('meta_campaigns')
+    .select('id, account_id')
+    .is('archived_at', null)
+    .not('meta_campaign_id', 'is', null)
+    .eq('status', 'COMPLETED')
+    .gte('last_synced_at', new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString());
+  if (completedError) {
+    return NextResponse.json({ error: `meta_campaigns lookup failed: ${completedError.message}` }, { status: 500 });
+  }
+
   // Offboarded brands have had their ads token deleted on purpose, so their
   // campaigns cannot sync; skip them rather than log a failure every day.
   const { data: offboarded, error: offboardedError } = await supabase
@@ -53,11 +66,12 @@ async function handle(request: Request) {
   }
   const setUp = new Set((setUpAds ?? []).map((row) => row.account_id as string));
 
-  const campaigns = (published ?? []).filter(
-    (campaign) => !skip.has(campaign.account_id as string) && setUp.has(campaign.account_id as string),
-  );
+  const usable = (campaign: { account_id: unknown }) =>
+    !skip.has(campaign.account_id as string) && setUp.has(campaign.account_id as string);
+  const campaigns = (published ?? []).filter(usable);
+  const finished = (completed ?? []).filter(usable);
 
-  if (!campaigns.length) {
+  if (!campaigns.length && !finished.length) {
     return NextResponse.json({ synced: 0 });
   }
 
@@ -74,6 +88,15 @@ async function handle(request: Request) {
       logger.error(`Failed for campaign ${campaign.id}`, toLoggableError(err));
       failedCampaignIds.push(campaign.id);
       // Continue to next campaign on error
+    }
+  }
+
+  for (const campaign of finished) {
+    try {
+      await checkCompletedCampaign(campaign.id, supabase);
+    } catch (err) {
+      console.error(`[sync-meta-campaigns] Could not check completed campaign ${campaign.id}:`, err);
+      failedCampaignIds.push(campaign.id);
     }
   }
 

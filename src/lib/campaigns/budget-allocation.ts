@@ -121,7 +121,11 @@ export function allocateAdSetBudgets(campaign: BudgetCampaign, adSets: BudgetAdS
  * Amounts already stored on the ad sets are ignored: they may be out of date.
  */
 export function splitBudgetPence(campaign: BudgetCampaign, adSets: BudgetAdSet[]): Map<string, number> {
-  const shares = allocateAdSetBudgets(campaign, adSets.map((adSet) => ({ ...adSet, budget_amount: null })));
+  // Ordered first, so an odd penny goes to the same ad set every time.
+  const ordered = [...adSets].sort(
+    (a, b) => (a.phase_start ?? '').localeCompare(b.phase_start ?? '') || a.id.localeCompare(b.id),
+  );
+  const shares = allocateAdSetBudgets(campaign, ordered.map((adSet) => ({ ...adSet, budget_amount: null })));
   return new Map(Array.from(shares, ([id, pounds]) => [id, Math.round(pounds * 100)]));
 }
 

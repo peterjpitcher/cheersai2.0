@@ -84,21 +84,23 @@ export async function holdsClaim(
   return Array.isArray(data) && data.length > 0;
 }
 
-/** Mark a live claim cancelled. */
+/** Mark a live claim cancelled. False when the claim was no longer there to cancel. */
 export async function cancelClaim(
   supabase: SupabaseClientLike,
   campaignId: string,
   accountId: string,
   stamp: string,
-): Promise<void> {
-  if (isClaimCancelled(stamp)) return;
-  const { error } = await supabase
+): Promise<boolean> {
+  if (isClaimCancelled(stamp)) return true;
+  const { data, error } = await supabase
     .from('meta_campaigns')
     .update({ publish_started_at: cancelledStamp(stamp) })
     .eq('id', campaignId)
     .eq('account_id', accountId)
-    .eq('publish_started_at', stamp);
+    .eq('publish_started_at', stamp)
+    .select('id');
   if (error) throw new Error(`Could not stop the run in progress: ${error.message}`);
+  return Array.isArray(data) && data.length > 0;
 }
 
 /** Give the claim back. A failure is logged: the claim then lapses on its own. */
