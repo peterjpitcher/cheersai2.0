@@ -3,6 +3,7 @@ import { requireAuthContext } from '@/lib/auth/server';
 import { mustRead } from '@/lib/supabase/read';
 import { getTournamentById, getFixturesByTournament, deriveFixtureContentStatuses } from '@/lib/tournament/queries';
 import { checkTournamentPreconditions } from '@/lib/tournament/validation';
+import { readTournamentBrand } from '@/lib/tournament/brand';
 import { TournamentHeader } from '@/features/tournament/components/TournamentHeader';
 import { FixtureTable } from '@/features/tournament/components/FixtureTable';
 
@@ -33,7 +34,8 @@ export default async function TournamentDetailPage({ params }: PageProps) {
     connections[platform] = (conn?.length ?? 0) > 0;
   }
 
-  const preconditions = checkTournamentPreconditions(tournament, connections);
+  const { problem } = await readTournamentBrand(supabase, accountId, tournament.sport);
+  const preconditions = checkTournamentPreconditions(tournament, connections, problem);
 
   const contentStatuses = await deriveFixtureContentStatuses(supabase, fixtures, accountId);
   const contentStatusRecord: Record<string, string> = {};

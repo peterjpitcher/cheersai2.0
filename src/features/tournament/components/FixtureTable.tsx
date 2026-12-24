@@ -101,7 +101,7 @@ export function FixtureTable({ tournament, fixtures, canGenerate, contentStatuse
           <button
             key={f.key}
             onClick={() => setFilter(f.key)}
-            className="rounded-full px-3 py-1 text-sm transition-colors"
+            className="min-h-11 rounded-full px-3 py-1 text-sm transition-colors"
             style={{
               backgroundColor: filter === f.key ? 'var(--c-orange)' : 'var(--c-paper-2)',
               color: filter === f.key ? 'var(--c-card)' : 'var(--c-ink-3)',
@@ -118,7 +118,7 @@ export function FixtureTable({ tournament, fixtures, canGenerate, contentStatuse
 
         <button
           onClick={() => setAddOpen(true)}
-          className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm text-white transition-colors"
+          className="inline-flex min-h-11 items-center gap-1 rounded-full px-3 py-1 text-sm text-white transition-colors"
           style={{ backgroundColor: 'var(--c-orange)' }}
         >
           <Plus className="h-3.5 w-3.5" />
@@ -127,7 +127,7 @@ export function FixtureTable({ tournament, fixtures, canGenerate, contentStatuse
 
         <button
           onClick={() => setImportOpen(true)}
-          className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm transition-colors"
+          className="inline-flex min-h-11 items-center gap-1 rounded-full px-3 py-1 text-sm transition-colors"
           style={{
             backgroundColor: 'var(--c-paper-2)',
             color: 'var(--c-ink-3)',
@@ -141,7 +141,7 @@ export function FixtureTable({ tournament, fixtures, canGenerate, contentStatuse
           <span style={{ color: 'var(--c-ink-3)' }}>Sort:</span>
           <button
             onClick={() => setSortBy('date')}
-            className="transition-colors"
+            className="min-h-11 min-w-11 transition-colors"
             style={{
               fontWeight: sortBy === 'date' ? 500 : 400,
               color: sortBy === 'date' ? 'var(--c-ink)' : 'var(--c-ink-3)',
@@ -152,7 +152,7 @@ export function FixtureTable({ tournament, fixtures, canGenerate, contentStatuse
           <span style={{ color: 'var(--c-ink-4)' }}>/</span>
           <button
             onClick={() => setSortBy('match')}
-            className="transition-colors"
+            className="min-h-11 min-w-11 transition-colors"
             style={{
               fontWeight: sortBy === 'match' ? 500 : 400,
               color: sortBy === 'match' ? 'var(--c-ink)' : 'var(--c-ink-3)',

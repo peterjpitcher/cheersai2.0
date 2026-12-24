@@ -22,8 +22,7 @@ export function TournamentHeader({
   const [generating, setGenerating] = useState(false);
   const [result, setResult] = useState<{
     generated?: number;
-    failed?: number;
-    errorMessage?: string;
+    failures: string[];
   } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -37,6 +36,11 @@ export function TournamentHeader({
 
   const canGenerate = preconditionsMissing.length === 0 && eligibleCount > 0;
 
+  function gameName(fixtureId: string): string {
+    const game = fixtures.find((f) => f.id === fixtureId);
+    return game ? `${game.teamA} vs ${game.teamB}` : 'A game';
+  }
+
   async function handleBulkGenerate() {
     if (!canGenerate || generating) return;
     setGenerating(true);
@@ -45,21 +49,15 @@ export function TournamentHeader({
     try {
       const res = await bulkGenerateAction(tournament.id);
       if (res.success) {
-        const firstError = res.errors?.[0]?.error;
         setResult({
           generated: res.generated,
-          failed: res.errors?.length ?? 0,
-          errorMessage: firstError,
+          failures: (res.errors ?? []).map(({ fixtureId, error }) => `${gameName(fixtureId)}: ${error}`),
         });
       } else {
-        setResult({
-          generated: 0,
-          failed: 0,
-          errorMessage: res.error ?? 'Generation failed',
-        });
+        setResult({ failures: [res.error ?? 'Generation failed'] });
       }
     } catch (err) {
-      setResult({ generated: 0, failed: 0, errorMessage: callFailed(err) });
+      setResult({ failures: [callFailed(err)] });
     } finally {
       setGenerating(false);
     }
@@ -67,7 +65,7 @@ export function TournamentHeader({
 
   return (
     <div className="mb-6">
-      <div className="flex items-start justify-between mb-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between mb-4">
         <div>
           <h1
             className="text-2xl font-bold"
@@ -76,21 +74,21 @@ export function TournamentHeader({
             {tournament.name}
           </h1>
           <div
-            className="flex gap-4 mt-2 text-sm"
+            className="flex flex-wrap gap-4 mt-2 text-sm"
             style={{ color: 'var(--c-ink-3)' }}
           >
             <span>
               {showingCount}/{totalFixtures} showing
             </span>
             <span>{confirmedCount} confirmed</span>
-            <span>{generatedCount} scheduled</span>
+            <span>{generatedCount} with posts</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setSettingsOpen(true)}
-            className="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium transition-colors"
+            className="inline-flex min-h-11 items-center gap-2 px-3 py-2 text-sm font-medium transition-colors"
             style={{
               backgroundColor: 'var(--c-paper-2)',
               color: 'var(--c-ink-2)',
@@ -104,7 +102,7 @@ export function TournamentHeader({
           <button
             onClick={handleBulkGenerate}
             disabled={!canGenerate || generating}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="inline-flex min-h-11 items-center gap-2 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             style={{
               backgroundColor: 'var(--c-orange)',
               borderRadius: 'var(--r-md)',
@@ -127,21 +125,24 @@ export function TournamentHeader({
 
       {result && (
         <div
-          className="p-3 text-sm"
+          role="status"
+          className="p-3 text-sm break-words"
           style={{
             borderRadius: 'var(--r-md)',
-            backgroundColor: result.errorMessage
+            backgroundColor: result.failures.length
               ? 'var(--c-claret-soft)'
               : 'var(--c-paper-2)',
-            color: result.errorMessage
+            color: result.failures.length
               ? 'var(--c-claret)'
               : 'var(--c-ink-2)',
           }}
         >
-          {result.generated !== undefined && `Generated ${result.generated} fixtures.`}
-          {(result.failed ?? 0) > 0 && ` ${result.failed} failed.`}
-          {result.errorMessage && (
-            <p className="mt-1 text-xs opacity-80">{result.errorMessage}</p>
+          {result.generated !== undefined && `Created posts for ${result.generated} ${result.generated === 1 ? 'game' : 'games'}.`}
+          {result.generated !== undefined && result.failures.length > 0 && ` ${result.failures.length} could not be created.`}
+          {result.failures.length > 0 && (
+            <ul className="mt-1 list-disc pl-5 text-xs">
+              {result.failures.map((failure, index) => <li key={index}>{failure}</li>)}
+            </ul>
           )}
         </div>
       )}

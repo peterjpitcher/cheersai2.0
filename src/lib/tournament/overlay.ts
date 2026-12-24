@@ -23,6 +23,8 @@ export interface OverlayData {
   bookingLabel?: string;
   bookingUrl?: string;
   footerNote?: string;
+  /** The brand's accent colour for times, rules and the web address. */
+  accentColour?: string;
   /**
    * A match-day round-up: every game that day in kick-off order. With two or
    * more games the artwork lists them under the date instead of one matchup.
@@ -35,7 +37,6 @@ interface OverlayDimensions {
   height: number;
 }
 
-const GOLD = '#c9952e';
 
 type FontWeight = 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900;
 
@@ -99,6 +100,7 @@ export async function renderOverlaySvg(
 
   const teamA = data.teamA.toUpperCase();
   const teamB = data.teamB.toUpperCase();
+  const accent = data.accentColour ?? '#FFFFFF';
   const sw = (k: number): number => Math.round(width * k);
   const sh = (k: number): number => Math.round(height * k);
   const teamSize = sw(0.11);
@@ -172,9 +174,9 @@ export async function renderOverlaySvg(
               textTransform: 'uppercase',
             },
             children: [
-              { type: 'div', props: { style: { width: sw(0.05), height: 1, background: GOLD } } },
+              { type: 'div', props: { style: { width: sw(0.05), height: 1, background: accent } } },
               data.roundLabel,
-              { type: 'div', props: { style: { width: sw(0.05), height: 1, background: GOLD } } },
+              { type: 'div', props: { style: { width: sw(0.05), height: 1, background: accent } } },
             ],
           },
         },
@@ -185,7 +187,7 @@ export async function renderOverlaySvg(
           type: 'div',
           props: {
             style: {
-              color: GOLD,
+              color: accent,
               fontFamily: 'Oswald',
               fontStyle: 'italic',
               fontWeight: 500,
@@ -233,7 +235,7 @@ export async function renderOverlaySvg(
                 type: 'div',
                 props: {
                   style: {
-                    color: GOLD,
+                    color: accent,
                     fontFamily: 'Oswald',
                     fontWeight: 600,
                     fontSize: sw(0.05),
@@ -285,9 +287,9 @@ export async function renderOverlaySvg(
                 textTransform: 'uppercase',
               },
               children: [
-                { type: 'div', props: { style: { width: sw(0.05), height: 1, background: GOLD } } },
+                { type: 'div', props: { style: { width: sw(0.05), height: 1, background: accent } } },
                 data.dateDisplay,
-                { type: 'div', props: { style: { width: sw(0.05), height: 1, background: GOLD } } },
+                { type: 'div', props: { style: { width: sw(0.05), height: 1, background: accent } } },
               ],
             },
           },
@@ -301,7 +303,7 @@ export async function renderOverlaySvg(
                 {
                   type: 'div',
                   props: {
-                    style: { display: 'flex', justifyContent: 'flex-end', width: sw(0.2), color: GOLD, fontFamily: 'Oswald', fontWeight: 600, fontSize: Math.round(rowSize * 0.78), letterSpacing: '0.02em' },
+                    style: { display: 'flex', justifyContent: 'flex-end', width: sw(0.2), color: accent, fontFamily: 'Oswald', fontWeight: 600, fontSize: Math.round(rowSize * 0.78), letterSpacing: '0.02em' },
                     children: match.timeDisplay,
                   },
                 },
@@ -353,14 +355,14 @@ export async function renderOverlaySvg(
           type: 'div',
           props: {
             style: {
-              color: GOLD,
+              color: accent,
               fontFamily: 'Oswald',
               fontWeight: 700,
               fontSize: sw(0.056),
               lineHeight: 0.95,
               letterSpacing: '-0.005em',
             },
-            children: data.bookingUrl ?? 'the-anchor.pub',
+            children: data.bookingUrl ?? '',
           },
         },
       ],
@@ -386,7 +388,7 @@ export async function renderOverlaySvg(
         lineHeight: 1.4,
         textAlign: 'center',
       },
-      children: data.footerNote ?? 'We stay open past closing on busy match nights.',
+      children: data.footerNote ?? '',
     },
   };
 

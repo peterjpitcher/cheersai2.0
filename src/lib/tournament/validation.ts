@@ -91,6 +91,8 @@ export interface TournamentPreconditionResult {
 export function checkTournamentPreconditions(
   tournament: Tournament,
   hasConnections: Record<string, boolean>,
+  /** Why the brand cannot post yet, such as no booking link. */
+  brandProblem: string | null = null,
 ): TournamentPreconditionResult {
   const missing: string[] = [];
 
@@ -113,6 +115,10 @@ export function checkTournamentPreconditions(
     if (!hasConnections[platform]) {
       missing.push(`${platform} connection required`);
     }
+  }
+
+  if (brandProblem) {
+    missing.push(brandProblem);
   }
 
   return { ready: missing.length === 0, missing };

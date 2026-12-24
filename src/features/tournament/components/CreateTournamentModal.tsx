@@ -115,7 +115,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
         </div>
 
         <div className="space-y-4">
-          <label className="block text-sm">Sport<select className="block w-full p-2" value={sport} onChange={event => { setSport(event.target.value as 'football' | 'rugby_union'); setPostTemplate('{team_a} v {team_b}\n{date} at {time}\n{booking_url}'); }}><option value="football">Football</option><option value="rugby_union">Rugby union</option></select></label>
+          <label className="block text-sm">Sport<select className="min-h-11 block w-full p-2 text-base sm:text-sm" value={sport} onChange={event => { setSport(event.target.value as 'football' | 'rugby_union'); setPostTemplate('{team_a} v {team_b}\n{date} at {time}\n{booking_url}'); }}><option value="football">Football</option><option value="rugby_union">Rugby union</option></select></label>
           <div>
             <label
               className="block text-sm font-medium mb-1"
@@ -128,7 +128,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
               value={name}
               onChange={(e) => handleNameChange(e.target.value)}
               placeholder="e.g. FIFA World Cup 2026"
-              className="w-full px-3 py-2 text-sm"
+              className="min-h-11 w-full px-3 py-2 text-base sm:text-sm"
               style={{
                 borderRadius: 'var(--r-md)',
                 border: '1px solid var(--c-line)',
@@ -153,7 +153,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
                 setSlugManual(true);
               }}
               placeholder="world-cup-2026"
-              className="w-full px-3 py-2 text-sm mono"
+              className="min-h-11 w-full px-3 py-2 text-base sm:text-sm mono"
               style={{
                 borderRadius: 'var(--r-md)',
                 border: '1px solid var(--c-line)',
@@ -180,7 +180,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
             <textarea
               value={postTemplate}
               onChange={(e) => setPostTemplate(e.target.value.slice(0, 500))}
-              className="w-full px-3 py-2 text-sm h-28 resize-none mono"
+              className="min-h-11 w-full px-3 py-2 text-base sm:text-sm h-28 resize-none mono"
               style={{
                 borderRadius: 'var(--r-md)',
                 border: '1px solid var(--c-line)',

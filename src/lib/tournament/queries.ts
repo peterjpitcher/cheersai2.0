@@ -241,7 +241,7 @@ export async function deriveFixtureContentStatuses(
       .select('id, status, scheduled_for, prompt_context')
       .eq('account_id', accountId)
       .is('deleted_at', null)
-      .contains('prompt_context', { source: 'tournament' }),
+      .contains('prompt_context', { source: 'tournament', tournament_id: generatedFixtures[0].tournamentId }),
     'fixture posts',
   );
 

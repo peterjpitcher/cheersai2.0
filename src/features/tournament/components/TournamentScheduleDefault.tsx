@@ -56,7 +56,7 @@ export function TournamentScheduleDefault({ value, onChange }: TournamentSchedul
         step={1}
         aria-invalid={hours === null}
         aria-describedby={`${id}-help`}
-        className="w-24 px-3 py-2 text-sm"
+        className="min-h-11 w-24 px-3 py-2 text-base sm:text-sm"
         style={{ borderRadius: 'var(--r-md)', border: '1px solid var(--c-line)', color: 'var(--c-ink)' }}
       />
       <p id={`${id}-help`} className="text-xs" style={{ color: hours === null ? 'var(--c-claret)' : 'var(--c-ink-3)' }}>

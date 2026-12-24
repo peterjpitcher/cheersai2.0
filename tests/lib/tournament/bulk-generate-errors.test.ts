@@ -12,6 +12,8 @@ vi.mock('@/lib/supabase/service', () => ({
   }),
 }));
 
+vi.mock('@/lib/tournament/brand', () => ({ requireTournamentBrand: vi.fn().mockResolvedValue({ name: 'Venue', bookingUrl: 'https://www.the-anchor.pub/book-table', accentColour: '#FFFFFF', footerNote: null }), printedHost: () => 'the-anchor.pub' }));
+
 import { bulkGenerateContent } from '@/lib/tournament/generate';
 
 const RAW = 'relation "secret_table" does not exist';

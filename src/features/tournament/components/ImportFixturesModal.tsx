@@ -4,27 +4,12 @@ import { useState, useEffect, useRef } from 'react';
 import { X, Loader2, Upload, AlertCircle } from 'lucide-react';
 import type { TournamentFixture, TournamentSport } from '@/types/tournament';
 import { fixtureCreateSchema } from '@/lib/tournament/validation';
-import { importFixtures } from '@/app/actions/tournament';
+import { importFixtures, type ImportError, type ImportRow } from '@/app/actions/tournament';
 import { callFailed } from '@/hooks/use-action';
+import { readCsv } from '@/lib/tournament/csv';
+import { useConfirmedChange } from './useConfirmedChange';
 
-interface ParsedRow {
-  importKey?: string | null;
-  teamsConfirmed?: boolean;
-  roundNumber?: number | null;
-  finalPosition?: number | null;
-  plannedEndAt?: string | null;
-  sourceUrl?: string | null;
-  sourceCheckedAt?: string | null;
-  matchNumber: number;
-  round: string;
-  groupName: string | null;
-  teamA: string;
-  teamB: string;
-  kickOffAt: string;
-  venueCity: string | null;
-  showing: boolean;
-  error?: string;
-}
+type ParsedRow = ImportRow & { rowNumber: number; error?: string };
 
 interface ImportFixturesModalProps {
   open: boolean;
@@ -40,47 +25,68 @@ const VALID_ROUNDS = [
 ];
 
 export function parseCSV(text: string): { rows: ParsedRow[]; headerError?: string } {
-  const lines = text.trim().split('\n');
-  if (lines.length < 2) return { rows: [], headerError: 'CSV must have a header row and at least one data row' };
+  const { records, error: fileError } = readCsv(text);
+  if (fileError) return { rows: [], headerError: fileError };
+  if (records.length < 2) return { rows: [], headerError: 'CSV must have a header row and at least one data row' };
 
-  const header = lines[0].toLowerCase().split(',').map((h) => h.trim());
+  const header = records[0]!.cells.map((h) => h.toLowerCase());
   const required = ['match_number', 'round', 'team_a', 'team_b', 'kick_off_at'];
   const missing = required.filter((r) => !header.includes(r));
   if (missing.length) return { rows: [], headerError: `Missing columns: ${missing.join(', ')}` };
 
   const idx = (name: string): number => header.indexOf(name);
 
-  const rows: ParsedRow[] = [];
-  for (let i = 1; i < lines.length; i++) {
-    const cols = lines[i].split(',').map((c) => c.trim());
-    if (cols.length < header.length) {
-      rows.push({ matchNumber: 0, round: '', groupName: null, teamA: '', teamB: '', kickOffAt: '', venueCity: null, showing: false, error: 'Too few columns' });
-      continue;
+  const rows: ParsedRow[] = records.slice(1).map(({ line, cells }) => {
+    if (cells.length !== header.length) {
+      return { rowNumber: line, matchNumber: 0, round: '', teamA: '', teamB: '', kickOffAt: '', error: `Expected ${header.length} columns, found ${cells.length}` };
     }
 
-    const matchNumber = parseInt(cols[idx('match_number')]);
-    const round = cols[idx('round')];
-    const teamA = cols[idx('team_a')];
-    const teamB = cols[idx('team_b')];
-    const kickOffAt = cols[idx('kick_off_at')];
-    const groupName = idx('group_name') >= 0 ? cols[idx('group_name')] || null : null;
-    const venueCity = idx('venue_city') >= 0 ? cols[idx('venue_city')] || null : null;
-    const showing = idx('showing') >= 0 ? cols[idx('showing')].toLowerCase() === 'true' : false;
+    // undefined means the file has no such column, so a saved value is kept.
+    const value = (name: string): string | null | undefined => (idx(name) >= 0 ? cells[idx(name)] || null : undefined);
+    const number = (name: string): number | null | undefined => {
+      const text = value(name);
+      if (text === undefined) return undefined;
+      return text ? Number(text) : null;
+    };
+    const flag = (name: string): boolean | undefined => (idx(name) >= 0 ? cells[idx(name)]!.toLowerCase() === 'true' : undefined);
+
+    const matchNumber = Number(value('match_number') ?? '');
+    const round = value('round') ?? '';
+    const teamA = value('team_a') ?? '';
+    const teamB = value('team_b') ?? '';
+    const kickOffAt = value('kick_off_at') ?? '';
 
     let error: string | undefined;
-    if (isNaN(matchNumber) || matchNumber < 1) error = 'Invalid match number';
+    if (!Number.isInteger(matchNumber) || matchNumber < 1) error = 'Invalid match number';
     else if (!VALID_ROUNDS.includes(round)) error = `Invalid round: ${round}`;
     else if (!teamA) error = 'Team A is required';
     else if (!teamB) error = 'Team B is required';
     else if (!kickOffAt || isNaN(Date.parse(kickOffAt))) error = 'Invalid kick-off date';
 
-    const optional = (name: string) => idx(name) >= 0 ? cols[idx(name)] || null : null;
-    const extra = { importKey: optional('import_key'), teamsConfirmed: optional('teams_confirmed') === 'true', roundNumber: optional('round_number') ? Number(optional('round_number')) : null, finalPosition: optional('final_position') ? Number(optional('final_position')) : null, plannedEndAt: optional('planned_end_at'), sourceUrl: optional('source_url'), sourceCheckedAt: optional('source_checked_at') };
-    const row = { ...extra, matchNumber, round, groupName, teamA, teamB, kickOffAt, venueCity, showing, error };
+    const row: ParsedRow = {
+      rowNumber: line,
+      importKey: value('import_key'),
+      teamsConfirmed: flag('teams_confirmed'),
+      roundNumber: number('round_number'),
+      finalPosition: number('final_position'),
+      plannedEndAt: value('planned_end_at'),
+      sourceUrl: value('source_url'),
+      sourceCheckedAt: value('source_checked_at'),
+      matchNumber,
+      round,
+      groupName: value('group_name'),
+      teamA,
+      teamB,
+      kickOffAt,
+      venueCity: value('venue_city'),
+      showing: flag('showing'),
+      error,
+    };
+    for (const key of Object.keys(row) as Array<keyof ParsedRow>) if (row[key] === undefined) delete row[key];
     const validated = fixtureCreateSchema.safeParse(row);
-    if (!validated.success) row.error = validated.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; ');
-    rows.push(row);
-  }
+    if (!error && !validated.success) row.error = validated.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; ');
+    return row;
+  });
 
   return { rows };
 }
@@ -89,7 +95,8 @@ export function ImportFixturesModal({ open, onClose, tournamentId, sport, existi
   const [rows, setRows] = useState<ParsedRow[]>([]);
   const [headerError, setHeaderError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
-  const [result, setResult] = useState<{ imported: number; errors: number } | null>(null);
+  const [result, setResult] = useState<{ imported: number; errors: ImportError[]; notice?: string } | null>(null);
+  const { run, confirmDialog } = useConfirmedChange();
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -105,7 +112,7 @@ export function ImportFixturesModal({ open, onClose, tournamentId, sport, existi
   useEffect(() => {
     if (!open) return;
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !e.defaultPrevented) onClose();
     }
     document.addEventListener('keydown', handleKeyDown);
     dialogRef.current?.focus();
@@ -136,13 +143,14 @@ export function ImportFixturesModal({ open, onClose, tournamentId, sport, existi
     setImporting(true);
     setError(null);
     try {
-      const res = await importFixtures(tournamentId, valid);
+      const res = await run((options) => importFixtures(tournamentId, valid, options));
+      if (!res) return;
       if (!res.success) {
-        setError(res.errors[0]?.error ?? 'Import failed');
+        setError(res.errors.map((failed) => (failed.row ? `Row ${failed.row}: ${failed.error}` : failed.error)).join(' ') || 'Import failed');
         return;
       }
-      setResult({ imported: res.imported, errors: res.errors.length });
-      if (res.errors.length === 0) {
+      setResult({ imported: res.imported, errors: res.errors, notice: res.notice });
+      if (res.errors.length === 0 && !res.notice && errorCount === 0) {
         setTimeout(onClose, 1500);
       }
     } catch (err) {
@@ -156,7 +164,9 @@ export function ImportFixturesModal({ open, onClose, tournamentId, sport, existi
   const errorCount = rows.filter((r) => r.error).length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+    <>
+    {confirmDialog}
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3" onClick={onClose}>
       <div
         ref={dialogRef}
         role="dialog"
@@ -178,7 +188,7 @@ export function ImportFixturesModal({ open, onClose, tournamentId, sport, existi
           >
             Import Fixtures from CSV
           </h2>
-          <button onClick={onClose} aria-label="Close">
+          <button onClick={onClose} aria-label="Close" className="flex min-h-11 min-w-11 items-center justify-center">
             <X className="h-5 w-5" style={{ color: 'var(--c-ink-3)' }} />
           </button>
         </div>
@@ -221,12 +231,17 @@ export function ImportFixturesModal({ open, onClose, tournamentId, sport, existi
           {rows.length > 0 && !headerError && (
             <>
               <div className="text-sm" style={{ color: 'var(--c-ink-2)' }}>
-                <span className="font-medium">{validCount}</span> valid,{' '}
+                <span className="font-medium">{validCount}</span> ready to import,{' '}
                 <span className="font-medium" style={{ color: 'var(--c-claret)' }}>
                   {errorCount}
                 </span>{' '}
-                errors
+                with errors
               </div>
+              {errorCount > 0 && (
+                <ul className="max-h-40 list-disc overflow-y-auto pl-5 text-sm break-words" style={{ color: 'var(--c-claret)' }}>
+                  {rows.filter((row) => row.error).map((row) => <li key={row.rowNumber}>Row {row.rowNumber}: {row.error}</li>)}
+                </ul>
+              )}
 
               <div
                 className="overflow-auto max-h-64"
@@ -238,6 +253,7 @@ export function ImportFixturesModal({ open, onClose, tournamentId, sport, existi
                 <table className="w-full text-xs">
                   <thead className="sticky top-0" style={{ backgroundColor: 'var(--c-paper-2)' }}>
                     <tr>
+                      <th className="eyebrow px-2 py-1 text-left">Row</th>
                       <th className="eyebrow px-2 py-1 text-left">#</th>
                       <th className="eyebrow px-2 py-1 text-left">Round</th>
                       <th className="eyebrow px-2 py-1 text-left">Team A</th>
@@ -259,6 +275,7 @@ export function ImportFixturesModal({ open, onClose, tournamentId, sport, existi
                           borderBottom: '1px solid var(--c-line)',
                         }}
                       >
+                        <td className="px-2 py-1" style={{ color: 'var(--c-ink-2)' }}>{row.rowNumber}</td>
                         <td className="px-2 py-1" style={{ color: 'var(--c-ink-2)' }}>{row.matchNumber}</td>
                         <td className="px-2 py-1" style={{ color: 'var(--c-ink-2)' }}>{row.round}</td>
                         <td className="px-2 py-1" style={{ color: 'var(--c-ink)' }}>{row.teamA}</td>
@@ -290,7 +307,13 @@ export function ImportFixturesModal({ open, onClose, tournamentId, sport, existi
                 color: 'var(--c-status-posted-fg)',
               }}
             >
-              Imported {result.imported} fixtures.{result.errors > 0 && ` ${result.errors} rows had errors.`}
+              Imported {result.imported} {result.imported === 1 ? 'game' : 'games'}.{result.errors.length > 0 && ` ${result.errors.length} ${result.errors.length === 1 ? 'row was' : 'rows were'} not imported:`}
+              {result.errors.length > 0 && (
+                <ul className="mt-1 list-disc pl-5" style={{ color: 'var(--c-claret)' }}>
+                  {result.errors.map((failed) => <li key={`${failed.row}-${failed.error}`}>Row {failed.row}: {failed.error}</li>)}
+                </ul>
+              )}
+              {result.notice && <p className="mt-1">{result.notice}</p>}
             </div>
           )}
 
@@ -311,7 +334,7 @@ export function ImportFixturesModal({ open, onClose, tournamentId, sport, existi
         <div className="mt-6 flex justify-end gap-3">
           <button
             onClick={onClose}
-            className="px-4 py-2 text-sm transition-colors"
+            className="min-h-11 px-4 py-2 text-sm transition-colors"
             style={{
               color: 'var(--c-ink-3)',
               borderRadius: 'var(--r-md)',
@@ -322,7 +345,7 @@ export function ImportFixturesModal({ open, onClose, tournamentId, sport, existi
           <button
             onClick={handleImport}
             disabled={importing || validCount === 0 || !!result}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 transition-colors"
+            className="inline-flex min-h-11 items-center gap-2 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 transition-colors"
             style={{
               backgroundColor: 'var(--c-orange)',
               borderRadius: 'var(--r-md)',
@@ -330,10 +353,11 @@ export function ImportFixturesModal({ open, onClose, tournamentId, sport, existi
           >
             {importing && <Loader2 className="h-4 w-4 animate-spin" />}
             <Upload className="h-4 w-4" />
-            Import {validCount} Fixtures
+            Import {validCount} {validCount === 1 ? 'game' : 'games'}
           </button>
         </div>
       </div>
     </div>
+    </>
   );
 }

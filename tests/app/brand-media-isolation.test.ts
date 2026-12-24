@@ -285,7 +285,12 @@ describe('tournament media', () => {
   });
 
   it("does not use another brand's media as a base image", async () => {
-    seed({ tournament_fixtures: [{ id: 'fixture-1', content_generated: false }], content_items: [] });
+    seed({
+      tournament_fixtures: [{ id: 'fixture-1', content_generated: false }],
+      content_items: [],
+      link_in_bio_profiles: [{ account_id: BRAND_A, display_name: 'Venue', booking_url: 'https://venue.example/book' }],
+      accounts: [{ id: BRAND_A, display_name: 'Venue' }],
+    });
     const { generateFixtureContent } = await import('@/lib/tournament/generate');
 
     await expect(

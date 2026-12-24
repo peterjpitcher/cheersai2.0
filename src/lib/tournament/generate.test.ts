@@ -14,6 +14,9 @@ import { resolveScreening, toScreeningFacts } from './screening';
 import type { ScreeningDayHours } from '@/lib/management-app/screening-hours';
 import type { Tournament, TournamentFixture } from '@/types/tournament';
 
+/** The Anchor's own settings, which its posts are built from. */
+const ANCHOR = { name: 'The Anchor', bookingUrl: 'https://www.the-anchor.pub/book-table', accentColour: '#c9952e', footerNote: 'We stay open past closing on busy match nights.' };
+
 describe('computeStaggerOffset', () => {
   it('should return 0 for the first fixture at a given time', () => {
     expect(computeStaggerOffset(0)).toBe(0);
@@ -141,7 +144,7 @@ const fixture: Pick<TournamentFixture, 'id' | 'teamA' | 'teamB' | 'kickOffAt' | 
 describe('buildTournamentContentPayload', () => {
   it('uses fixture kick-off as the lint reference date for feed captions', () => {
     const scheduledFor = new Date('2026-06-10T19:00:00.000Z');
-    const payload = buildTournamentContentPayload({
+    const payload = buildTournamentContentPayload({ brand: ANCHOR,
       tournament,
       fixture,
       platform: 'facebook',
@@ -176,7 +179,7 @@ describe('buildTournamentContentPayload', () => {
 
   it('uses link-in-bio booking copy for Instagram feed captions', () => {
     const scheduledFor = new Date('2026-06-10T19:00:00.000Z');
-    const payload = buildTournamentContentPayload({
+    const payload = buildTournamentContentPayload({ brand: ANCHOR,
       tournament,
       fixture,
       platform: 'instagram',
@@ -201,7 +204,7 @@ describe('buildTournamentContentPayload', () => {
 
   it('creates empty story bodies that pass story lint', () => {
     const scheduledFor = new Date('2026-06-10T19:00:00.000Z');
-    const payload = buildTournamentContentPayload({
+    const payload = buildTournamentContentPayload({ brand: ANCHOR,
       tournament,
       fixture,
       platform: 'instagram',
@@ -229,7 +232,7 @@ describe('buildTournamentContentPayload', () => {
 
 describe('buildTournamentOverlayData', () => {
   it('uses display-safe team names for artwork while leaving fixture names intact elsewhere', () => {
-    const overlay = buildTournamentOverlayData({
+    const overlay = buildTournamentOverlayData({ brand: ANCHOR,
       tournament,
       fixture: {
         ...fixture,
@@ -256,7 +259,7 @@ describe('owner-approved rugby copy', () => {
     const facts = toScreeningFacts(game, 'rugby_union');
     const hours: ScreeningDayHours = { date: '2026-11-14', state: 'open', regularOpensAt: '2026-11-14T12:00:00Z', bar: { startAt: '2026-11-14T12:00:00Z', endAt: '2026-11-14T22:00:00Z' }, kitchen: [{ startAt: '2026-11-14T12:00:00Z', endAt: '2026-11-14T19:00:00Z' }], kitchenState: 'known', hasSpecialHours: false, fingerprint: 'verified-hours' };
     const screened = { ...facts, hours, screening: resolveScreening(facts, hours, new Date('2026-09-05T09:00:00Z')) };
-    const payload = buildTournamentContentPayload({ tournament, fixture: game, screened, platform: 'facebook', placement: 'feed', scheduledFor: new Date('2026-11-13T16:40:00Z') });
+    const payload = buildTournamentContentPayload({ brand: ANCHOR, tournament, fixture: game, screened, platform: 'facebook', placement: 'feed', scheduledFor: new Date('2026-11-13T16:40:00Z') });
     expect(payload.body).toContain('Book a table: https://www.the-anchor.pub/live-sport/nations-championship#fixture-');
     expect(payload.body).toContain('Kitchen times: 12pm to 7pm, so you can eat while you watch.');
     expect(payload.body).not.toMatch(/Showing on|commentary|null|undefined/i);
@@ -276,12 +279,12 @@ describe('rugby menu links follow actual food service', () => {
     const facts = toScreeningFacts(game, 'rugby_union');
     const hours: ScreeningDayHours = { date, state: 'open', regularOpensAt: `${date}T12:00:00Z`, bar: { startAt: `${date}T12:00:00Z`, endAt: `${date}T22:00:00Z` }, kitchen: start && end ? [{ startAt: `${date}T${start}:00Z`, endAt: `${date}T${end}:00Z` }] : [], kitchenState, hasSpecialHours: false, fingerprint: 'verified-menu-hours' };
     const screened = { ...facts, hours, screening: resolveScreening(facts, hours, new Date('2026-09-05T09:00:00Z')) };
-    const payload = buildTournamentContentPayload({ tournament, fixture: game, screened, platform: 'facebook', placement: 'feed', scheduledFor: new Date('2026-11-06T09:00:00Z') });
+    const payload = buildTournamentContentPayload({ brand: ANCHOR, tournament, fixture: game, screened, platform: 'facebook', placement: 'feed', scheduledFor: new Date('2026-11-06T09:00:00Z') });
     if (menu) {
       expect(payload.body).toContain(`https://www.the-anchor.pub${menu}`);
       expect(payload.body).not.toContain(menu === '/sunday-roast' ? '/food-menu' : '/sunday-roast');
     } else expect(payload.body).not.toMatch(/See our .*menu/);
-    const instagram = buildTournamentContentPayload({ tournament, fixture: game, screened, platform: 'instagram', placement: 'feed', scheduledFor: new Date('2026-11-06T09:00:00Z') });
+    const instagram = buildTournamentContentPayload({ brand: ANCHOR, tournament, fixture: game, screened, platform: 'instagram', placement: 'feed', scheduledFor: new Date('2026-11-06T09:00:00Z') });
     expect(instagram.body).not.toMatch(/https?:|See our .*menu:/);
     expect(lintContent({ body: payload.body, platform: 'facebook', placement: 'feed', context: payload.promptContext, scheduledFor: new Date('2026-11-06T09:00:00Z') }).pass).toBe(true);
   });
@@ -320,7 +323,7 @@ describe('rugby match days', () => {
   });
 
   it('lists every game on the round-up artwork', () => {
-    const overlay = buildTournamentOverlayData({
+    const overlay = buildTournamentOverlayData({ brand: ANCHOR,
       tournament,
       fixture: { ...fixture, kickOffAt: '2026-11-21T14:10:00Z' },
       roundup: [
@@ -332,6 +335,6 @@ describe('rugby match days', () => {
       { timeDisplay: '2:10 PM', teamA: 'England', teamB: 'New Zealand' },
       { timeDisplay: '8:10 PM', teamA: 'Bosnia & Herz.', teamB: 'Fiji' },
     ]);
-    expect(buildTournamentOverlayData({ tournament, fixture }).matches).toBeUndefined();
+    expect(buildTournamentOverlayData({ brand: ANCHOR, tournament, fixture }).matches).toBeUndefined();
   });
 });

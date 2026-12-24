@@ -15,6 +15,10 @@ import { displayTeamName } from '@/lib/tournament/team-display';
 import { interpolatePostTemplate } from '@/lib/tournament/template';
 import { buildRugbyMatchCopy, buildRugbyMenuLine, buildRugbyRoundupCopy, joinRugbyParagraphs } from '@/lib/tournament/rugby-copy';
 import { findContentCoveringFixture } from '@/lib/tournament/content-freshness';
+import { printedHost, requireTournamentBrand, type TournamentBrand } from '@/lib/tournament/brand';
+import { withGenerationClaim } from '@/lib/tournament/claim';
+import { fixtureRow } from '@/lib/tournament/facts';
+import { rugbyFixtureFacts } from '../../../supabase/functions/_shared/tournament-facts';
 import { coveredFixtureIds } from '../../../supabase/functions/_shared/tournament-roundup';
 import { getFixturesByTournament, getPublishedPlacements } from '@/lib/tournament/queries';
 import { isInFlightStatus, isPublishedContentStatus } from '@/lib/tournament/published-status';
@@ -31,7 +35,6 @@ import type { OverlayData } from '@/lib/tournament/overlay';
 // ---------------------------------------------------------------------------
 
 const STAGGER_MS = 5 * 60 * 1000; // 5 minutes between posts sharing a kick-off time
-const DEFAULT_TOURNAMENT_BOOKING_URL = 'https://www.the-anchor.pub/book-table';
 
 /** Returns the stagger offset in milliseconds for a given index within a kick-off group. */
 export function computeStaggerOffset(index: number): number {
@@ -63,17 +66,6 @@ export function computeScheduledFor(
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-/** Deterministic integer hash of a UUID, used as an advisory lock key. */
-function hashUuidToInt(uuid: string): number {
-  let hash = 0;
-  for (let i = 0; i < uuid.length; i++) {
-    const char = uuid.charCodeAt(i);
-    hash = ((hash << 5) - hash) + char;
-    hash |= 0; // convert to 32-bit int
-  }
-  return Math.abs(hash);
-}
-
 const ROUND_LABELS: Record<string, string> = {
   group_stage: 'Group',
   round_of_32: 'Round of 32',
@@ -102,16 +94,18 @@ interface TournamentContentPayload {
 function buildTournamentFeedBody({
   templateBody,
   fixture,
+  brandName,
 }: {
   templateBody: string;
   fixture: Pick<TournamentFixture, 'teamA' | 'teamB'>;
+  brandName: string;
 }): string {
   const base = templateBody.trim();
   const fallback = `${fixture.teamA} vs ${fixture.teamB}`;
 
   return [
     base || fallback,
-    'Settle in at The Anchor for the build-up, the match, and a proper pub atmosphere.',
+    `Settle in at ${brandName} for the build-up, the match, and a proper pub atmosphere.`,
     'Book a table if you want a spot sorted, or come along and enjoy it with us on the night.',
   ]
     .filter(Boolean)
@@ -136,7 +130,9 @@ export function buildTournamentContentPayload({
   scheduledFor,
   screened,
   roundup,
+  brand,
 }: {
+  brand: Pick<TournamentBrand, 'name' | 'bookingUrl'>;
   tournament: Pick<Tournament, 'id' | 'houseRulesText' | 'postTemplate'> & Partial<Pick<Tournament, 'updatedAt'>>;
   screened?: ScreenedFixture;
   fixture: Pick<TournamentFixture, 'id' | 'teamA' | 'teamB' | 'kickOffAt' | 'round' | 'groupName' | 'bookingUrl'>;
@@ -151,6 +147,8 @@ export function buildTournamentContentPayload({
   const games = screened && roundup && roundup.length > 1 ? roundup : null;
   const title = games ? `Rugby on ${formatEventDateLong(kickOffDt)}` : `${fixture.teamA} vs ${fixture.teamB}`;
 
+  // The game's own booking link wins over the brand's.
+  const bookingUrl = fixture.bookingUrl || brand.bookingUrl;
   const templateVars = {
     team_a: fixture.teamA,
     team_b: fixture.teamB,
@@ -158,7 +156,7 @@ export function buildTournamentContentPayload({
     time: kickOffDt.toFormat('h:mm a'),
     group_round: formatRoundLabel(fixture.round, fixture.groupName),
     house_rules: tournament.houseRulesText ?? '',
-    booking_url: '',
+    booking_url: bookingUrl,
   };
 
   const promptContext: Record<string, unknown> = {
@@ -169,8 +167,8 @@ export function buildTournamentContentPayload({
     eventStart: kickOff.toISOString(),
     placement,
     title,
-    ctaUrl: DEFAULT_TOURNAMENT_BOOKING_URL,
-    linkInBioUrl: DEFAULT_TOURNAMENT_BOOKING_URL,
+    ctaUrl: bookingUrl,
+    linkInBioUrl: bookingUrl,
     ctaLabel: 'Book a table',
   };
 
@@ -204,7 +202,7 @@ export function buildTournamentContentPayload({
   const rawBody = rugbyCopy
     ? joinRugbyParagraphs(rugbyCopy.lines)
     : placement === 'feed'
-    ? buildTournamentFeedBody({ templateBody, fixture })
+    ? buildTournamentFeedBody({ templateBody, fixture, brandName: brand.name })
     : templateBody;
   if (rugbyCopy) promptContext.screening_caption = rawBody;
   const { body: processedBody } = applyChannelRules({
@@ -249,9 +247,11 @@ export function buildTournamentOverlayData({
   tournament,
   fixture,
   roundup,
+  brand,
 }: {
+  brand: Pick<TournamentBrand, 'bookingUrl' | 'accentColour' | 'footerNote'>;
   tournament: Pick<Tournament, 'name' | 'houseRulesText'>;
-  fixture: Pick<TournamentFixture, 'teamA' | 'teamB' | 'kickOffAt' | 'round' | 'groupName'>;
+  fixture: Pick<TournamentFixture, 'teamA' | 'teamB' | 'kickOffAt' | 'round' | 'groupName'> & { bookingUrl?: string | null };
   /** Every game in a match-day round-up, in kick-off order. */
   roundup?: Array<Pick<TournamentFixture, 'teamA' | 'teamB' | 'kickOffAt'>>;
 }): OverlayData {
@@ -266,6 +266,9 @@ export function buildTournamentOverlayData({
     timeDisplay: kickOffDt.toFormat('h:mm a'),
     roundLabel: formatRoundLabel(fixture.round, fixture.groupName),
     houseRulesText: tournament.houseRulesText,
+    bookingUrl: printedHost(fixture.bookingUrl || brand.bookingUrl),
+    accentColour: brand.accentColour,
+    footerNote: brand.footerNote ?? '',
     ...(roundup && roundup.length > 1
       ? {
         matches: roundup.map(game => ({
@@ -369,10 +372,10 @@ async function downloadBaseImage(
 // ---------------------------------------------------------------------------
 
 interface GenerateFixtureContentOptions {
-  /** When true, skip placements that already have a succeeded publish job. */
-  skipPublished?: boolean;
-  /** When true, skip advisory lock (safe in single-threaded bulk operations). */
-  skipLock?: boolean;
+  /** Replace the posts of a game already marked as generated. */
+  replace?: boolean;
+  /** The caller already holds the claim for the games covered. */
+  claimed?: boolean;
   /** Pre-downloaded base images keyed by media asset ID , avoids redundant downloads. */
   baseImageCache?: Map<string, Buffer>;
 }
@@ -451,7 +454,8 @@ export async function generateFixtureContent(
   }
   const roundup = dayGames.length > 1 ? dayGames.map(game => game.screened) : undefined;
   const coveredIds = dayGames.length ? dayGames.map(game => game.fixture.id) : [fixture.id];
-  const lockKey = hashUuidToInt(fixture.id);
+  // Read before anything changes: no brand booking link means no posts.
+  const brand = await requireTournamentBrand(supabase, tournament.accountId, tournament.sport);
   const fixtureDebug = {
     tournamentId: redactId(tournament.id),
     fixtureId: redactId(fixture.id),
@@ -463,37 +467,54 @@ export async function generateFixtureContent(
   tournamentDebug('generate.fixture.start', {
     ...fixtureDebug,
     staggerIndex,
-    skipPublished: options.skipPublished === true,
-    skipLock: options.skipLock === true,
-    lockKey,
+    replace: options.replace === true,
+    claimed: options.claimed === true,
   });
 
-  if (!options.skipLock) {
-    // Acquire advisory lock , prevents concurrent generation for same fixture
-    const { error: lockError } = await supabase.rpc('advisory_lock_fixture', {
-      lock_key: lockKey,
-    });
-    if (lockError) {
-      tournamentDebugError('generate.fixture.lock-failed', lockError, fixtureDebug);
-      throw new Error(`Failed to acquire advisory lock: ${lockError.message}`);
+  const run = () => createFixturePosts({
+    supabase, tournament, fixture, screened, dayGames, roundup, coveredIds, brand, staggerIndex, options, fixtureDebug,
+  });
+  return options.claimed ? run() : withGenerationClaim(supabase, coveredIds, run);
+}
+
+/** The work of one claimed run. */
+async function createFixturePosts({
+  supabase, tournament, fixture, screened, dayGames, roundup, coveredIds, brand, staggerIndex, options, fixtureDebug,
+}: {
+  supabase: SupabaseClient;
+  tournament: Tournament;
+  fixture: TournamentFixture;
+  screened: ScreenedFixture | undefined;
+  dayGames: MatchDayGame[];
+  roundup: ScreenedFixture[] | undefined;
+  coveredIds: string[];
+  brand: TournamentBrand;
+  staggerIndex: number;
+  options: GenerateFixtureContentOptions;
+  fixtureDebug: Record<string, unknown>;
+}): Promise<void> {
+  // Re-check, now the claim is held: an earlier run may have finished.
+  if (!options.replace) {
+    const { data: freshFixture, error: refetchError } = await supabase
+      .from('tournament_fixtures')
+      .select('content_generated')
+      .eq('id', fixture.id)
+      .single();
+
+    if (refetchError) {
+      tournamentDebugError('generate.fixture.refetch-failed', refetchError, fixtureDebug);
+      throw refetchError;
     }
-    tournamentDebug('generate.fixture.lock-acquired', fixtureDebug);
+    if (freshFixture?.content_generated) {
+      tournamentDebug('generate.fixture.already-generated', fixtureDebug);
+      return;
+    }
   }
 
-  // Re-check , another worker may have already generated
-  const { data: freshFixture, error: refetchError } = await supabase
-    .from('tournament_fixtures')
-    .select('content_generated')
-    .eq('id', fixture.id)
-    .single();
-
-  if (refetchError) {
-    tournamentDebugError('generate.fixture.refetch-failed', refetchError, fixtureDebug);
-    throw refetchError;
-  }
-  if (freshFixture?.content_generated) {
-    tournamentDebug('generate.fixture.already-generated', fixtureDebug);
-    return;
+  // Unsent posts left from before are replaced, never added to. A rugby day is
+  // cleared by regenerateMatchDay, for every game on it.
+  if (tournament.sport !== 'rugby_union') {
+    await deleteFixtureContentItems(supabase, fixture.id, tournament.accountId, true);
   }
 
   // Track created resources for rollback on failure
@@ -516,8 +537,8 @@ export async function generateFixtureContent(
       })),
     });
 
-    if (options.skipPublished || tournament.sport === 'rugby_union') {
-      // A placement already published for any game that day is not posted again.
+    {
+      // A placement already published for any game it covers is not posted again.
       const published = new Set<string>();
       for (const id of coveredIds) {
         for (const placement of await getPublishedPlacements(supabase, id, tournament.accountId)) published.add(placement);
@@ -544,7 +565,7 @@ export async function generateFixtureContent(
 
     // Prepare overlay data
     const kickOff = new Date(fixture.kickOffAt);
-    const overlayData = buildTournamentOverlayData({ tournament, fixture, roundup: dayGames.map(game => game.fixture) });
+    const overlayData = buildTournamentOverlayData({ tournament, fixture, brand, roundup: dayGames.map(game => game.fixture) });
     if (screened) {
       const { imageNote } = roundup
         ? buildRugbyRoundupCopy(roundup.map(game => ({ fixture: game, screened: game })))
@@ -601,7 +622,14 @@ export async function generateFixtureContent(
         placement: spec.placement,
         scheduledFor,
         roundup,
+        brand,
       });
+      if (screened) {
+        // What each game looked like when this was written: the post is held if it changes.
+        promptContext.fixture_facts = Object.fromEntries(
+          dayGames.map(game => [game.fixture.id, rugbyFixtureFacts(fixtureRow(game.fixture))]),
+        );
+      }
 
       // Upload to storage
       // A path of its own each time: a sent post, perhaps in Trash, keeps the file it was made with.
@@ -902,6 +930,8 @@ export async function bulkGenerateContent(
 
   // Pre-download base images once for the entire bulk run
   const supabase = createServiceSupabaseClient();
+  // Refuse before anything is deleted or made.
+  await requireTournamentBrand(supabase, tournament.accountId, tournament.sport);
   const baseImageIds = new Set<string>();
   if (tournament.baseImageSquareId) baseImageIds.add(tournament.baseImageSquareId);
   if (tournament.baseImageStoryId) baseImageIds.add(tournament.baseImageStoryId);
@@ -966,7 +996,6 @@ export async function bulkGenerateContent(
     tasks.map(({ fixture, staggerIndex }) =>
       limit(async () => {
         await generateFixtureContent(tournament, fixture, staggerIndex, {
-          skipLock: true,
           baseImageCache,
         });
         return fixture.id;
@@ -1164,6 +1193,8 @@ export async function regenerateMatchDay(
   } = {},
 ): Promise<string[]> {
   const supabase = createServiceSupabaseClient();
+  // Refuse before anything is deleted.
+  await requireTournamentBrand(supabase, tournament.accountId, tournament.sport);
   const games = await resolveMatchDay(supabase, tournament, fixture);
   if (requireFixture && !games.some(game => game.fixture.id === fixture.id)) {
     throw new OwnerError(NOT_PROMOTABLE_MESSAGE);
@@ -1175,19 +1206,22 @@ export async function regenerateMatchDay(
   const dayIds = fixtures
     .filter(other => matchDayKey(other.kickOffAt) === day)
     .map(other => other.id);
-  for (const id of new Set([...dayIds, fixture.id])) {
-    await deleteFixtureContentItems(supabase, id, tournament.accountId, true);
-  }
-  const { error: resetError } = await supabase
-    .from('tournament_fixtures')
-    .update({ content_generated: false })
-    .eq('tournament_id', tournament.id)
-    .in('id', [...new Set([...dayIds, fixture.id])]);
-  if (resetError) throw resetError;
+  const claimIds = [...new Set([...dayIds, fixture.id])];
+  await withGenerationClaim(supabase, claimIds, async () => {
+    for (const id of claimIds) {
+      await deleteFixtureContentItems(supabase, id, tournament.accountId, true);
+    }
+    const { error: resetError } = await supabase
+      .from('tournament_fixtures')
+      .update({ content_generated: false })
+      .eq('tournament_id', tournament.id)
+      .in('id', claimIds);
+    if (resetError) throw resetError;
 
-  if (games.length) {
-    await generateFixtureContent(tournament, games[0].fixture, 0, { skipPublished: true, baseImageCache });
-  }
+    if (games.length) {
+      await generateFixtureContent(tournament, games[0].fixture, 0, { claimed: true, baseImageCache });
+    }
+  });
   for (const lead of leftBehind) {
     await regenerateMatchDay(tournament, lead, { baseImageCache, rebuildDaysLeftBehind: false });
   }

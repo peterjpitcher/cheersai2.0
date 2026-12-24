@@ -1,6 +1,10 @@
 import { DateTime } from 'luxon';
 import { nationsContentContractIssue } from '../../../supabase/functions/_shared/nations-content-contract';
+import { postMatchesFixture, rugbyFixtureFacts } from '../../../supabase/functions/_shared/tournament-facts';
 import { coveredFixtureIds, expectedFixtureRevision } from '../../../supabase/functions/_shared/tournament-roundup';
+import { postIdsWithSentJobs } from '@/lib/content/sent-posts';
+import { isInFlightStatus, isPublishedContentStatus } from './published-status';
+import { fixtureRow } from './facts';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getTournamentById, getFixtureById } from './queries';
 import { projectTournamentFixtures } from './screening-service';
@@ -19,11 +23,11 @@ export async function getTournamentContentIssue(db: SupabaseClient, accountId: s
     if (tournament.sport !== 'rugby_union') return null;
     if (tournament.status !== 'active') return 'Tournament is inactive. Review required.';
     const fixtureIds = coveredFixtureIds(context);
-    if (!fixtureIds.length || tournament.updatedAt !== context.tournament_updated_at) return 'Screening facts changed. Review and regenerate this post.';
+    if (!fixtureIds.length) return 'Screening facts changed. Review and regenerate this post.';
     const fixtures: TournamentFixture[] = [];
     for (const fixtureId of fixtureIds) {
       const fixture = await getFixtureById(db, fixtureId, tournament.id);
-      if (!fixture || fixture.contentRevision !== expectedFixtureRevision(context, fixtureId)) return 'Screening facts changed. Review and regenerate this post.';
+      if (!fixture || !postMatchesFixture(context, fixtureId, fixtureRow(fixture))) return 'Screening facts changed. Review and regenerate this post.';
       fixtures.push(fixture);
     }
     const lead = fixtures[0];
@@ -72,10 +76,36 @@ export async function findContentCoveringFixture(
   return [...byId.values()];
 }
 
+/**
+ * Note on unsent posts what their game looked like, for posts written before
+ * that was recorded, so a save that changes nothing they say does not hold them.
+ * Only a post that still matches the game is noted.
+ */
+export async function recordFixtureFacts(db: SupabaseClient, accountId: string, fixture: TournamentFixture): Promise<void> {
+  const facts = rugbyFixtureFacts(fixtureRow(fixture));
+  for (const item of await findContentCoveringFixture(db, accountId, fixture.id, { includeDeleted: true })) {
+    const context = item.prompt_context;
+    if (!context || isPublishedContentStatus(item.status) || isInFlightStatus(item.status)) continue;
+    const recorded = (context.fixture_facts ?? {}) as Record<string, unknown>;
+    if (typeof recorded[fixture.id] === 'string') continue;
+    if (expectedFixtureRevision(context, fixture.id) !== fixture.contentRevision) continue;
+    const { error } = await db
+      .from('content_items')
+      .update({ prompt_context: { ...context, fixture_facts: { ...recorded, [fixture.id]: facts } } })
+      .eq('id', item.id)
+      .eq('account_id', accountId);
+    if (error) throw error;
+  }
+}
+
 /** Revision is written first. Delivery checks block stale content even if cancellation fails. */
 export async function invalidateFixtureContent(db: SupabaseClient, accountId: string, fixtureId: string): Promise<void> {
   const items = await findContentCoveringFixture(db, accountId, fixtureId);
-  const ids = items.filter(item => !['published','posted','succeeded','publishing','in_progress'].includes(item.status)).map(item => item.id);
+  const unsent = items.filter(item => !isPublishedContentStatus(item.status) && !isInFlightStatus(item.status));
+  if (!unsent.length) return;
+  // A post that went out, or may have, is left exactly as it is.
+  const sent = await postIdsWithSentJobs(db, unsent.map(item => item.id), accountId);
+  const ids = unsent.map(item => item.id).filter(id => !sent.has(id));
   if (!ids.length) return;
   const { error: contentError } = await db.from('content_items').update({ status: 'draft' }).eq('account_id', accountId).in('id', ids);
   if (contentError) throw contentError;

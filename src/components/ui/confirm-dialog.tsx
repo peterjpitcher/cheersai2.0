@@ -46,7 +46,7 @@ export function useConfirm(): {
   const confirmDialog = (
     <Dialog open={open} onOpenChange={(next) => (next ? undefined : settle(false))}>
       {/* Above the hand-made media pickers, which sit at z-100. */}
-      <DialogContent className="z-[120] w-[calc(100%-2rem)] max-w-md">
+      <DialogContent className="z-[120] max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto">
         <DialogTitle className="pr-8 leading-snug">{options?.title}</DialogTitle>
         <DialogDescription>{options?.description}</DialogDescription>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

@@ -3,7 +3,10 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Tournament, TournamentFixture, FixtureScreeningFields } from '@/types/tournament';
 import { getFixturesByTournament } from './queries';
 import { projectTournamentFixtures } from './screening-service';
-import { invalidateFixtureContent } from './content-freshness';
+import { rugbyFixtureFacts } from '../../../supabase/functions/_shared/tournament-facts';
+import { invalidateFixtureContent, recordFixtureFacts } from './content-freshness';
+import { fixtureRow } from './facts';
+import { confirmationFor, unsentPosts, type Confirmation } from './impact';
 import { areBothTeamsConfirmed } from './placeholder';
 
 export async function prepareRugbyFixture(db: SupabaseClient, tournament: Tournament, candidate: TournamentFixture): Promise<Record<string, unknown>> {
@@ -25,12 +28,33 @@ export async function prepareRugbyFixture(db: SupabaseClient, tournament: Tourna
   return payload;
 }
 
-export async function saveRugbyFixture(db: SupabaseClient, tournament: Tournament, old: TournamentFixture, candidate: TournamentFixture, base: Record<string, unknown>, expectedRevision?: number): Promise<void> {
+/**
+ * Save a rugby game. Its posts are held only when something their wording uses
+ * changes; with `confirmed` false that is asked about first and nothing is saved.
+ */
+export async function saveRugbyFixture(db: SupabaseClient, tournament: Tournament, old: TournamentFixture, candidate: TournamentFixture, base: Record<string, unknown>, expectedRevision?: number, { confirmed = true }: { confirmed?: boolean } = {}): Promise<{ needsConfirm?: Confirmation; changed: boolean }> {
   if (expectedRevision !== undefined && expectedRevision !== old.contentRevision) throw new OwnerError('This fixture changed while you were editing. Reload before saving.');
   const payload = await prepareRugbyFixture(db, tournament, candidate);
-  const { data, error } = await db.from('tournament_fixtures').update({ ...base, ...payload, content_revision: (old.contentRevision ?? 1) + 1, content_generated: false }).eq('id', old.id).eq('tournament_id', tournament.id).eq('content_revision', old.contentRevision ?? 1).select('id').maybeSingle();
+  const before = fixtureRow(old);
+  const changed = rugbyFixtureFacts(before) !== rugbyFixtureFacts({ ...before, ...base, ...payload });
+  if (changed && !confirmed) {
+    const going = (await unsentPosts(db, tournament.accountId, [old.id])).filter(post => post.status !== 'draft');
+    if (going.length) return { needsConfirm: confirmationFor(going, 'hold'), changed };
+  }
+  if (!changed) await recordFixtureFacts(db, tournament.accountId, old);
+
+  const generated = !changed && old.contentGenerated === true;
+  const { data, error } = await db.from('tournament_fixtures').update({ ...base, ...payload, content_revision: (old.contentRevision ?? 1) + 1, content_generated: generated }).eq('id', old.id).eq('tournament_id', tournament.id).eq('content_revision', old.contentRevision ?? 1).select('id').maybeSingle();
   if (error) throw error;
   if (!data) throw new OwnerError('This fixture changed while saving. Reload before saving.');
-  try { await invalidateFixtureContent(db, tournament.accountId, old.id); }
-  catch { throw new OwnerError('Fixture saved, but pending posts could not be marked for review. Delivery is blocked by the changed revision. Reload and review pending posts.'); }
+  if (generated) {
+    // The database clears this mark on any change; the game still has its posts.
+    const { error: markError } = await db.from('tournament_fixtures').update({ content_generated: true }).eq('id', old.id).eq('tournament_id', tournament.id);
+    if (markError) throw markError;
+  }
+  if (changed) {
+    try { await invalidateFixtureContent(db, tournament.accountId, old.id); }
+    catch { throw new OwnerError('Fixture saved, but pending posts could not be marked for review. Delivery is blocked by the changed revision. Reload and review pending posts.'); }
+  }
+  return { changed };
 }
