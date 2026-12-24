@@ -18,8 +18,11 @@ describe('fresh screening delivery facts', () => {
     expect(await getTournamentContentIssue(db, 'account', context)).toBeNull();
     expect(getTournamentById).toHaveBeenCalledWith(db, 't1', 'account');
   });
-  it.each([{ ...context, screening_revision: 3 }, { ...context, screening_hours_fingerprint: 'old' }, { ...context, tournament_updated_at: 'old' }])('blocks changed fixture, hours or tournament snapshot', async snapshot => {
+  it.each([{ ...context, screening_revision: 3 }, { ...context, screening_hours_fingerprint: 'old' }])('blocks a changed fixture or changed hours', async snapshot => {
     expect(await getTournamentContentIssue(db, 'account', snapshot)).toMatch(/changed/);
+  });
+  it('holds nothing when only the tournament record was saved again', async () => {
+    expect(await getTournamentContentIssue(db, 'account', { ...context, tournament_updated_at: 'an earlier save' })).toBeNull();
   });
   it('blocks newly ineligible screenings and dependency failures', async () => {
     vi.mocked(projectTournamentFixtures).mockRejectedValue(new Error('offline'));

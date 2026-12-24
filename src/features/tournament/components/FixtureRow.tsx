@@ -17,6 +17,9 @@ import type { FixtureFormData } from './FixtureModal';
 import { areBothTeamsConfirmed } from '@/lib/tournament/placeholder';
 import { StatusBadge } from './StatusBadge';
 import { callFailed } from '@/hooks/use-action';
+import { useConfirmedChange } from './useConfirmedChange';
+import { useToast } from '@/components/providers/toast-provider';
+import { STACKED_CELL, STACKED_ROW, STACKED_WIDE_CELL } from '@/lib/campaigns/display';
 
 interface FixtureRowProps {
   fixture: TournamentFixture;
@@ -40,9 +43,24 @@ export function FixtureRow({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const { run, confirm, confirmDialog } = useConfirmedChange();
   const [previewOpen, setPreviewOpen] = useState(false);
   const teamARef = useRef<HTMLInputElement>(null);
+  const toast = useToast();
+  // The revision the owner started editing from, so a change made meanwhile is caught.
+  const [editRevision, setEditRevision] = useState(fixture.contentRevision);
+
+  function startEditing(): void {
+    setEditRevision(fixture.contentRevision);
+    setEditing(true);
+  }
+
+  /** What happened to the posts, kept in the row and announced. */
+  function tell(message: string | undefined): void {
+    setNotice(message ?? null);
+    if (message) toast.success(message);
+  }
 
   const isModified = teamA !== fixture.teamA || teamB !== fixture.teamB;
   const autoConfirmed = areBothTeamsConfirmed(teamA, teamB);
@@ -77,6 +95,12 @@ export function FixtureRow({
   // Determine if this is the next upcoming fixture
   const isNext = contentStatus === 'ready' && fixture.showing && fixture.teamsConfirmed;
 
+  /** Say why, and redraw: part of the work may have been done before it stopped. */
+  function failed(message: string): void {
+    setError(message);
+    router.refresh();
+  }
+
   async function handleSaveAndGenerate() {
     setLoading(true);
     setError(null);
@@ -89,13 +113,15 @@ export function FixtureRow({
         showingNote: fixture.showingNote,
         bookingUrl: fixture.bookingUrl,
         kickOffAt: fixture.kickOffAt,
+        contentRevision: editRevision,
       });
       if (!result.success) {
-        setError(result.error ?? 'Generation failed');
+        failed(result.error ?? 'Generation failed');
       }
+      tell(result.notice);
       setEditing(false);
     } catch (err) {
-      setError(callFailed(err));
+      failed(callFailed(err));
     } finally {
       setLoading(false);
     }
@@ -122,13 +148,14 @@ export function FixtureRow({
       });
 
       if (!result.success) {
-        setError(result.error ?? 'Generation failed');
+        failed(result.error ?? 'Generation failed');
         return;
       }
 
+      tell(result.notice);
       router.refresh();
     } catch (err) {
-      setError(callFailed(err));
+      failed(callFailed(err));
     } finally {
       setLoading(false);
     }
@@ -138,7 +165,7 @@ export function FixtureRow({
     setLoading(true);
     setError(null);
     try {
-      const result = await updateFixture(tournament.id, fixture.id, {
+      const result = await run((options) => updateFixture(tournament.id, fixture.id, {
         teamA,
         teamB,
         teamsConfirmed: autoConfirmed,
@@ -146,13 +173,17 @@ export function FixtureRow({
         showingNote: fixture.showingNote,
         bookingUrl: fixture.bookingUrl,
         kickOffAt: fixture.kickOffAt,
-      });
+        contentRevision: editRevision,
+      }, options));
+      // Said no to the question: keep what was typed.
+      if (!result) return;
       if (!result.success) {
-        setError(result.error ?? 'Save failed');
+        failed(result.error ?? 'Save failed');
       }
+      tell(result.notice);
       setEditing(false);
     } catch (err) {
-      setError(callFailed(err));
+      failed(callFailed(err));
     } finally {
       setLoading(false);
     }
@@ -162,12 +193,14 @@ export function FixtureRow({
     setLoading(true);
     setError(null);
     try {
-      const result = await toggleFixtureShowing(tournament.id, fixture.id, !fixture.showing);
+      const result = await run((options) => toggleFixtureShowing(tournament.id, fixture.id, !fixture.showing, options));
+      if (!result) return;
       if (!result.success) {
-        setError(result.error ?? 'Update failed');
+        failed(result.error ?? 'Update failed');
       }
+      tell(result.notice);
     } catch (err) {
-      setError(callFailed(err));
+      failed(callFailed(err));
     } finally {
       setLoading(false);
     }
@@ -179,60 +212,64 @@ export function FixtureRow({
     try {
       const result = await publishNowFixture(tournament.id, fixture.id);
       if (!result.success) {
-        setError(result.error ?? 'Publish failed');
+        failed(result.error ?? 'Publish failed');
         return;
       }
+      tell(result.notice);
       router.refresh();
     } catch (err) {
-      setError(callFailed(err));
+      failed(callFailed(err));
     } finally {
       setLoading(false);
     }
   }
 
-  async function handleEditSave(data: FixtureFormData): Promise<{ success: boolean; error?: string }> {
-    return updateFixture(tournament.id, fixture.id, {
-      matchNumber: data.matchNumber,
-      round: data.round,
+  /** Everything the edit window collected, including a rugby game's screening details. */
+  function editPayload(data: FixtureFormData) {
+    return {
+      ...data,
       groupName: data.groupName || null,
-      teamA: data.teamA,
-      teamB: data.teamB,
-      teamsConfirmed: data.teamsConfirmed,
-      showing: data.showing,
       showingNote: data.showingNote || null,
       bookingUrl: data.bookingUrl || null,
-      kickOffAt: data.kickOffAt,
       venueCity: data.venueCity || null,
-    });
+    };
+  }
+
+  async function handleEditSave(data: FixtureFormData): Promise<{ success: boolean; error?: string }> {
+    const result = await run((options) => updateFixture(tournament.id, fixture.id, editPayload(data), options));
+    // Said no to the question: the form stays open, with nothing saved.
+    if (!result) return { success: false, error: 'Nothing was saved.' };
+    tell(result.notice);
+    return result;
   }
 
   async function handleEditSaveAndGenerate(data: FixtureFormData): Promise<{ success: boolean; error?: string }> {
-    return saveAndGenerateFixture(tournament.id, fixture.id, {
-      matchNumber: data.matchNumber,
-      round: data.round,
-      groupName: data.groupName || null,
-      teamA: data.teamA,
-      teamB: data.teamB,
-      teamsConfirmed: data.teamsConfirmed,
-      showing: data.showing,
-      showingNote: data.showingNote || null,
-      bookingUrl: data.bookingUrl || null,
-      kickOffAt: data.kickOffAt,
-      venueCity: data.venueCity || null,
-    });
+    const result = await saveAndGenerateFixture(tournament.id, fixture.id, editPayload(data));
+    if (result.success) tell(result.notice);
+    if (result.success || !result.saved) return result;
+    // The game is saved, so the window's copy is out of date: close it and say why here.
+    const message = `The game was saved. ${result.error ?? 'Its posts could not be created.'}`;
+    setError(message);
+    toast.error(message);
+    return { success: true };
   }
 
   async function handleDelete() {
+    const yes = await confirm({
+      title: `Delete game #${fixture.matchNumber}?`,
+      description: `${fixture.teamA} vs ${fixture.teamB} will be deleted. Its unsent posts are cancelled and removed. Posts already published stay.`,
+      confirmLabel: 'Delete game',
+    });
+    if (!yes) return;
     setLoading(true);
     setError(null);
     try {
       const result = await deleteFixture(tournament.id, fixture.id);
       if (!result.success) {
-        setError(result.error ?? 'Delete failed');
+        failed(result.error ?? 'Delete failed');
       }
-      setConfirmDelete(false);
     } catch (err) {
-      setError(callFailed(err));
+      failed(callFailed(err));
     } finally {
       setLoading(false);
     }
@@ -246,18 +283,20 @@ export function FixtureRow({
 
   return (
     <tr
+      className={STACKED_ROW}
       style={{
         backgroundColor: rowBg,
         borderBottom: '1px solid var(--c-line)',
       }}
     >
       <td
-        className="px-3 py-2 mono text-xs"
+        data-label="Game"
+        className={`px-3 py-2 mono text-xs ${STACKED_CELL}`}
         style={{ color: 'var(--c-ink-3)' }}
       >
         {fixture.matchNumber}
       </td>
-      <td className="px-3 py-2">
+      <td data-label="Date and time" className={`px-3 py-2 ${STACKED_CELL}`}>
         <div className="text-xs" style={{ color: 'var(--c-ink-3)' }}>
           {dateStr}
         </div>
@@ -268,14 +307,15 @@ export function FixtureRow({
           {timeStr}
         </div>
       </td>
-      <td className="px-3 py-2">
+      <td data-label="Team A" className={`px-3 py-2 max-md:col-span-2 ${STACKED_CELL}`}>
         {editing ? (
           <input
             ref={teamARef}
+            aria-label="Team A"
             type="text"
             value={teamA}
             onChange={(e) => setTeamA(e.target.value)}
-            className="w-full px-2 py-1 text-sm"
+            className="min-h-11 w-full px-2 py-1 text-base sm:text-sm"
             style={{
               borderRadius: 'var(--r-sm)',
               border: '1px solid var(--c-line-2)',
@@ -285,10 +325,10 @@ export function FixtureRow({
         ) : (
           <button
             onClick={() => {
-              setEditing(true);
+              startEditing();
               setTimeout(() => teamARef.current?.focus(), 0);
             }}
-            className="text-left transition-colors w-full"
+            className="min-h-11 text-left transition-colors w-full"
             style={{ color: 'var(--c-ink)' }}
           >
             {fixture.teamA}
@@ -296,18 +336,19 @@ export function FixtureRow({
         )}
       </td>
       <td
-        className="px-3 py-2 text-center text-xs"
+        className="px-3 py-2 text-center text-xs max-md:hidden"
         style={{ color: 'var(--c-ink-4)' }}
       >
         vs
       </td>
-      <td className="px-3 py-2">
+      <td data-label="Team B" className={`px-3 py-2 max-md:col-span-2 ${STACKED_CELL}`}>
         {editing ? (
           <input
+            aria-label="Team B"
             type="text"
             value={teamB}
             onChange={(e) => setTeamB(e.target.value)}
-            className="w-full px-2 py-1 text-sm"
+            className="min-h-11 w-full px-2 py-1 text-base sm:text-sm"
             style={{
               borderRadius: 'var(--r-sm)',
               border: '1px solid var(--c-line-2)',
@@ -316,8 +357,8 @@ export function FixtureRow({
           />
         ) : (
           <button
-            onClick={() => setEditing(true)}
-            className="text-left transition-colors w-full"
+            onClick={startEditing}
+            className="min-h-11 text-left transition-colors w-full"
             style={{ color: 'var(--c-ink)' }}
           >
             {fixture.teamB}
@@ -325,26 +366,30 @@ export function FixtureRow({
         )}
       </td>
       <td
-        className="px-3 py-2 text-xs"
+        data-label="Round"
+        className={`px-3 py-2 text-xs ${STACKED_CELL}`}
         style={{ color: 'var(--c-ink-3)' }}
       >
         {roundLabel}
       </td>
-      <td className="px-3 py-2 text-center">
-        <input
-          type="checkbox"
-          checked={fixture.showing}
-          onChange={handleToggleShowing}
-          disabled={loading}
-          className="rounded"
-          style={{ borderColor: 'var(--c-line-2)' }}
-        />
+      <td data-label="Showing" className={`px-3 py-2 text-center ${STACKED_CELL}`}>
+        <label className="inline-flex min-h-11 min-w-11 items-center justify-center">
+          <input
+            type="checkbox"
+            aria-label={`Showing ${fixture.teamA} vs ${fixture.teamB}`}
+            checked={fixture.showing}
+            onChange={handleToggleShowing}
+            disabled={loading}
+            className="h-5 w-5 rounded"
+            style={{ borderColor: 'var(--c-line-2)' }}
+          />
+        </label>
       </td>
-      <td className="px-3 py-2 text-center">
+      <td data-label="Status" className={`px-3 py-2 text-center ${STACKED_CELL}`}>
         <StatusBadge status={contentStatus} />
       </td>
-      <td className="px-3 py-2 text-right">
-        <div className="flex items-center justify-end gap-1">
+      <td className={`px-3 py-2 text-right ${STACKED_WIDE_CELL}`}>
+        <div className="flex flex-wrap items-center justify-end gap-1 max-md:justify-start max-md:gap-2">
           {loading && (
             <Loader2
               className="h-4 w-4 animate-spin"
@@ -352,44 +397,13 @@ export function FixtureRow({
             />
           )}
 
-          {confirmDelete ? (
-            <>
-              <span
-                className="text-xs mr-1"
-                style={{ color: 'var(--c-claret)' }}
-              >
-                Delete?
-              </span>
-              <button
-                onClick={handleDelete}
-                disabled={loading}
-                className="px-2 py-1 text-xs text-white disabled:opacity-50 transition-colors"
-                style={{
-                  backgroundColor: 'var(--c-claret)',
-                  borderRadius: 'var(--r-sm)',
-                }}
-              >
-                Yes
-              </button>
-              <button
-                onClick={() => setConfirmDelete(false)}
-                className="px-2 py-1 text-xs"
-                style={{
-                  color: 'var(--c-ink-3)',
-                  borderRadius: 'var(--r-sm)',
-                }}
-              >
-                No
-              </button>
-            </>
-          ) : (
             <>
               {editing && isModified && (
                 <>
                   <button
                     onClick={handleSaveOnly}
                     disabled={loading}
-                    className="px-2 py-1 text-xs disabled:opacity-50 transition-colors"
+                    className="min-h-11 px-2 py-1 text-xs disabled:opacity-50 transition-colors"
                     style={{
                       backgroundColor: 'var(--c-paper-2)',
                       color: 'var(--c-ink-2)',
@@ -402,7 +416,7 @@ export function FixtureRow({
                     <button
                       onClick={handleSaveAndGenerate}
                       disabled={loading}
-                      className="px-2 py-1 text-xs text-white disabled:opacity-50 transition-colors"
+                      className="min-h-11 px-2 py-1 text-xs text-white disabled:opacity-50 transition-colors"
                       style={{
                         backgroundColor: 'var(--c-orange)',
                         borderRadius: 'var(--r-sm)',
@@ -417,7 +431,7 @@ export function FixtureRow({
               {editing && !isModified && (
                 <button
                   onClick={() => setEditing(false)}
-                  className="px-2 py-1 text-xs"
+                  className="min-h-11 px-2 py-1 text-xs"
                   style={{
                     color: 'var(--c-ink-3)',
                     borderRadius: 'var(--r-sm)',
@@ -431,50 +445,56 @@ export function FixtureRow({
                 <>
                   <button
                     onClick={() => setEditOpen(true)}
-                    className="p-1 transition-colors"
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 transition-colors max-md:px-3"
                     style={{
                       color: 'var(--c-ink-3)',
                       borderRadius: 'var(--r-sm)',
                     }}
-                    title="Edit fixture"
+                    aria-label="Edit game"
+                    title="Edit game"
                   >
                     <Pencil className="h-3.5 w-3.5" />
+                    <span className="text-xs md:hidden">Edit</span>
                   </button>
                   <button
-                    onClick={() => setConfirmDelete(true)}
+                    onClick={handleDelete}
                     disabled={loading}
-                    className="p-1 transition-colors"
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 transition-colors max-md:px-3"
                     style={{
                       color: 'var(--c-ink-3)',
                       borderRadius: 'var(--r-sm)',
                     }}
-                    title="Delete fixture"
+                    aria-label="Delete game"
+                    title="Delete game"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
+                    <span className="text-xs md:hidden">Delete</span>
                   </button>
                   {fixture.contentGenerated && (
                     <button
                       onClick={() => setPreviewOpen(true)}
-                      className="p-1 transition-colors"
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 transition-colors max-md:px-3"
                       style={{
                         color: 'var(--c-ink-3)',
                         borderRadius: 'var(--r-sm)',
                       }}
-                      title="Preview content"
+                      aria-label="Preview posts"
+                      title="Preview posts"
                     >
                       <Eye className="h-3.5 w-3.5" />
+                      <span className="text-xs md:hidden">Preview</span>
                     </button>
                   )}
                   {canGenerateFixture && (
                     <button
                       onClick={handleGenerateFixture}
                       disabled={loading}
-                      className="inline-flex items-center gap-1 px-2 py-1 text-xs text-white disabled:opacity-50 transition-colors"
+                      className="inline-flex min-h-11 items-center gap-1 px-2 py-1 text-xs text-white disabled:opacity-50 transition-colors"
                       style={{
                         backgroundColor: 'var(--c-orange)',
                         borderRadius: 'var(--r-sm)',
                       }}
-                      title="Generate content for this fixture"
+                      title="Generate posts for this game"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
                       {fixture.contentGenerated ? 'Regenerate' : 'Generate'}
@@ -484,7 +504,7 @@ export function FixtureRow({
                     <button
                       onClick={handlePublishNow}
                       disabled={loading}
-                      className="px-2 py-1 text-xs text-white disabled:opacity-50 transition-colors"
+                      className="min-h-11 px-2 py-1 text-xs text-white disabled:opacity-50 transition-colors"
                       style={{
                         backgroundColor: 'var(--c-orange)',
                         borderRadius: 'var(--r-sm)',
@@ -496,11 +516,17 @@ export function FixtureRow({
                 </>
               )}
             </>
+
+          {notice && (
+            <span role="status" className="text-xs ml-1 max-md:ml-0 max-md:basis-full max-md:text-left max-md:text-sm" style={{ color: 'var(--c-ink-2)' }}>
+              {notice}
+            </span>
           )}
 
           {error && (
             <span
-              className="text-xs ml-1"
+              role="alert"
+              className="text-xs ml-1 max-md:ml-0 max-md:basis-full max-md:text-left max-md:text-sm"
               style={{ color: 'var(--c-claret)' }}
             >
               {error}
@@ -508,6 +534,7 @@ export function FixtureRow({
           )}
         </div>
 
+        {confirmDialog}
         <FixtureModal
           sport={tournament.sport}
           tournamentId={tournament.id}
@@ -515,7 +542,7 @@ export function FixtureRow({
           onClose={() => setEditOpen(false)}
           onSave={handleEditSave}
           onSaveAndGenerate={canGenerate ? handleEditSaveAndGenerate : undefined}
-          title={`Edit Fixture #${fixture.matchNumber}`}
+          title={`Edit game #${fixture.matchNumber}`}
           initial={{
             ...fixture,
             matchNumber: fixture.matchNumber,

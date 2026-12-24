@@ -4,8 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearStaleRoundups, deleteFixtureContentItems, gamesLeftBehind } from './generate';
 import { isPublishedContentStatus, isPublishedJobStatus } from './published-status';
 import { findContentCoveringFixture } from '@/lib/tournament/content-freshness';
+import { getFixturesByTournament } from './queries';
 import type { Tournament, TournamentFixture } from '@/types/tournament';
 
+// Claiming has its own tests.
+vi.mock('@/lib/tournament/claim', () => ({ withGenerationClaim: (_db: unknown, _ids: unknown, run: () => unknown) => run() }));
 vi.mock('./queries', () => ({ getPublishedPlacements: vi.fn(), getFixturesByTournament: vi.fn().mockResolvedValue([]) }));
 vi.mock('./screening-service', () => ({ projectTournamentFixtures: vi.fn() }));
 vi.mock('./overlay', () => ({ compositeOverlay: vi.fn() }));
@@ -190,6 +193,7 @@ describe('clearStaleRoundups', () => {
 
   beforeEach(() => {
     vi.mocked(findContentCoveringFixture).mockResolvedValue([]);
+    vi.mocked(getFixturesByTournament).mockResolvedValue(all);
   });
 
   it('deletes a stale round-up once, up front, and returns a game still on its day', async () => {

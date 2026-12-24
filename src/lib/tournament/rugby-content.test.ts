@@ -40,10 +40,13 @@ function screenedFor({
   return { ...facts, hours, screening: resolveScreening(facts, hours, new Date('2026-09-05T09:00:00Z'), policy) };
 }
 
+/** The Anchor's own settings, which its posts are built from. */
+const ANCHOR = { name: 'The Anchor', bookingUrl: 'https://www.the-anchor.pub/book-table', accentColour: '#c9952e', footerNote: 'We stay open past closing on busy match nights.' };
+
 describe('rugby social copy from screening facts', () => {
   it.each(['feed', 'story'] as const)('includes food and an honest opening time for %s', placement => {
     const screened = screenedFor();
-    const result = buildTournamentContentPayload({ tournament, fixture, screened, platform: 'facebook', placement, scheduledFor: new Date('2026-11-06T11:40:00Z') });
+    const result = buildTournamentContentPayload({ brand: ANCHOR, tournament, fixture, screened, platform: 'facebook', placement, scheduledFor: new Date('2026-11-06T11:40:00Z') });
     const preview = placement === 'story' ? String(result.promptContext.screening_caption) : result.body;
     expect(preview).toContain("We open at 12pm, 20 minutes after kick-off, so you'll catch the rest of the game.");
     expect(preview).toContain('Kitchen times: 12pm to 7pm, so you can eat while you watch.');
@@ -57,7 +60,7 @@ describe('rugby social copy from screening facts', () => {
   });
 
   it('writes the Facebook feed post as paragraphs with one menu line and one booking line', () => {
-    const result = buildTournamentContentPayload({ tournament, fixture, screened: screenedFor(), platform: 'facebook', placement: 'feed', scheduledFor: new Date('2026-11-04T11:40:00Z') });
+    const result = buildTournamentContentPayload({ brand: ANCHOR, tournament, fixture, screened: screenedFor(), platform: 'facebook', placement: 'feed', scheduledFor: new Date('2026-11-04T11:40:00Z') });
     const paragraphs = result.body.split('\n\n');
     expect(paragraphs[0]).toMatch(/Italy v South Africa/);
     expect(paragraphs[0]).toContain('Saturday 7th November');
@@ -70,23 +73,23 @@ describe('rugby social copy from screening facts', () => {
   });
 
   it('points Instagram to the link in bio without any address', () => {
-    const result = buildTournamentContentPayload({ tournament, fixture, screened: screenedFor(), platform: 'instagram', placement: 'feed', scheduledFor: new Date('2026-11-04T11:40:00Z') });
+    const result = buildTournamentContentPayload({ brand: ANCHOR, tournament, fixture, screened: screenedFor(), platform: 'instagram', placement: 'feed', scheduledFor: new Date('2026-11-04T11:40:00Z') });
     expect(result.body).not.toMatch(/https?:|www\.|menu:/i);
     expect(result.body.split('\n\n').at(-1)).toBe('Book a table via the link in our bio.');
   });
 });
 
 it('preserves campaign attribution on approved destinations', () => {
- const result = buildTournamentContentPayload({ tournament, fixture: { ...fixture, bookingUrl: 'https://www.the-anchor.pub/book-table?utm_source=facebook&utm_campaign=rugby' }, screened: screenedFor(), platform: 'facebook', placement: 'feed', scheduledFor: new Date('2026-11-06T11:40:00Z') });
+ const result = buildTournamentContentPayload({ brand: ANCHOR, tournament, fixture: { ...fixture, bookingUrl: 'https://www.the-anchor.pub/book-table?utm_source=facebook&utm_campaign=rugby' }, screened: screenedFor(), platform: 'facebook', placement: 'feed', scheduledFor: new Date('2026-11-06T11:40:00Z') });
  expect(result.promptContext.ctaUrl).toBe('https://www.the-anchor.pub/live-sport/nations-championship?utm_source=facebook&utm_campaign=rugby#fixture-f');
  expect(result.promptContext.booking_url).toContain('utm_source=facebook&utm_campaign=rugby&fixture_id=f&date=2026-11-07');
 });
 it.each(['javascript:alert(1)', 'https://unapproved.example/book-table', 'https://www.the-anchor.pub/book-table?redirect=https://unapproved.example', 'https://user:password@www.the-anchor.pub/book-table'])('rejects unapproved generation links: %s', bookingUrl => {
- expect(() => buildTournamentContentPayload({ tournament, fixture: { ...fixture, bookingUrl }, screened: screenedFor(), platform: 'facebook', placement: 'feed', scheduledFor: new Date('2026-11-06T11:40:00Z') })).toThrow();
+ expect(() => buildTournamentContentPayload({ brand: ANCHOR, tournament, fixture: { ...fixture, bookingUrl }, screened: screenedFor(), platform: 'facebook', placement: 'feed', scheduledFor: new Date('2026-11-06T11:40:00Z') })).toThrow();
 });
 
 it.each(['facebook', 'instagram'] as const)('keeps split kitchen details after final %s channel rules', platform => {
- const result = buildTournamentContentPayload({ tournament, fixture, screened: screenedFor({ kitchen: [['12:00', '14:00'], ['17:00', '19:00']] }), platform, placement: 'feed', scheduledFor: new Date('2026-11-06T11:40:00Z') });
+ const result = buildTournamentContentPayload({ brand: ANCHOR, tournament, fixture, screened: screenedFor({ kitchen: [['12:00', '14:00'], ['17:00', '19:00']] }), platform, placement: 'feed', scheduledFor: new Date('2026-11-06T11:40:00Z') });
  expect(result.body).toContain('Kitchen times: 12pm to 2pm and 5pm to 7pm, so you can eat while you watch.');
  expect(result.body).toContain("We open at 12pm, 20 minutes after kick-off, so you'll catch the rest of the game.");
 });
@@ -95,11 +98,11 @@ it('blocks a feed if final channel shortening removes kitchen qualification', ()
  // Instagram's word limit, so channel shortening would cut it.
  const manyWindows = Array.from({ length: 30 }, (_, index) =>
    [`12:${String(index * 2).padStart(2, '0')}`, `12:${String(index * 2 + 1).padStart(2, '0')}`] as [string, string]);
- expect(() => buildTournamentContentPayload({ tournament, fixture, screened: screenedFor({ kitchen: manyWindows }), platform: 'instagram', placement: 'feed', scheduledFor: new Date('2026-11-06T11:40:00Z') })).toThrow('shortened');
+ expect(() => buildTournamentContentPayload({ brand: ANCHOR, tournament, fixture, screened: screenedFor({ kitchen: manyWindows }), platform: 'instagram', placement: 'feed', scheduledFor: new Date('2026-11-06T11:40:00Z') })).toThrow('shortened');
 });
 
 it('leaves out the kitchen line when kitchen times are unknown', () => {
-  const result = buildTournamentContentPayload({ tournament, fixture, screened: screenedFor({ kitchenState: 'unknown', kitchen: [] }), platform: 'facebook', placement: 'feed', scheduledFor: new Date('2026-11-06T11:40:00Z') });
+  const result = buildTournamentContentPayload({ brand: ANCHOR, tournament, fixture, screened: screenedFor({ kitchenState: 'unknown', kitchen: [] }), platform: 'facebook', placement: 'feed', scheduledFor: new Date('2026-11-06T11:40:00Z') });
   expect(result.body).not.toMatch(/Kitchen|menu:/);
 });
 
@@ -107,7 +110,7 @@ it.each([
   ['facebook', 'feed'], ['facebook', 'story'],
   ['instagram', 'feed'], ['instagram', 'story'],
 ] as const)('retains conditional late opening and kitchen limits for %s %s', (platform, placement) => {
-  const result = buildTournamentContentPayload({
+  const result = buildTournamentContentPayload({ brand: ANCHOR,
     tournament, fixture: { ...fixture, kickOffAt: '2026-11-06T20:10:00Z' },
     screened: screenedFor({ kickOffAt: '2026-11-06T20:10:00Z', kitchen: [['12:00', '15:00'], ['16:00', '21:00']], policy: 'stay_open_if_viewers', screenLabel: null, commentary: 'unconfirmed' }),
     platform, placement,
@@ -121,7 +124,7 @@ it.each([
 });
 
 it('is honest that another brand closes before the final whistle', () => {
-  const result = buildTournamentContentPayload({
+  const result = buildTournamentContentPayload({ brand: ANCHOR,
     tournament, fixture: { ...fixture, kickOffAt: '2026-11-06T20:10:00Z' },
     screened: screenedFor({ kickOffAt: '2026-11-06T20:10:00Z', kitchen: [['12:00', '19:00']] }),
     platform: 'facebook', placement: 'feed', scheduledFor: new Date('2026-11-03T20:10:00Z'),
@@ -144,7 +147,7 @@ describe('match-day round-up posts', () => {
   }));
 
   it('records every game it covers and the revision each was written from', () => {
-    const result = buildTournamentContentPayload({ tournament, fixture, screened: roundup[0], roundup, platform: 'facebook', placement: 'feed', scheduledFor: new Date('2026-11-04T11:40:00Z') });
+    const result = buildTournamentContentPayload({ brand: ANCHOR, tournament, fixture, screened: roundup[0], roundup, platform: 'facebook', placement: 'feed', scheduledFor: new Date('2026-11-04T11:40:00Z') });
     expect(result.promptContext.tournament_fixture_id).toBe('f');
     expect(result.promptContext.roundup_fixture_ids).toEqual(['f', 'g', 'h', 'i']);
     expect(result.promptContext.roundup_revisions).toEqual({ f: 2, g: 3, h: 4, i: 5 });
@@ -153,7 +156,7 @@ describe('match-day round-up posts', () => {
   });
 
   it('writes the games as a tight list with one booking line', () => {
-    const result = buildTournamentContentPayload({ tournament, fixture, screened: roundup[0], roundup, platform: 'facebook', placement: 'feed', scheduledFor: new Date('2026-11-04T11:40:00Z') });
+    const result = buildTournamentContentPayload({ brand: ANCHOR, tournament, fixture, screened: roundup[0], roundup, platform: 'facebook', placement: 'feed', scheduledFor: new Date('2026-11-04T11:40:00Z') });
     expect(result.body).toContain('11:40am Italy v South Africa\n2:10pm Scotland v New Zealand\n4:40pm Wales v Japan\n8:10pm France v Fiji');
     expect(result.body).toContain("If you're still here watching the 8:10pm game, we'll stay open until the final whistle.");
     expect(result.body.match(/Book a table/g)).toHaveLength(1);
@@ -162,7 +165,7 @@ describe('match-day round-up posts', () => {
 
   it('keeps a long Instagram round-up whole and passes the publishing checks', () => {
     const scheduledFor = new Date('2026-11-04T11:40:00Z');
-    const result = buildTournamentContentPayload({ tournament, fixture, screened: roundup[0], roundup, platform: 'instagram', placement: 'feed', scheduledFor });
+    const result = buildTournamentContentPayload({ brand: ANCHOR, tournament, fixture, screened: roundup[0], roundup, platform: 'instagram', placement: 'feed', scheduledFor });
     expect(result.body.split(/\s+/).length).toBeGreaterThan(80);
     expect(result.body).toContain('Kitchen times: 12pm to 7pm, so you can eat while you watch.');
     expect(result.body.split('\n\n').at(-1)).toBe('Book a table via the link in our bio.');
@@ -170,7 +173,7 @@ describe('match-day round-up posts', () => {
   });
 
   it('treats a single game as a normal match post', () => {
-    const result = buildTournamentContentPayload({ tournament, fixture, screened: roundup[0], roundup: [roundup[0]], platform: 'facebook', placement: 'feed', scheduledFor: new Date('2026-11-04T11:40:00Z') });
+    const result = buildTournamentContentPayload({ brand: ANCHOR, tournament, fixture, screened: roundup[0], roundup: [roundup[0]], platform: 'facebook', placement: 'feed', scheduledFor: new Date('2026-11-04T11:40:00Z') });
     expect(result.promptContext.roundup_fixture_ids).toBeUndefined();
     expect(result.body).toMatch(/Italy v South Africa/);
   });

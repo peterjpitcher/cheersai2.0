@@ -28,7 +28,6 @@ const ALLOWED: Record<string, string> = {
   'src/lib/campaigns/optimisation.ts': 'paid ads (paidAds switch)',
   'src/lib/campaigns/rewrite-copy.ts': 'paid ads (paidAds switch)',
   'src/lib/tournament/generate.ts': 'tournaments (tournaments switch)',
-  'src/lib/tournament/overlay.ts': 'tournaments (tournaments switch)',
   'src/lib/ai/content-rules.ts': 'tournament-only menu-link rule (tournaments switch)',
   'src/lib/management-app/client.ts': 'management import (managementImport switch)',
   'src/lib/link-in-bio/public.ts': 'management events fallback (managementImport switch)',

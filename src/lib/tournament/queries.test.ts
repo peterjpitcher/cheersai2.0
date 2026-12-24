@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+import { filteringDb } from '../../../tests/helpers/filtering-db';
+
 import { deriveFixtureContentStatuses, getPublishedPlacements } from './queries';
 import type { TournamentFixture } from '@/types/tournament';
 
@@ -32,28 +34,26 @@ function createBuilder(
 }
 
 describe('getPublishedPlacements', () => {
-  it('treats published content items and completed jobs as published placements', async () => {
-    const calls: Array<{ method: string; column: string; value: unknown }> = [];
-    const from = vi.fn((table: string) => {
-      if (table === 'content_items') {
-        return createBuilder({
-          data: [
-            { id: 'item-1', platform: 'facebook', placement: 'feed', status: 'posted' },
-            { id: 'item-2', platform: 'instagram', placement: 'story', status: 'scheduled' },
-          ],
-          error: null,
-        }, calls);
-      }
+  const item = (id: string, placement: string, status: string, over: Record<string, unknown> = {}) => ({
+    id, account_id: 'acct-1', platform: 'facebook', placement, status, deleted_at: null,
+    prompt_context: { source: 'tournament', tournament_fixture_id: 'fixture-1' }, ...over,
+  });
 
-      return createBuilder({ data: [{ status: 'succeeded' }], error: null }, calls);
+  it('counts a post that went out, is going out or may have, in the Trash or not', async () => {
+    const db = filteringDb({
+      content_items: [
+        item('sent', 'feed', 'posted', { deleted_at: '2027-01-01T00:00:00Z' }),
+        item('going', 'story', 'publishing'),
+        item('job', 'reel', 'scheduled'),
+        item('waiting', 'other', 'scheduled'),
+      ],
+      publish_jobs: [{ content_item_id: 'job', status: 'succeeded' }, { content_item_id: 'waiting', status: 'queued' }],
+      platform_send_jobs: [], gbp_posts: [],
     });
 
-    const placements = await getPublishedPlacements({ from } as unknown as SupabaseClient, 'fixture-1', 'acct-1');
+    const placements = await getPublishedPlacements(db.client as never, 'fixture-1', 'acct-1');
 
-    expect(placements).toEqual(new Set(['facebook:feed', 'instagram:story']));
-    expect(from).toHaveBeenCalledWith('publish_jobs');
-    expect(calls).toContainEqual({ method: 'is', column: 'deleted_at', value: null });
-    expect(calls).toContainEqual({ method: 'in', column: 'status', value: ['published', 'posted', 'succeeded'] });
+    expect(placements).toEqual(new Set(['facebook:feed', 'facebook:story', 'facebook:reel']));
   });
 });
 

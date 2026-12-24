@@ -1,10 +1,11 @@
 import { SCREENING_TIMEOUT_MS } from "./limits.ts";
 import { nationsContentContractIssue } from '../_shared/nations-content-contract.ts';
-import { coveredFixtureIds, expectedFixtureRevision } from '../_shared/tournament-roundup.ts';
+import { coveredFixtureIds } from '../_shared/tournament-roundup.ts';
+import { postMatchesFixture } from '../_shared/tournament-facts.ts';
 import { decryptVaultToken } from './vault-decrypt.ts';
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const FIXTURE_COLUMNS = 'content_revision, showing, screening_decision, broadcast_decision, broadcast_checked_at, screening_confirmed_at, teams_confirmed, planned_end_at, kick_off_at, match_state, booking_url';
+const FIXTURE_COLUMNS = 'content_revision, showing, screening_decision, broadcast_decision, broadcast_checked_at, screening_confirmed_at, teams_confirmed, planned_end_at, kick_off_at, match_state, booking_url, team_a, team_b, screen_label, commentary, round, group_name';
 
 const MANAGEMENT_ORIGIN = 'https://management.orangejelly.co.uk';
 
@@ -56,16 +57,16 @@ function londonDate(iso: string): string {
 export async function legacyTournamentContentIssue(db: SupabaseClient, accountId: string, context: Record<string, unknown> | null): Promise<string | null> {
   if (context?.source !== 'tournament') return null;
   try {
-    const { data: tournament, error: tournamentError } = await db.from('tournaments').select('id, sport, status, updated_at').eq('id', context.tournament_id).eq('account_id', accountId).maybeSingle();
+    const { data: tournament, error: tournamentError } = await db.from('tournaments').select('id, sport, status').eq('id', context.tournament_id).eq('account_id', accountId).maybeSingle();
     if (tournamentError || !tournament) return 'Tournament unavailable. Review required.';
     if (tournament.sport !== 'rugby_union') return null;
-    if (tournament.status !== 'active' || tournament.updated_at !== context.tournament_updated_at) return 'Tournament changed. Review and regenerate.';
+    if (tournament.status !== 'active') return 'Tournament changed. Review and regenerate.';
     const fixtureIds = coveredFixtureIds(context);
     if (!fixtureIds.length) return 'Screening changed or ended. Review and regenerate.';
     const games: Array<{ kick: number; plannedEnd: number; showing: boolean; kickOffAt: string; bookingUrl: string | null }> = [];
     for (const fixtureId of fixtureIds) {
       const { data: fixture, error: fixtureError } = await db.from('tournament_fixtures').select(FIXTURE_COLUMNS).eq('id', fixtureId).eq('tournament_id', tournament.id).maybeSingle();
-      if (fixtureError || !fixture || fixture.content_revision !== expectedFixtureRevision(context, fixtureId) || fixture.screening_decision === 'not_showing' || (fixture.showing !== true && fixture.screening_decision !== 'confirmed') || fixture.broadcast_decision !== 'confirmed' || !fixture.teams_confirmed || !['scheduled','in_progress'].includes(fixture.match_state)) return 'Screening changed or ended. Review and regenerate.';
+      if (fixtureError || !fixture || !postMatchesFixture(context, fixtureId, fixture) || fixture.screening_decision === 'not_showing' || (fixture.showing !== true && fixture.screening_decision !== 'confirmed') || fixture.broadcast_decision !== 'confirmed' || !fixture.teams_confirmed || !['scheduled','in_progress'].includes(fixture.match_state)) return 'Screening changed or ended. Review and regenerate.';
       if (fixture.showing === true && (!fixture.broadcast_checked_at || !fixture.screening_confirmed_at)) return 'Screening approval is unavailable. Review required.';
       const kick = Date.parse(fixture.kick_off_at);
       const plannedEnd = fixture.planned_end_at ? Date.parse(fixture.planned_end_at) : fixture.showing === true ? kick + 120 * 60_000 : NaN;

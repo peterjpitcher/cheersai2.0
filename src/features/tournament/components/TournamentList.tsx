@@ -101,7 +101,7 @@ export function TournamentList({ tournaments }: TournamentListProps) {
                 className="text-xs"
                 style={{ color: 'var(--c-ink-3)' }}
               >
-                posts
+                with posts
               </span>
             </div>
           </div>
@@ -115,7 +115,6 @@ export function TournamentList({ tournaments }: TournamentListProps) {
               <Calendar className="h-3 w-3" />
               {tournament.confirmedCount} confirmed
             </span>
-            <span>{tournament.scheduledCount} scheduled</span>
           </div>
         </Link>
       ))}

@@ -6,6 +6,7 @@ import { getTournamentBaseImageUploads } from '@/app/actions/tournament-images';
 import { updateTournament } from '@/app/actions/tournament';
 import type { Tournament } from '@/types/tournament';
 
+vi.mock('@/components/providers/toast-provider', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock('@/app/actions/tournament-images', () => ({ getTournamentBaseImageUploads: vi.fn() }));
 vi.mock('@/app/actions/tournament', () => ({

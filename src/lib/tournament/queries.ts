@@ -10,8 +10,10 @@ import type {
   FixtureContentStatus,
   FixtureScreeningFields,
 } from '@/types/tournament';
-import { mustRead } from '@/lib/supabase/read';
-import { PUBLISHED_JOB_STATUSES, isPublishedContentStatus } from '@/lib/tournament/published-status';
+import { mustRead, readFailure } from '@/lib/supabase/read';
+import { postIdsWithSentJobs } from '@/lib/content/sent-posts';
+import { findContentCoveringFixture } from '@/lib/tournament/content-freshness';
+import { isInFlightStatus, isPublishedContentStatus } from '@/lib/tournament/published-status';
 
 // --- snake_case DB row → camelCase TypeScript mappers ---
 
@@ -162,65 +164,26 @@ export async function getFixtureById(
 // --- Content lookup helpers ---
 
 /** A fixture's posts, including any match-day round-up that lists it. */
-export async function getFixtureContentItems(
-  supabase: SupabaseClient,
-  fixtureId: string,
-  accountId: string,
-): Promise<Array<{ id: string; platform: string; placement: string; status: string }>> {
-  const columns = 'id, platform, placement, status';
-  const [own, roundups] = await Promise.all([
-    supabase
-      .from('content_items')
-      .select(columns)
-      .eq('account_id', accountId)
-      .is('deleted_at', null)
-      .contains('prompt_context', { tournament_fixture_id: fixtureId, source: 'tournament' }),
-    supabase
-      .from('content_items')
-      .select(columns)
-      .eq('account_id', accountId)
-      .is('deleted_at', null)
-      .contains('prompt_context', { roundup_fixture_ids: [fixtureId], source: 'tournament' }),
-  ]);
-
-  if (own.error) throw own.error;
-  if (roundups.error) throw roundups.error;
-
-  const byId = new Map<string, { id: string; platform: string; placement: string; status: string }>();
-  for (const item of [...(own.data ?? []), ...(roundups.data ?? [])]) byId.set(item.id, item);
-  return [...byId.values()];
-}
-
+/**
+ * The placements of a game that must not be posted again: sent, being sent, or
+ * perhaps sent. A post in the Trash counts if it went out.
+ */
 export async function getPublishedPlacements(
   supabase: SupabaseClient,
   fixtureId: string,
   accountId: string,
 ): Promise<Set<string>> {
-  const items = await getFixtureContentItems(supabase, fixtureId, accountId);
-  const published = new Set<string>();
-
-  for (const item of items) {
-    if (isPublishedContentStatus(item.status)) {
-      published.add(`${item.platform}:${item.placement}`);
-      continue;
-    }
-
-    const jobs = await mustRead(
-      supabase
-        .from('publish_jobs')
-        .select('status')
-        .eq('content_item_id', item.id)
-        .in('status', [...PUBLISHED_JOB_STATUSES])
-        .limit(1),
-      'whether a fixture post has gone out',
-    );
-
-    if (jobs?.length) {
-      published.add(`${item.platform}:${item.placement}`);
-    }
+  try {
+    const items = await findContentCoveringFixture(supabase, accountId, fixtureId, { includeDeleted: true });
+    const sent = items.length
+      ? await postIdsWithSentJobs(supabase, items.map((item) => item.id), accountId)
+      : new Set<string>();
+    return new Set(items
+      .filter((item) => sent.has(item.id) || isPublishedContentStatus(item.status) || isInFlightStatus(item.status))
+      .map((item) => `${item.platform}:${item.placement}`));
+  } catch (error) {
+    throw readFailure('whether a fixture post has gone out', error);
   }
-
-  return published;
 }
 
 export async function deriveFixtureContentStatuses(
@@ -241,7 +204,7 @@ export async function deriveFixtureContentStatuses(
       .select('id, status, scheduled_for, prompt_context')
       .eq('account_id', accountId)
       .is('deleted_at', null)
-      .contains('prompt_context', { source: 'tournament' }),
+      .contains('prompt_context', { source: 'tournament', tournament_id: generatedFixtures[0].tournamentId }),
     'fixture posts',
   );
 

@@ -7,6 +7,7 @@ import type {
   TournamentFixture,
   FixtureContentStatus,
 } from '@/types/tournament';
+import { STACKED_TABLE } from '@/lib/campaigns/display';
 import { FixtureRow } from './FixtureRow';
 import { FixtureModal } from './FixtureModal';
 import type { FixtureFormData } from './FixtureModal';
@@ -68,15 +69,11 @@ export function FixtureTable({ tournament, fixtures, canGenerate, contentStatuse
   }, [fixtures]);
 
   async function handleAddFixture(data: FixtureFormData): Promise<{ success: boolean; error?: string }> {
+    // Everything the form collected, including a rugby game's screening details.
     return createFixture(tournament.id, {
-      matchNumber: data.matchNumber,
-      round: data.round,
+      ...data,
       groupName: data.groupName || null,
-      teamA: data.teamA,
-      teamB: data.teamB,
-      kickOffAt: data.kickOffAt,
       venueCity: data.venueCity || null,
-      showing: data.showing,
       showingNote: data.showingNote || null,
       bookingUrl: data.bookingUrl || null,
     });
@@ -101,7 +98,7 @@ export function FixtureTable({ tournament, fixtures, canGenerate, contentStatuse
           <button
             key={f.key}
             onClick={() => setFilter(f.key)}
-            className="rounded-full px-3 py-1 text-sm transition-colors"
+            className="min-h-11 rounded-full px-3 py-1 text-sm transition-colors"
             style={{
               backgroundColor: filter === f.key ? 'var(--c-orange)' : 'var(--c-paper-2)',
               color: filter === f.key ? 'var(--c-card)' : 'var(--c-ink-3)',
@@ -118,16 +115,16 @@ export function FixtureTable({ tournament, fixtures, canGenerate, contentStatuse
 
         <button
           onClick={() => setAddOpen(true)}
-          className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm text-white transition-colors"
+          className="inline-flex min-h-11 items-center gap-1 rounded-full px-3 py-1 text-sm text-white transition-colors"
           style={{ backgroundColor: 'var(--c-orange)' }}
         >
           <Plus className="h-3.5 w-3.5" />
-          Add Fixture
+          Add game
         </button>
 
         <button
           onClick={() => setImportOpen(true)}
-          className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm transition-colors"
+          className="inline-flex min-h-11 items-center gap-1 rounded-full px-3 py-1 text-sm transition-colors"
           style={{
             backgroundColor: 'var(--c-paper-2)',
             color: 'var(--c-ink-3)',
@@ -141,7 +138,7 @@ export function FixtureTable({ tournament, fixtures, canGenerate, contentStatuse
           <span style={{ color: 'var(--c-ink-3)' }}>Sort:</span>
           <button
             onClick={() => setSortBy('date')}
-            className="transition-colors"
+            className="min-h-11 min-w-11 transition-colors"
             style={{
               fontWeight: sortBy === 'date' ? 500 : 400,
               color: sortBy === 'date' ? 'var(--c-ink)' : 'var(--c-ink-3)',
@@ -152,7 +149,7 @@ export function FixtureTable({ tournament, fixtures, canGenerate, contentStatuse
           <span style={{ color: 'var(--c-ink-4)' }}>/</span>
           <button
             onClick={() => setSortBy('match')}
-            className="transition-colors"
+            className="min-h-11 min-w-11 transition-colors"
             style={{
               fontWeight: sortBy === 'match' ? 500 : 400,
               color: sortBy === 'match' ? 'var(--c-ink)' : 'var(--c-ink-3)',
@@ -171,7 +168,7 @@ export function FixtureTable({ tournament, fixtures, canGenerate, contentStatuse
           border: '1px solid var(--c-line)',
         }}
       >
-        <table className="min-w-[720px] w-full text-sm">
+        <table className={`w-full text-sm md:min-w-[720px] ${STACKED_TABLE}`}>
           <thead>
             <tr style={{ backgroundColor: 'var(--c-paper-2)' }}>
               <th className="eyebrow px-3 py-2 text-left w-16">#</th>
@@ -215,7 +212,7 @@ export function FixtureTable({ tournament, fixtures, canGenerate, contentStatuse
         open={addOpen}
         onClose={() => setAddOpen(false)}
         onSave={handleAddFixture}
-        title="Add Fixture"
+        title="Add game"
         nextMatchNumber={nextMatchNumber}
       />
 

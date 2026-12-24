@@ -112,7 +112,7 @@ export function FixtureModal({
   useEffect(() => {
     if (!open) return;
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !e.defaultPrevented) onClose();
     }
     document.addEventListener('keydown', handleKeyDown);
     dialogRef.current?.focus();
@@ -177,14 +177,14 @@ export function FixtureModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3" onClick={onClose}>
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className="w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto"
+        className="text-left w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto"
         style={{
           backgroundColor: 'var(--c-card)',
           borderRadius: 'var(--r-xl)',
@@ -199,13 +199,13 @@ export function FixtureModal({
           >
             {title}
           </h2>
-          <button onClick={onClose} aria-label="Close">
+          <button onClick={onClose} aria-label="Close" className="flex min-h-11 min-w-11 items-center justify-center">
             <X className="h-5 w-5" style={{ color: 'var(--c-ink-3)' }} />
           </button>
         </div>
 
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label
                 className="block text-sm font-medium mb-1"
@@ -217,7 +217,7 @@ export function FixtureModal({
                 type="number"
                 value={matchNumber}
                 onChange={(e) => setMatchNumber(parseInt(e.target.value) || 0)}
-                className="w-full px-3 py-2 text-sm"
+                className="min-h-11 w-full px-3 py-2 text-base sm:text-sm"
                 style={inputStyle}
                 min={1}
               />
@@ -232,7 +232,7 @@ export function FixtureModal({
               <select
                 value={round}
                 onChange={(e) => setRound(e.target.value as TournamentRound)}
-                className="w-full px-3 py-2 text-sm"
+                className="min-h-11 w-full px-3 py-2 text-base sm:text-sm"
                 style={{
                   ...inputStyle,
                   backgroundColor: 'var(--c-card)',
@@ -256,14 +256,14 @@ export function FixtureModal({
               type="text"
               value={groupName}
               onChange={(e) => setGroupName(e.target.value.slice(0, 20))}
-              className="w-full px-3 py-2 text-sm"
+              className="min-h-11 w-full px-3 py-2 text-base sm:text-sm"
               style={inputStyle}
               placeholder="e.g. Group A"
               maxLength={20}
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label
                 className="block text-sm font-medium mb-1"
@@ -275,7 +275,7 @@ export function FixtureModal({
                 type="text"
                 value={teamA}
                 onChange={(e) => setTeamA(e.target.value.slice(0, 50))}
-                className="w-full px-3 py-2 text-sm"
+                className="min-h-11 w-full px-3 py-2 text-base sm:text-sm"
                 style={inputStyle}
                 maxLength={50}
               />
@@ -291,14 +291,14 @@ export function FixtureModal({
                 type="text"
                 value={teamB}
                 onChange={(e) => setTeamB(e.target.value.slice(0, 50))}
-                className="w-full px-3 py-2 text-sm"
+                className="min-h-11 w-full px-3 py-2 text-base sm:text-sm"
                 style={inputStyle}
                 maxLength={50}
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label
                 className="block text-sm font-medium mb-1"
@@ -310,7 +310,7 @@ export function FixtureModal({
                 type="datetime-local"
                 value={kickOffAt}
                 onChange={(e) => setKickOffAt(e.target.value)}
-                className="w-full px-3 py-2 text-sm"
+                className="min-h-11 w-full px-3 py-2 text-base sm:text-sm"
                 style={inputStyle}
               />
             </div>
@@ -325,7 +325,7 @@ export function FixtureModal({
                 type="text"
                 value={venueCity}
                 onChange={(e) => setVenueCity(e.target.value.slice(0, 100))}
-                className="w-full px-3 py-2 text-sm"
+                className="min-h-11 w-full px-3 py-2 text-base sm:text-sm"
                 style={inputStyle}
                 maxLength={100}
               />
@@ -336,24 +336,24 @@ export function FixtureModal({
             <legend className="font-semibold">Rugby screening</legend>
             <p className="text-sm">Approve showing below to accept bookings once terrestrial coverage is verified. The exact channel, screen, commentary and planned finish can be added later.</p>
             <p className="text-sm">Opening and kitchen times remain unchanged. Earlier games show from opening with the start missed. Check each game for any conditional late-finish arrangement. Kitchen service does not extend.</p>
-            {(['importKey', 'linearChannel', 'screenLabel', 'sourceUrl'] as const).map(field => <label key={field} className="block text-sm">{{ importKey: 'Stable import key', linearChannel: 'TV channel (optional)', screenLabel: 'Screen allocation (optional)', sourceUrl: 'Fixture source URL' }[field]}<input className="block w-full px-3 py-2" style={inputStyle} value={screening[field] ?? ''} onChange={event => setScreening(old => ({ ...old, [field]: event.target.value || null }))} /></label>)}
-            {(['roundNumber', 'finalPosition'] as const).map(field => <label key={field} className="block text-sm">{field === 'roundNumber' ? 'Round number' : 'Final placing'}<input type="number" min="1" max="6" className="block w-full px-3 py-2" style={inputStyle} value={screening[field] ?? ''} onChange={event => setScreening(old => ({ ...old, [field]: event.target.value ? Number(event.target.value) : null }))} /></label>)}
-            <label className="block text-sm">Planned screening end (optional, London time)<input type="datetime-local" className="block w-full px-3 py-2" style={inputStyle} value={screening.plannedEndAt ? toDatetimeLocal(screening.plannedEndAt) : ''} onChange={event => setScreening(old => ({ ...old, plannedEndAt: event.target.value ? fromDatetimeLocal(event.target.value) : null }))} /></label>
-            {(['matchState', 'screeningDecision', 'broadcastDecision', 'commentary'] as const).map(field => <label key={field} className="block text-sm">{{ matchState: 'Match state', screeningDecision: 'Detailed screen setup', broadcastDecision: 'Broadcast verification', commentary: 'Commentary (optional)' }[field]}<select className="block w-full px-3 py-2" style={inputStyle} value={screening[field] ?? (field === 'matchState' ? 'scheduled' : 'unconfirmed')} onChange={event => {
+            {(['importKey', 'linearChannel', 'screenLabel', 'sourceUrl'] as const).map(field => <label key={field} className="block text-sm">{{ importKey: 'Stable import key', linearChannel: 'TV channel (optional)', screenLabel: 'Screen allocation (optional)', sourceUrl: 'Fixture source URL' }[field]}<input className="min-h-11 block w-full px-3 py-2 text-base sm:text-sm" style={inputStyle} value={screening[field] ?? ''} onChange={event => setScreening(old => ({ ...old, [field]: event.target.value || null }))} /></label>)}
+            {(['roundNumber', 'finalPosition'] as const).map(field => <label key={field} className="block text-sm">{field === 'roundNumber' ? 'Round number' : 'Final placing'}<input type="number" min="1" max="6" className="min-h-11 block w-full px-3 py-2 text-base sm:text-sm" style={inputStyle} value={screening[field] ?? ''} onChange={event => setScreening(old => ({ ...old, [field]: event.target.value ? Number(event.target.value) : null }))} /></label>)}
+            <label className="block text-sm">Planned screening end (optional, London time)<input type="datetime-local" className="min-h-11 block w-full px-3 py-2 text-base sm:text-sm" style={inputStyle} value={screening.plannedEndAt ? toDatetimeLocal(screening.plannedEndAt) : ''} onChange={event => setScreening(old => ({ ...old, plannedEndAt: event.target.value ? fromDatetimeLocal(event.target.value) : null }))} /></label>
+            {(['matchState', 'screeningDecision', 'broadcastDecision', 'commentary'] as const).map(field => <label key={field} className="block text-sm">{{ matchState: 'Match state', screeningDecision: 'Detailed screen setup', broadcastDecision: 'Broadcast verification', commentary: 'Commentary (optional)' }[field]}<select className="min-h-11 block w-full px-3 py-2 text-base sm:text-sm" style={inputStyle} value={screening[field] ?? (field === 'matchState' ? 'scheduled' : 'unconfirmed')} onChange={event => {
               const value = event.target.value;
               if (field === 'screeningDecision' && value === 'not_showing') setShowing(false);
               setScreening(old => ({ ...old, [field]: value, ...(field === 'screeningDecision' && value === 'not_showing' ? { screeningConfirmedAt: null } : {}), ...(field === 'broadcastDecision' ? { broadcastCheckedAt: value === 'confirmed' ? DateTime.utc().toISO() : null } : {}) }));
             }}>
               {(field === 'matchState' ? ['scheduled','in_progress','finished','cancelled'] : field === 'screeningDecision' ? ['unconfirmed','confirmed','not_showing'] : field === 'broadcastDecision' ? ['unconfirmed','confirmed','not_linear'] : ['unconfirmed','on','off']).map(value => <option key={value} value={value}>{field === 'screeningDecision' && value === 'confirmed' ? 'Full screen setup confirmed' : value.replaceAll('_',' ')}</option>)}
             </select></label>)}
-            <label className="block text-sm"><input type="checkbox" checked={Boolean(screening.sourceCheckedAt)} onChange={event => setScreening(old => ({ ...old, sourceCheckedAt: event.target.checked ? new Date().toISOString() : null }))} /> I have checked the fixture source</label>
-            <button type="button" className="underline text-sm" onClick={async () => { if (!tournamentId) return; const result = await getFixtureScreeningPreview(tournamentId, buildFormData()); setHoursPreview(result.screening ? `${result.screening.openingLabel}. ${result.screening.kitchenLabel}. ${result.screening.foodPromotion.message ?? ''}` : result.error ?? 'Hours unavailable'); }}>Check current opening and food service</button>
+            <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(screening.sourceCheckedAt)} onChange={event => setScreening(old => ({ ...old, sourceCheckedAt: event.target.checked ? new Date().toISOString() : null }))} /> I have checked the fixture source</label>
+            <button type="button" className="min-h-11 underline text-sm" onClick={async () => { if (!tournamentId) return; const result = await getFixtureScreeningPreview(tournamentId, buildFormData()); setHoursPreview(result.screening ? `${result.screening.openingLabel}. ${result.screening.kitchenLabel}. ${result.screening.foodPromotion.message ?? ''}` : result.error ?? 'Hours unavailable'); }}>Check current opening and food service</button>
             {hoursPreview && <p role="status" className="text-sm">{hoursPreview}</p>}
           </fieldset>}
 
-          <div className="flex items-center gap-6">
+          <div className="flex flex-wrap items-center gap-x-6">
             {<label
-              className="flex items-center gap-2 text-sm"
+              className="flex min-h-11 items-center gap-2 text-sm"
               style={{ color: 'var(--c-ink-2)' }}
             >
               <input
@@ -377,7 +377,7 @@ export function FixtureModal({
             </label>}
             {(initial || sport === 'rugby_union') && (
               <label
-                className="flex items-center gap-2 text-sm"
+                className="flex min-h-11 items-center gap-2 text-sm"
                 style={{ color: 'var(--c-ink-2)' }}
               >
                 <input
@@ -403,7 +403,7 @@ export function FixtureModal({
               type="text"
               value={showingNote}
               onChange={(e) => setShowingNote(e.target.value.slice(0, 200))}
-              className="w-full px-3 py-2 text-sm"
+              className="min-h-11 w-full px-3 py-2 text-base sm:text-sm"
               style={inputStyle}
               placeholder="e.g. Big screen in the garden"
               maxLength={200}
@@ -421,7 +421,7 @@ export function FixtureModal({
               type="url"
               value={bookingUrl}
               onChange={(e) => setBookingUrl(e.target.value)}
-              className="w-full px-3 py-2 text-sm"
+              className="min-h-11 w-full px-3 py-2 text-base sm:text-sm"
               style={inputStyle}
               placeholder="https://..."
             />
@@ -441,10 +441,10 @@ export function FixtureModal({
           </div>
         )}
 
-        <div className="mt-6 flex justify-end gap-3">
+        <div className="mt-6 flex flex-wrap justify-end gap-3">
           <button
             onClick={onClose}
-            className="px-4 py-2 text-sm transition-colors"
+            className="min-h-11 px-4 py-2 text-sm transition-colors"
             style={{
               color: 'var(--c-ink-3)',
               borderRadius: 'var(--r-md)',
@@ -456,7 +456,7 @@ export function FixtureModal({
             <button
               onClick={handleSaveAndGenerate}
               disabled={saving || !canSaveAndGenerate}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium disabled:opacity-50 transition-colors"
+              className="inline-flex min-h-11 items-center gap-2 px-4 py-2 text-sm font-medium disabled:opacity-50 transition-colors"
               style={{
                 backgroundColor: 'var(--c-paper-2)',
                 color: 'var(--c-ink-2)',
@@ -464,7 +464,7 @@ export function FixtureModal({
               }}
               title={
                 !showing
-                  ? 'Mark the fixture as showing before generating'
+                  ? 'Mark the game as showing before generating'
                   : !teamsConfirmed
                     ? 'Confirm both teams before generating'
                     : undefined
@@ -477,7 +477,7 @@ export function FixtureModal({
           <button
             onClick={handleSave}
             disabled={saving || !isValid}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 transition-colors"
+            className="inline-flex min-h-11 items-center gap-2 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 transition-colors"
             style={{
               backgroundColor: 'var(--c-orange)',
               borderRadius: 'var(--r-md)',

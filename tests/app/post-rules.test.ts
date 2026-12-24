@@ -102,6 +102,12 @@ function fakeSupabase(db: Database): { from: (table: string) => unknown; storage
       gte: (key: string, value: string) => where((row) => typeof row[key] === 'string' && (row[key] as string) >= value),
       lte: (key: string, value: string) => where((row) => typeof row[key] === 'string' && (row[key] as string) <= value),
       filter: () => builder,
+      // JSON containment: every key asked for matches, and a listed id is in the list.
+      contains: (key: string, wanted: Row) =>
+        where((row) => Object.entries(wanted).every(([name, value]) => {
+          const held = (row[key] as Row | null | undefined)?.[name];
+          return Array.isArray(value) ? value.every((entry) => (held as unknown[] | undefined)?.includes(entry)) : held === value;
+        })),
       returns: () => builder,
       limit: (count: number) => {
         limit = count;

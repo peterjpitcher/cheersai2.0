@@ -110,12 +110,12 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
             New Tournament
           </h2>
           <button onClick={onClose} aria-label="Close">
-            <X className="h-5 w-5" style={{ color: 'var(--c-ink-3)' }} />
+            <X className="min-h-11 h-5 w-5" style={{ color: 'var(--c-ink-3)' }} />
           </button>
         </div>
 
         <div className="space-y-4">
-          <label className="block text-sm">Sport<select className="block w-full p-2" value={sport} onChange={event => { setSport(event.target.value as 'football' | 'rugby_union'); setPostTemplate('{team_a} v {team_b}\n{date} at {time}\n{booking_url}'); }}><option value="football">Football</option><option value="rugby_union">Rugby union</option></select></label>
+          <label className="block text-sm">Sport<select className="min-h-11 block w-full p-2 text-base sm:text-sm" value={sport} onChange={event => { setSport(event.target.value as 'football' | 'rugby_union'); setPostTemplate('{team_a} v {team_b}\n{date} at {time}\n{booking_url}'); }}><option value="football">Football</option><option value="rugby_union">Rugby union</option></select></label>
           <div>
             <label
               className="block text-sm font-medium mb-1"
@@ -128,7 +128,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
               value={name}
               onChange={(e) => handleNameChange(e.target.value)}
               placeholder="e.g. FIFA World Cup 2026"
-              className="w-full px-3 py-2 text-sm"
+              className="min-h-11 w-full px-3 py-2 text-base sm:text-sm"
               style={{
                 borderRadius: 'var(--r-md)',
                 border: '1px solid var(--c-line)',
@@ -143,7 +143,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
               className="block text-sm font-medium mb-1"
               style={{ color: 'var(--c-ink)' }}
             >
-              Slug
+              Web address name
             </label>
             <input
               type="text"
@@ -153,7 +153,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
                 setSlugManual(true);
               }}
               placeholder="world-cup-2026"
-              className="w-full px-3 py-2 text-sm mono"
+              className="min-h-11 w-full px-3 py-2 text-base sm:text-sm mono"
               style={{
                 borderRadius: 'var(--r-md)',
                 border: '1px solid var(--c-line)',
@@ -164,7 +164,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
               className="text-xs mt-1"
               style={{ color: 'var(--c-ink-3)' }}
             >
-              URL-friendly identifier. Auto-generated from name.
+              Used in web addresses, so small letters, numbers and hyphens only. Filled in from the name.
             </p>
           </div>
 
@@ -180,7 +180,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
             <textarea
               value={postTemplate}
               onChange={(e) => setPostTemplate(e.target.value.slice(0, 500))}
-              className="w-full px-3 py-2 text-sm h-28 resize-none mono"
+              className="min-h-11 w-full px-3 py-2 text-base sm:text-sm h-28 resize-none mono"
               style={{
                 borderRadius: 'var(--r-md)',
                 border: '1px solid var(--c-line)',
@@ -242,7 +242,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
         <div className="mt-6 flex justify-end gap-3">
           <button
             onClick={onClose}
-            className="px-4 py-2 text-sm transition-colors"
+            className="min-h-11 px-4 py-2 text-sm transition-colors"
             style={{
               color: 'var(--c-ink-3)',
               borderRadius: 'var(--r-md)',
@@ -253,7 +253,7 @@ export function CreateTournamentModal({ open, onClose }: CreateTournamentModalPr
           <button
             onClick={handleCreate}
             disabled={saving || !canCreate}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 transition-colors"
+            className="min-h-11 inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 transition-colors"
             style={{
               backgroundColor: 'var(--c-orange)',
               borderRadius: 'var(--r-md)',

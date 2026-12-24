@@ -17,18 +17,25 @@ const CONTENT_STATUS_STYLES: Record<string, React.CSSProperties> = {
   draft: { backgroundColor: 'var(--c-paper-2)', color: 'var(--c-ink-3)' },
   scheduled: { backgroundColor: 'var(--c-status-posted-bg)', color: 'var(--c-status-posted-fg)' },
   publishing: { backgroundColor: 'var(--c-orange-tint)', color: 'var(--c-orange-hi)' },
+  queued: { backgroundColor: 'var(--c-status-posted-bg)', color: 'var(--c-status-posted-fg)' },
+  posted: { backgroundColor: 'var(--c-status-posted-bg)', color: 'var(--c-status-posted-fg)' },
   succeeded: { backgroundColor: 'var(--c-status-posted-bg)', color: 'var(--c-status-posted-fg)' },
   failed: { backgroundColor: 'var(--c-claret-soft)', color: 'var(--c-claret)' },
+};
+
+const CONTENT_STATUS_LABELS: Record<string, string> = {
+  draft: 'Draft', scheduled: 'Scheduled', queued: 'Sending soon', publishing: 'Sending',
+  posted: 'Posted', published: 'Posted', succeeded: 'Posted', failed: 'Failed',
 };
 
 function ContentStatusBadge({ status }: { status: string }) {
   const style = CONTENT_STATUS_STYLES[status] ?? { backgroundColor: 'var(--c-paper-2)', color: 'var(--c-ink-3)' };
   return (
     <span
-      className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium capitalize"
+      className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
       style={style}
     >
-      {status}
+      {CONTENT_STATUS_LABELS[status] ?? status}
     </span>
   );
 }
@@ -110,7 +117,7 @@ export function FixturePreviewModal({
         aria-modal="true"
         aria-label={`Preview: ${fixtureLabel}`}
         tabIndex={-1}
-        className="w-full max-w-3xl p-6 max-h-[90vh] overflow-y-auto"
+        className="text-left w-full max-w-3xl p-6 max-h-[90vh] overflow-y-auto"
         style={{
           backgroundColor: 'var(--c-card)',
           borderRadius: 'var(--r-xl)',
@@ -153,7 +160,7 @@ export function FixturePreviewModal({
             className="py-12 text-center text-sm"
             style={{ color: 'var(--c-ink-3)' }}
           >
-            No generated content for this fixture.
+            No posts for this game yet.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
