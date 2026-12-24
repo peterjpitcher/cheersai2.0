@@ -6,7 +6,6 @@ import { filteringDb, type Row } from '../../helpers/filtering-db';
 
 const service = vi.hoisted(() => ({ client: undefined as unknown }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceSupabaseClient: () => service.client }));
-vi.mock('@/lib/publishing/dispatch', () => ({ dispatchToQStash: vi.fn() }));
 
 import { discardUnsentJobs } from '@/lib/publishing/discard-unsent';
 
@@ -28,7 +27,6 @@ describe('queueing a post the sender has just made a job for', () => {
   beforeEach(() => {
     db = filteringDb({ publish_jobs: [job('old', 'content-1', 'failed'), job('live', 'content-1', 'in_progress')] });
     service.client = db.client;
-    db.fail({ table: 'publish_jobs', operation: 'select', code: '42703' });
     db.fail({ table: 'publish_jobs', operation: 'insert', code: '23505' });
   });
 

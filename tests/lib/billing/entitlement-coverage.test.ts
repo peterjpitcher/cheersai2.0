@@ -18,8 +18,6 @@ const GUARDED: Record<string, Record<string, 'create' | 'publish'>> = {
   'src/app/actions/content.ts': {
     createDraft: 'create',
     saveDraft: 'create',
-    scheduleContent: 'publish',
-    approveForQueue: 'publish',
     createScheduledBatch: 'publish',
   },
   'src/app/(app)/planner/actions.ts': {
@@ -39,8 +37,7 @@ const GUARDED: Record<string, Record<string, 'create' | 'publish'>> = {
     autoNameAndTagMediaAsset: 'create',
     replaceMediaAssetEverywhere: 'create',
   },
-  'src/app/actions/media.ts': { uploadMediaAction: 'create', updateMediaTags: 'create', attachMediaToContent: 'create' },
-  'src/app/(app)/create/template-actions.ts': { saveTemplate: 'create' },
+  'src/app/actions/media.ts': { attachMediaToContent: 'create' },
   'src/lib/link-in-bio/profile.ts': {
     upsertLinkInBioProfile: 'create',
     createLinkInBioTile: 'create',

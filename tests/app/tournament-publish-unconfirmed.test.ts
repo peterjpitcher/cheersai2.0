@@ -14,7 +14,6 @@ vi.mock('@/lib/tournament/queries', () => ({
 }));
 
 vi.mock('@/lib/publishing/preflight', () => ({ getPublishReadinessIssues: vi.fn(async () => []) }));
-vi.mock('@/lib/publishing/dispatch', () => ({ dispatchToQStash: vi.fn() }));
 vi.mock('@/lib/publishing/queue', () => ({ enqueueAndDispatch: vi.fn() }));
 // The planner's own publish-now path does the sending.
 vi.mock('@/lib/billing/entitlement-server', () => ({

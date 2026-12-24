@@ -1,6 +1,5 @@
 /**
  * V1 conflict resolution logic.
- * Preserved for backward compatibility with materialise.ts (v1).
  * New code should use detectConflicts from conflicts.ts instead.
  */
 

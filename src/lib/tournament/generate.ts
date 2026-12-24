@@ -751,7 +751,6 @@ async function createFixturePosts({
           platform: spec.platform,
           placement: spec.placement,
           scheduled_for: scheduledFor.toISOString(),
-          scheduled_at: scheduledFor.toISOString(),
           status: 'draft',
           auto_generated: true,
           prompt_context: promptContext,

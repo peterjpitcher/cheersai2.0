@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({
   requireAuthContext: vi.fn(),
   getCurrentUser: vi.fn(),
   getContentForCalendar: vi.fn(),
-  getContentByAccount: vi.fn(),
   resolveThumbnails: vi.fn(),
   getFailedPublishCount: vi.fn(),
   listPlannerNotifications: vi.fn(),
@@ -27,7 +26,6 @@ vi.mock('@/lib/auth/server', () => ({
 }));
 vi.mock('@/lib/content/queries', () => ({
   getContentForCalendar: mocks.getContentForCalendar,
-  getContentByAccount: mocks.getContentByAccount,
 }));
 vi.mock('@/lib/media/resolve-thumbnails', () => ({ resolveThumbnails: mocks.resolveThumbnails }));
 vi.mock('@/lib/planner/notifications', () => ({
@@ -67,7 +65,6 @@ function findComponent(node: unknown, name: string): AnyElement | null {
 
 function expectNoBrandQueries() {
   expect(mocks.getContentForCalendar).not.toHaveBeenCalled();
-  expect(mocks.getContentByAccount).not.toHaveBeenCalled();
   expect(mocks.resolveThumbnails).not.toHaveBeenCalled();
   expect(mocks.getSetupProgress).not.toHaveBeenCalled();
   expect(mocks.getFailedPublishCount).not.toHaveBeenCalled();
@@ -80,7 +77,6 @@ describe('PlannerPage brand resolution', () => {
     // A signed-out user: the old page read this and fell back to a blank id.
     mocks.getCurrentUser.mockResolvedValue(null);
     mocks.getContentForCalendar.mockResolvedValue([]);
-    mocks.getContentByAccount.mockResolvedValue([]);
     mocks.resolveThumbnails.mockResolvedValue(new Map());
     mocks.getFailedPublishCount.mockResolvedValue(0);
     mocks.listPlannerNotifications.mockResolvedValue([]);
@@ -118,7 +114,6 @@ describe('PlannerPage brand resolution', () => {
       expect.any(String),
     );
     // The calendar is the only read of posts: nothing is made up from drafts.
-    expect(mocks.getContentByAccount).not.toHaveBeenCalled();
     expect(mocks.getSetupProgress).toHaveBeenCalledWith(expect.anything(), ACCOUNT_ID);
     expect(mocks.getCurrentUser).not.toHaveBeenCalled();
   });

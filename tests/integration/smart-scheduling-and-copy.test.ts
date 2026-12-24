@@ -1,13 +1,5 @@
 import { describe, it, expect } from "vitest";
 
-import { selectHookStrategy, HOOK_STRATEGIES, HOOK_STRATEGY_KEYS, hookStrategySchema } from "@/lib/ai/hooks";
-import {
-  inferContentPillar,
-  buildPillarNudge,
-  CONTENT_PILLARS,
-  CONTENT_PILLAR_KEYS,
-  contentPillarSchema,
-} from "@/lib/ai/pillars";
 import {
   buildSpreadEvenlySlots,
   type SpreadConfig,
@@ -52,90 +44,6 @@ function makeInstantPostInput(overrides?: Record<string, unknown>) {
     ...overrides,
   };
 }
-
-// --- 1. Copy History & Hook Strategy ---
-
-describe("Copy Intelligence: hook strategy selection", () => {
-  it("avoids the last 3 hooks used", () => {
-    const recentHooks = ["question", "bold_statement", "curiosity_gap"];
-    const results = new Set<string>();
-
-    // Run 50 times to get a good sample
-    for (let i = 0; i < 50; i++) {
-      results.add(selectHookStrategy(recentHooks));
-    }
-
-    // Should never pick any of the last 3
-    expect(results.has("question")).toBe(false);
-    expect(results.has("bold_statement")).toBe(false);
-    expect(results.has("curiosity_gap")).toBe(false);
-
-    // Should pick from the remaining 5
-    expect(results.size).toBeGreaterThanOrEqual(1);
-    for (const hook of results) {
-      expect(HOOK_STRATEGY_KEYS).toContain(hook);
-    }
-  });
-
-  it("falls back gracefully with empty history", () => {
-    const hook = selectHookStrategy([]);
-    expect(HOOK_STRATEGY_KEYS).toContain(hook);
-  });
-
-  it("exports all expected constants", () => {
-    expect(Object.keys(HOOK_STRATEGIES)).toHaveLength(8);
-    expect(HOOK_STRATEGY_KEYS).toHaveLength(8);
-    expect(hookStrategySchema.safeParse("question").success).toBe(true);
-    expect(hookStrategySchema.safeParse("invalid_hook").success).toBe(false);
-  });
-});
-
-// --- 2. Content Pillar Inference ---
-
-describe("Copy Intelligence: content pillar inference", () => {
-  it("infers food_drink from menu-related content", () => {
-    const pillar = inferContentPillar("Sunday Roast Special", "Our kitchen is serving roast beef with all the trimmings");
-    expect(pillar).toBe("food_drink");
-  });
-
-  it("infers events from entertainment content", () => {
-    const pillar = inferContentPillar("Quiz Night", "Live quiz night with prizes every Wednesday");
-    expect(pillar).toBe("events");
-  });
-
-  it("infers seasonal from holiday content", () => {
-    const pillar = inferContentPillar("Christmas Party", "Book your christmas party with us this winter");
-    expect(pillar).toBe("seasonal");
-  });
-
-  it("infers customer_love from review content", () => {
-    const pillar = inferContentPillar("Our Regulars Love It", "Thank you for the amazing review and feedback");
-    expect(pillar).toBe("customer_love");
-  });
-
-  it("defaults to food_drink for empty input", () => {
-    expect(inferContentPillar("", "")).toBe("food_drink");
-  });
-
-  it("builds a pillar nudge when the same pillar appears twice in a row", () => {
-    const nudge = buildPillarNudge("food_drink", ["food_drink", "food_drink"]);
-    expect(nudge).not.toBeNull();
-    expect(nudge).toContain("Food & Drink");
-    expect(nudge).toContain("different angle");
-  });
-
-  it("returns null nudge when pillars are varied", () => {
-    const nudge = buildPillarNudge("food_drink", ["events", "food_drink"]);
-    expect(nudge).toBeNull();
-  });
-
-  it("exports all expected constants", () => {
-    expect(Object.keys(CONTENT_PILLARS)).toHaveLength(6);
-    expect(CONTENT_PILLAR_KEYS).toHaveLength(6);
-    expect(contentPillarSchema.safeParse("events").success).toBe(true);
-    expect(contentPillarSchema.safeParse("invalid_pillar").success).toBe(false);
-  });
-});
 
 // --- 3. Spread-Evenly Scheduling ---
 
@@ -229,7 +137,7 @@ describe("Prompt builder includes copy intelligence context", () => {
     const brand = makeBrandProfile();
     const input = makeInstantPostInput();
 
-    const pillarNudge = buildPillarNudge("food_drink", ["food_drink", "food_drink"]);
+    const pillarNudge = "Your last two posts were about Food & Drink. Try another angle.";
 
     const { user } = buildInstantPostPrompt({
       brand: brand as never,
@@ -308,75 +216,5 @@ describe("Date formatting utilities", () => {
     );
     const result = formatFriendlyTimeFromZoned(zoned);
     expect(result).toBe("12am");
-  });
-});
-
-// --- 6. End-to-end flow: all modules working together ---
-
-describe("End-to-end: scheduling + copy intelligence", () => {
-  it("complete flow produces a valid prompt with all intelligence signals", () => {
-    // 1. Simulate recent copy history
-    const recentHooks = ["question", "bold_statement", "curiosity_gap"];
-    const recentPillars = ["food_drink", "food_drink"];
-
-    // 2. Select hook strategy (avoids recent)
-    const hookStrategy = selectHookStrategy(recentHooks);
-    expect(["direct_address", "seasonal", "scarcity", "behind_scenes", "social_proof"]).toContain(hookStrategy);
-
-    // 3. Infer content pillar from title/prompt
-    const pillar = inferContentPillar("Sunday Roast", "roast beef with live music event");
-    // Should match food or events
-    expect(["food_drink", "events"]).toContain(pillar);
-
-    // 4. Build pillar nudge (should fire since last 2 were food_drink)
-    const nudge = buildPillarNudge(pillar === "food_drink" ? "food_drink" : "events", recentPillars);
-    // nudge is only non-null if inferred pillar matches both recent entries
-    if (pillar === "food_drink") {
-      expect(nudge).not.toBeNull();
-    }
-
-    // 5. Schedule across a week
-    const config: SpreadConfig = {
-      postsPerWeek: 2,
-      platforms: ["facebook", "instagram"],
-      staggerPlatforms: true,
-      windowStart: new Date(2026, 3, 6),
-      windowEnd: new Date(2026, 3, 12),
-    };
-    const slots = buildSpreadEvenlySlots(config, []);
-    expect(slots).toHaveLength(2);
-
-    // 6. Build prompt with all intelligence
-    const hookInstruction = HOOK_STRATEGIES[hookStrategy];
-    const brand = makeBrandProfile();
-    const input = makeInstantPostInput();
-
-    const { system, user } = buildInstantPostPrompt({
-      brand: brand as never,
-      input: input as never,
-      platform: slots[0]!.platform,
-      scheduledFor: slots[0]!.date,
-      context: {
-        hookStrategy,
-        hookInstruction,
-        pillarNudge: nudge,
-        temporalProximity: "This event is coming up this weekend — build anticipation.",
-      },
-    });
-
-    // Verify system prompt has core instructions
-    expect(system).toContain("CheersAI");
-    expect(system).toContain("British English");
-
-    // Verify user prompt has all intelligence signals
-    expect(user).toContain("Hook style:");
-    expect(user).toContain("Timing tone:");
-    expect(user).toContain("coming up this weekend");
-    expect(user).toContain("Platform guidance:");
-
-    // Pillar nudge only appears if the last 2 pillars matched
-    if (nudge) {
-      expect(user).toContain("Content angle advisory:");
-    }
   });
 });

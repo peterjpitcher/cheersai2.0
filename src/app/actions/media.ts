@@ -3,15 +3,10 @@
 import { revalidatePath } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 
-import { validateMediaFile } from '@/lib/media/upload';
-import { actionFailure } from '@/lib/actions/result';
 import { assertEditable } from '@/lib/content/assert-editable';
-import { MEDIA_BUCKET } from '@/lib/constants';
-import { normaliseTags } from '@/lib/library/tags';
 import { isSchemaMissingError } from '@/lib/supabase/errors';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { ensureLibraryCopies } from '@/lib/library/library-copies';
-import type { MediaItem } from '@/types/media';
 import { requireEntitledContext } from '@/lib/billing/entitlement-server';
 import { ownerMessage } from '@/lib/errors/owner-message';
 import { createLogger } from '@/lib/logging';
@@ -21,140 +16,6 @@ const logger = createLogger('media');
 
 /** Shown by the create wizard (tasks/SPEC-plain-error-messages.md); the detail goes to the log. */
 const ATTACH_FAILED = 'We could not add your images to this post. Please try again.';
-
-// ---------------------------------------------------------------------------
-// Mapper
-// ---------------------------------------------------------------------------
-
-function mapMediaRow(row: Record<string, unknown>): MediaItem {
-  return {
-    id: row.id as string,
-    accountId: row.account_id as string,
-    fileName: (row.file_name as string) ?? '',
-    fileUrl: (row.storage_path as string) ?? (row.file_url as string) ?? '',
-    fileType: (row.mime_type as string) ?? (row.file_type as string) ?? '',
-    fileSizeBytes: (row.size_bytes as number) ?? (row.file_size_bytes as number) ?? null,
-    width: (row.width as number) ?? null,
-    height: (row.height as number) ?? null,
-    tags: normaliseTags(row.tags as string[] | null),
-    createdAt: new Date((row.uploaded_at as string) ?? (row.created_at as string)),
-  };
-}
-
-// ---------------------------------------------------------------------------
-// uploadMediaAction
-// ---------------------------------------------------------------------------
-
-/**
- * Server action to upload a media file.
- * Receives FormData with a 'file' field, uploads to Supabase Storage,
- * and inserts a record into the media_assets table.
- */
-export async function uploadMediaAction(
-  formData: FormData,
-): Promise<{ data?: MediaItem; error?: string }> {
-  try {
-    const { supabase, accountId } = await requireEntitledContext('create');
-
-    const file = formData.get('file');
-    if (!file || !(file instanceof File)) {
-      return { error: 'No file provided' };
-    }
-
-    const problem = validateMediaFile(file);
-    if (problem) {
-      return { error: problem.message };
-    }
-
-    // Generate storage path
-    const ext = extractExtension(file.name, file.type);
-    const assetId = crypto.randomUUID();
-    const storagePath = `${accountId}/${assetId}/${sanitiseFileName(file.name)}.${ext}`;
-
-    // Upload to Supabase Storage
-    const arrayBuffer = await file.arrayBuffer();
-    const { error: uploadError } = await supabase.storage
-      .from(MEDIA_BUCKET)
-      .upload(storagePath, arrayBuffer, {
-        contentType: file.type,
-        cacheControl: '31536000',
-        upsert: false,
-      });
-
-    if (uploadError) {
-      return { error: actionFailure(uploadError, 'upload a picture', 'Could not upload the picture. Please try again.').error };
-    }
-
-    // Insert record into media_assets table
-    const now = new Date().toISOString();
-    const { data, error: insertError } = await supabase
-      .from('media_assets')
-      .insert({
-        id: assetId,
-        account_id: accountId,
-        storage_path: storagePath,
-        file_name: file.name,
-        media_type: 'image',
-        mime_type: file.type,
-        size_bytes: file.size,
-        tags: [],
-        processed_status: 'ready',
-        processed_at: now,
-        derived_variants: { original: storagePath },
-      })
-      .select('*')
-      .single();
-
-    if (insertError) {
-      return { error: actionFailure(insertError, 'upload a picture', 'Could not upload the picture. Please try again.').error };
-    }
-
-    revalidatePath('/library');
-    revalidatePath('/create');
-
-    return { data: mapMediaRow(data as Record<string, unknown>) };
-  } catch (err) {
-    unstable_rethrow(err);
-    return { error: actionFailure(err, 'upload a picture', 'Could not upload the picture. Please try again.').error };
-  }
-}
-
-// ---------------------------------------------------------------------------
-// updateMediaTags
-// ---------------------------------------------------------------------------
-
-/**
- * Update tags on a media asset.
- * Normalises tags before saving.
- */
-export async function updateMediaTags(
-  mediaId: string,
-  tags: string[],
-): Promise<{ success?: boolean; error?: string }> {
-  try {
-    const { supabase, accountId } = await requireEntitledContext('create');
-
-    const normalised = normaliseTags(tags);
-
-    const { error } = await supabase
-      .from('media_assets')
-      .update({ tags: normalised })
-      .eq('id', mediaId)
-      .eq('account_id', accountId);
-
-    if (error) {
-      return { error: actionFailure(error, 'save picture tags', 'Could not save the tags. Please try again.').error };
-    }
-
-    revalidatePath('/library');
-    revalidatePath('/create');
-
-    return { success: true };
-  } catch (err) {
-    unstable_rethrow(err);
-    return { error: actionFailure(err, 'save picture tags', 'Could not save the tags. Please try again.').error };
-  }
-}
 
 // ---------------------------------------------------------------------------
 // attachMediaToContent
@@ -243,32 +104,4 @@ export async function attachMediaToContent(
     logger.error('attachMediaToContent failed', toLoggableError(err), { contentItemId });
     return { error: ownerMessage(err, ATTACH_FAILED) };
   }
-}
-
-// ---------------------------------------------------------------------------
-// Internal helpers
-// ---------------------------------------------------------------------------
-
-function extractExtension(fileName: string, mimeType: string): string {
-  const dotIndex = fileName.lastIndexOf('.');
-  if (dotIndex > 0 && dotIndex < fileName.length - 1) {
-    return fileName.slice(dotIndex + 1).toLowerCase();
-  }
-
-  const mimeExtMap: Record<string, string> = {
-    'image/jpeg': 'jpg',
-    'image/png': 'png',
-    'image/webp': 'webp',
-    'image/gif': 'gif',
-  };
-
-  return mimeExtMap[mimeType] ?? 'bin';
-}
-
-function sanitiseFileName(fileName: string): string {
-  return fileName
-    .toLowerCase()
-    .replace(/\.[^.]+$/, '') // remove extension
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
 }

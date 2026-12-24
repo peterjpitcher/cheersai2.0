@@ -258,22 +258,6 @@ See you at the bar",
 }
 `;
 
-exports[`hospitality wording is unchanged > content pillars and nudges 1`] = `
-[
-  "food_drink",
-  "events",
-  "seasonal",
-  "customer_love",
-  "people",
-  "food_drink",
-  "food_drink",
-]
-`;
-
-exports[`hospitality wording is unchanged > content pillars and nudges 2`] = `"Recent posts have focused on Food & Drink. If possible, try a different angle, e.g., frame this from the Events & Entertainment or People & Community perspective."`;
-
-exports[`hospitality wording is unchanged > content pillars and nudges 3`] = `"Recent posts have focused on Events & Entertainment. If possible, try a different angle, e.g., frame this from the Food & Drink or People & Community perspective."`;
-
 exports[`hospitality wording is unchanged > content rules on food times and the verified menu link 1`] = `
 {
   "body": "See you soon.",

@@ -6,12 +6,9 @@ import { DateTime } from 'luxon';
 
 import { actionFailure } from '@/lib/actions/result';
 import { requireAuthContext } from '@/lib/auth/server';
-import { assertEditable, claimForEdit, EDIT_REFUSALS, readPublishJobs } from '@/lib/content/assert-editable';
-import { getPublishReadinessIssues } from '@/lib/publishing/preflight';
 import { contentBriefSubmissionSchema } from '@/features/create/schemas/content-schemas';
 import { resolvePreviewCandidates, resolveThumbnailPath } from '@/lib/library/data';
 import { signMediaPaths } from '@/lib/library/sign';
-import { getContentForCalendar } from '@/lib/content/queries';
 import { logPublishAuditEvent } from '@/lib/publishing/audit';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { scheduleContentBatch, validateScheduleBatch, type ScheduleSlotCopy } from '@/lib/content/schedule-batch';
@@ -65,7 +62,7 @@ function mapContentItem(row: Record<string, unknown>): ContentItem {
     title: (row.title as string) ?? null,
     bodyDraft: (row.body_draft as Record<string, unknown>) ?? null,
     campaignName: (row.campaign_name as string) ?? null,
-    scheduledAt: row.scheduled_at ? new Date(row.scheduled_at as string) : null,
+    scheduledAt: row.scheduled_for ? new Date(row.scheduled_for as string) : null,
     eventDate: (row.event_date as string) ?? null,
     eventEndDate: (row.event_end_date as string) ?? null,
     couponCode: (row.coupon_code as string) ?? null,
@@ -124,9 +121,6 @@ export async function createDraft(
       // store the first selected day. The full day set lives in body_draft.
       row.recurring_day_of_week = brief.daysOfWeek[0] ?? 1;
       row.auto_confirm = true; // weekly recurring auto-publishes once approved
-    }
-    if (brief.contentType === 'instant_post' && brief.publishMode === 'schedule' && brief.scheduledFor) {
-      row.scheduled_at = brief.scheduledFor;
     }
 
     const { data, error } = await supabase
@@ -257,121 +251,6 @@ export async function getDraft(
 }
 
 // ---------------------------------------------------------------------------
-// getScheduledContentAction
-// ---------------------------------------------------------------------------
-
-/**
- * Server action wrapper for getContentForCalendar.
- * Required because schedule-step.tsx is a client component and cannot
- * import server-only query helpers directly.
- */
-export async function getScheduledContentAction(
-  startDate: string,
-  endDate: string,
-): Promise<{ data?: ContentItem[]; error?: string }> {
-  try {
-    const { accountId } = await requireAuthContext();
-    const items = await getContentForCalendar(accountId, startDate, endDate);
-    return { data: items };
-  } catch (err) {
-    unstable_rethrow(err);
-    return { error: actionFailure(err, 'change a post', 'Could not do that. Please try again.').error };
-  }
-}
-
-// ---------------------------------------------------------------------------
-// scheduleContent
-// ---------------------------------------------------------------------------
-
-/**
- * Update a content item with a scheduled date and set status to 'scheduled'.
- * Validates that the date is in the future.
- */
-export async function scheduleContent(
-  contentId: string,
-  scheduledAt: string,
-): Promise<{ success?: boolean; error?: string }> {
-  try {
-    const { supabase, accountId } = await requireEntitledContext('publish');
-
-    // Validate date is in the future. Parse via Luxon in the app timezone so a
-    // naive datetime string is interpreted as Europe/London (not the server's
-    // UTC), consistent with the rest of the create flow.
-    const scheduledDate = DateTime.fromISO(scheduledAt, { zone: DEFAULT_TIMEZONE });
-    if (!scheduledDate.isValid) {
-      return { error: 'Invalid date provided' };
-    }
-    if (scheduledDate.toMillis() <= DateTime.now().toMillis()) {
-      return { error: 'Schedule date must be in the future' };
-    }
-
-    const { data: post, error: postError } = await supabase
-      .from('content_items')
-      .select('status, deleted_at, platform, placement')
-      .eq('id', contentId)
-      .eq('account_id', accountId)
-      .maybeSingle<{ status: string; deleted_at: string | null; platform: CreatablePlatform; placement: 'feed' | 'story' | null }>();
-    if (postError || !post) {
-      return { error: CONTENT_MESSAGES.scheduleFailed };
-    }
-    const refusal = assertEditable({ ...post, jobs: await readPublishJobs(supabase, contentId) });
-    if (refusal) {
-      return { error: refusal };
-    }
-    const issues = await getPublishReadinessIssues({
-      supabase,
-      accountId,
-      contentId,
-      platform: post.platform,
-      placement: post.placement ?? 'feed',
-    });
-    if (issues.length) {
-      return { error: issues.map((issue) => issue.message).join(' ') };
-    }
-
-    if (!(await claimForEdit(supabase, accountId, contentId, { scheduled_at: scheduledAt, status: 'scheduled' }))) {
-      return { error: EDIT_REFUSALS.changed };
-    }
-
-    revalidatePath('/planner');
-    revalidatePath('/dashboard/create');
-
-    return { success: true };
-  } catch (err) {
-    unstable_rethrow(err);
-    return { error: actionFailure(err, 'change a post', 'Could not do that. Please try again.').error };
-  }
-}
-
-// ---------------------------------------------------------------------------
-// approveForQueue
-// ---------------------------------------------------------------------------
-
-/**
- * Set a content item's status to 'approved' for immediate queue processing.
- * Used for "publish now" mode -- Phase 4 pipeline picks up approved items.
- */
-export async function approveForQueue(
-  contentId: string,
-): Promise<{ success?: boolean; error?: string }> {
-  try {
-    const { supabase, accountId } = await requireEntitledContext('publish');
-
-    if (!(await claimForEdit(supabase, accountId, contentId, { status: 'approved' }))) {
-      return { error: EDIT_REFUSALS.changed };
-    }
-
-    revalidatePath('/planner');
-    revalidatePath('/dashboard/create');
-
-    return { success: true };
-  } catch (err) {
-    unstable_rethrow(err);
-    return { error: actionFailure(err, 'change a post', 'Could not do that. Please try again.').error };
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Calendar items adapter for ScheduleCalendar
 // ---------------------------------------------------------------------------
 
@@ -388,8 +267,7 @@ interface CalendarItemDisplay {
 
 /**
  * Return planner-compatible calendar items for the ScheduleCalendar component.
- * Queries content_items with scheduled_for (primary) and falls back to
- * scheduled_at for v2 draft rows that lack scheduled_for.
+ * Queries content_items by scheduled_for.
  * Left-joins content_variants and media_library for the first media preview.
  */
 export async function getCalendarItemsAction(
@@ -409,7 +287,6 @@ export async function getCalendarItemsAction(
         placement,
         campaign_name,
         scheduled_for,
-        scheduled_at,
         deleted_at,
         content_variants (
           media_ids
@@ -417,15 +294,10 @@ export async function getCalendarItemsAction(
       `)
       .eq('account_id', accountId)
       .is('deleted_at', null)
-      // A row is in range when EITHER timestamp column falls fully within
-      // [start, end]. Expressed as an OR of two ANDs so the window can't be
-      // satisfied by mixing one column's lower bound with the other's upper.
-      .or(
-        `and(scheduled_for.gte.${startIso},scheduled_for.lte.${endIso}),` +
-        `and(scheduled_at.gte.${startIso},scheduled_at.lte.${endIso})`,
-      )
+      .gte('scheduled_for', startIso)
+      .lte('scheduled_for', endIso)
       .not('status', 'eq', 'draft')
-      .order('scheduled_for', { ascending: true, nullsFirst: false });
+      .order('scheduled_for', { ascending: true });
 
     if (error) {
       logger.error('calendar items lookup failed', toLoggableError(error), { accountId });
@@ -490,7 +362,7 @@ export async function getCalendarItemsAction(
     const items: CalendarItemDisplay[] = [];
 
     for (const row of rowsList) {
-      const scheduledFor = (row.scheduled_for as string) ?? (row.scheduled_at as string);
+      const scheduledFor = row.scheduled_for as string;
       if (!scheduledFor) continue;
 
       // Ensure item falls within the requested range. Compare instants (millis),

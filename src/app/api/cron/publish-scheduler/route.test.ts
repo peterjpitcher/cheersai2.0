@@ -1,6 +1,6 @@
 /**
  * Tests for the publish-scheduler cron route.
- * Covers auth, happy path, dispatch failure recovery, and per-job isolation.
+ * Covers auth, the every-minute invocation and every way a run can fail.
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
@@ -9,14 +9,6 @@ import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 
 vi.mock('@/lib/supabase/service', () => ({
   createServiceSupabaseClient: vi.fn(),
-}));
-
-vi.mock('@/lib/publishing/state-machine', () => ({
-  transitionStatus: vi.fn(),
-}));
-
-vi.mock('@/lib/publishing/dispatch', () => ({
-  dispatchToQStash: vi.fn(),
 }));
 
 const warn = vi.hoisted(() => vi.fn());
@@ -34,18 +26,8 @@ vi.mock('@/lib/logging', () => ({
 }));
 
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
-import { transitionStatus } from '@/lib/publishing/state-machine';
-import { dispatchToQStash } from '@/lib/publishing/dispatch';
 import { PUBLISH_QUEUE_VERSION } from '../../../../../supabase/functions/publish-queue/version';
-import { GET, maxDuration } from './route';
-
-// --- Types ---
-
-interface ScheduledJobRow {
-  id: string;
-  content_item_id: string;
-  idempotency_key: string;
-}
+import { GET, maxDuration, POST } from './route';
 
 // --- Helpers ---
 
@@ -64,43 +46,12 @@ function makeRequest(headers: Record<string, string> = {}, method = 'GET'): Requ
   });
 }
 
-function createMockDb(jobs: ScheduledJobRow[]) {
-  const mockReturns = vi.fn().mockResolvedValue({ data: jobs, error: null });
-  const mockLte = vi.fn(() => ({ returns: mockReturns }));
-  const mockEqStatus = vi.fn(() => ({ lte: mockLte }));
-  const mockSchemaLimit = vi.fn().mockResolvedValue({ data: [], error: null });
-  const mockSelectQuery = vi.fn((columns: string) => {
-    if (columns === 'platform') {
-      return { limit: mockSchemaLimit };
-    }
-    return { eq: mockEqStatus };
-  });
-
-  // For revert updates — track calls per table
-  const mockUpdateEq = vi.fn().mockResolvedValue({ error: null });
-  const mockUpdate = vi.fn(() => ({ eq: mockUpdateEq }));
+function setupDb() {
   const mockFunctionsInvoke = vi.fn().mockResolvedValue({
     data: { ok: true, processed: 0 },
     error: null,
   });
-
-  const mockFrom = vi.fn(() => ({
-    select: mockSelectQuery,
-    update: mockUpdate,
-  }));
-
-  return {
-    from: mockFrom,
-    functions: { invoke: mockFunctionsInvoke },
-    mockSchemaLimit,
-    mockUpdate,
-    mockUpdateEq,
-    mockFunctionsInvoke,
-  };
-}
-
-function setupDb(jobs: ScheduledJobRow[]) {
-  const mockDb = createMockDb(jobs);
+  const mockDb = { functions: { invoke: mockFunctionsInvoke }, mockFunctionsInvoke };
   vi.mocked(createServiceSupabaseClient).mockReturnValue(mockDb as never);
   return mockDb;
 }
@@ -120,40 +71,25 @@ describe('publish-scheduler cron route', () => {
     });
 
     it('should accept x-cron-secret header', async () => {
-      setupDb([]);
+      setupDb();
       const res = await GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
       expect(res.status).toBe(200);
     });
 
     it('should accept Authorization Bearer header', async () => {
-      setupDb([]);
+      setupDb();
       const res = await GET(makeRequest({ Authorization: 'Bearer test-secret' }));
       expect(res.status).toBe(200);
     });
   });
 
-  describe('no jobs', () => {
-    it('should return promoted 0 when no jobs are due', async () => {
-      setupDb([]);
-      const res = await GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
-      const body = await res.json();
-      expect(body).toEqual({ promoted: 0 });
-    });
-
-    it('delegates to the legacy publish-queue function when publish_jobs has no platform column', async () => {
-      const mockDb = setupDb([]);
-      mockDb.mockSchemaLimit.mockResolvedValueOnce({
-        data: null,
-        error: {
-          code: '42703',
-          message: 'column publish_jobs.platform does not exist',
-        },
-      });
+  describe('a clean run', () => {
+    it('returns what the publish-queue function answered', async () => {
+      const mockDb = setupDb();
 
       const res = await GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
-      const body = await res.json();
 
-      expect(body).toEqual({ legacyBridge: true, ok: true, processed: 0 });
+      expect(await res.json()).toEqual({ legacyBridge: true, ok: true, processed: 0 });
       expect(mockDb.mockFunctionsInvoke).toHaveBeenCalledWith('publish-queue', {
         body: { source: 'vercel-publish-scheduler' },
       });
@@ -162,8 +98,7 @@ describe('publish-scheduler cron route', () => {
 
   describe('publish-queue bridge failures', () => {
     async function runBridge(answer: { data: unknown; error: unknown }) {
-      const mockDb = setupDb([]);
-      mockDb.mockSchemaLimit.mockResolvedValueOnce({ data: null, error: { code: '42703', message: 'no column' } });
+      const mockDb = setupDb();
       mockDb.mockFunctionsInvoke.mockResolvedValueOnce(answer);
       return GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
     }
@@ -203,84 +138,40 @@ describe('publish-scheduler cron route', () => {
     });
   });
 
-  describe('happy path', () => {
-    it('should promote due jobs and dispatch to QStash', async () => {
-      const jobs: ScheduledJobRow[] = [
-        { id: 'job-1', content_item_id: 'ci-1', idempotency_key: 'key-1' },
-        { id: 'job-2', content_item_id: 'ci-2', idempotency_key: 'key-2' },
-      ];
-      setupDb(jobs);
-      vi.mocked(transitionStatus).mockResolvedValue(undefined);
-      vi.mocked(dispatchToQStash).mockResolvedValue(undefined);
+  describe('the every-minute invocation', () => {
+    it('invokes publish-queue exactly once, for GET and for POST', async () => {
+      for (const [handler, method] of [[GET, 'GET'], [POST, 'POST']] as const) {
+        const mockDb = setupDb();
+        const res = await handler(makeRequest({ Authorization: 'Bearer test-secret' }, method));
 
-      const res = await GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
-      const body = await res.json();
-
-      expect(body).toEqual({ promoted: 2 });
-      // 2 jobs x 2 tables = 4 transition calls
-      expect(transitionStatus).toHaveBeenCalledTimes(4);
-      expect(dispatchToQStash).toHaveBeenCalledTimes(2);
-    });
-  });
-
-  describe('dispatch failure recovery', () => {
-    it('should revert status to scheduled when QStash dispatch fails', async () => {
-      const jobs: ScheduledJobRow[] = [
-        { id: 'job-1', content_item_id: 'ci-1', idempotency_key: 'key-1' },
-      ];
-      const mockDb = setupDb(jobs);
-      vi.mocked(transitionStatus).mockResolvedValue(undefined);
-      vi.mocked(dispatchToQStash).mockRejectedValue(new Error('QStash unavailable'));
-
-      const res = await GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
-      const body = await res.json();
-
-      expect(body).toEqual({ promoted: 0 });
-
-      // Verify revert updates were called for both tables
-      expect(mockDb.mockUpdate).toHaveBeenCalledTimes(2);
-      expect(mockDb.mockUpdate).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'scheduled' }),
-      );
-      expect(mockDb.mockUpdateEq).toHaveBeenCalledWith('id', 'job-1');
-      expect(mockDb.mockUpdateEq).toHaveBeenCalledWith('id', 'ci-1');
+        expect(res.status).toBe(200);
+        expect(mockDb.mockFunctionsInvoke.mock.calls).toEqual([
+          ['publish-queue', { body: { source: 'vercel-publish-scheduler' } }],
+        ]);
+      }
     });
 
-    it('should continue to next job when dispatch fails for one', async () => {
-      const jobs: ScheduledJobRow[] = [
-        { id: 'job-1', content_item_id: 'ci-1', idempotency_key: 'key-1' },
-        { id: 'job-2', content_item_id: 'ci-2', idempotency_key: 'key-2' },
-      ];
-      setupDb(jobs);
-      vi.mocked(transitionStatus).mockResolvedValue(undefined);
-      vi.mocked(dispatchToQStash)
-        .mockRejectedValueOnce(new Error('QStash unavailable'))
-        .mockResolvedValueOnce(undefined);
-
-      const res = await GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
-      const body = await res.json();
-
-      expect(body).toEqual({ promoted: 1 });
+    it('does not build a client or invoke anything for an unauthorised caller', async () => {
+      const mockDb = setupDb();
+      for (const handler of [GET, POST]) {
+        expect((await handler(makeRequest({ 'x-cron-secret': 'wrong-secret' }))).status).toBe(401);
+      }
+      expect(createServiceSupabaseClient).not.toHaveBeenCalled();
+      expect(mockDb.mockFunctionsInvoke).not.toHaveBeenCalled();
     });
-  });
 
-  describe('transition failure isolation', () => {
-    it('should skip failed job and continue to next when transition fails', async () => {
-      const jobs: ScheduledJobRow[] = [
-        { id: 'job-1', content_item_id: 'ci-1', idempotency_key: 'key-1' },
-        { id: 'job-2', content_item_id: 'ci-2', idempotency_key: 'key-2' },
-      ];
-      setupDb(jobs);
-      vi.mocked(transitionStatus)
-        .mockRejectedValueOnce(new Error('Concurrent modification'))
-        .mockResolvedValue(undefined);
-      vi.mocked(dispatchToQStash).mockResolvedValue(undefined);
+    it('lets a thrown invocation fail the run', async () => {
+      const mockDb = setupDb();
+      mockDb.mockFunctionsInvoke.mockRejectedValueOnce(new Error('network down'));
 
-      const res = await GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
-      const body = await res.json();
+      await expect(GET(makeRequest({ 'x-cron-secret': 'test-secret' }))).rejects.toThrow('network down');
+    });
 
-      // First job fails at transition, second succeeds fully
-      expect(body).toEqual({ promoted: 1 });
+    it('answers 500 when the database cannot be reached', async () => {
+      const mockDb = setupDb();
+      mockDb.mockFunctionsInvoke.mockResolvedValueOnce({ data: null, error: { message: 'fetch failed' } });
+
+      expect((await GET(makeRequest({ 'x-cron-secret': 'test-secret' }))).status).toBe(500);
     });
   });
 });
