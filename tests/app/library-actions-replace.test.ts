@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { unwrapRefusal } from '@/lib/errors/owner-message';
 
 const requireAuthContextMock = vi.fn();
 const createServiceSupabaseClientMock = vi.fn();
@@ -178,7 +179,7 @@ describe("replaceMediaAssetEverywhere", () => {
     createServiceSupabaseClientMock.mockReturnValue(supabase);
 
     const { replaceMediaAssetEverywhere } = await import("@/app/(app)/library/actions");
-    const result = await replaceMediaAssetEverywhere({ oldAssetId, newAssetId });
+    const result = unwrapRefusal(await replaceMediaAssetEverywhere({ oldAssetId, newAssetId }));
 
     const variantUpdate = calls.find((call) => call.table === "content_variants" && call.method === "update");
     expect(variantUpdate?.args[0]).toEqual({ media_ids: [newAssetId, otherAssetId] });
@@ -277,7 +278,7 @@ describe("replaceMediaAssetEverywhere", () => {
     createServiceSupabaseClientMock.mockReturnValue(supabase);
 
     const { replaceMediaAssetEverywhere } = await import("@/app/(app)/library/actions");
-    const result = await replaceMediaAssetEverywhere({ oldAssetId, newAssetId });
+    const result = unwrapRefusal(await replaceMediaAssetEverywhere({ oldAssetId, newAssetId }));
 
     const attachmentDelete = calls.find(
       (call) => call.table === "content_media_attachments" && call.method === "delete",
@@ -318,7 +319,7 @@ describe("replaceMediaAssetEverywhere", () => {
     createServiceSupabaseClientMock.mockReturnValue(supabase);
 
     const { replaceMediaAssetEverywhere } = await import("@/app/(app)/library/actions");
-    const result = await replaceMediaAssetEverywhere({ oldAssetId, newAssetId });
+    const result = unwrapRefusal(await replaceMediaAssetEverywhere({ oldAssetId, newAssetId }));
 
     const mediaAssetUpdates = calls.filter((call) => call.table === "media_assets" && call.method === "update");
     expect(mediaAssetUpdates).toHaveLength(0); // never hidden
@@ -353,7 +354,7 @@ describe("replaceMediaAssetEverywhere", () => {
     createServiceSupabaseClientMock.mockReturnValue(supabase);
 
     const { replaceMediaAssetEverywhere } = await import("@/app/(app)/library/actions");
-    const result = await replaceMediaAssetEverywhere({ oldAssetId, newAssetId });
+    const result = unwrapRefusal(await replaceMediaAssetEverywhere({ oldAssetId, newAssetId }));
 
     const mediaAssetUpdates = calls.filter((call) => call.table === "media_assets" && call.method === "update");
     expect(mediaAssetUpdates).toHaveLength(0);
@@ -370,9 +371,7 @@ describe("replaceMediaAssetEverywhere", () => {
     createServiceSupabaseClientMock.mockReturnValue(supabase);
 
     const { replaceMediaAssetEverywhere } = await import("@/app/(app)/library/actions");
-    await expect(replaceMediaAssetEverywhere({ oldAssetId, newAssetId })).rejects.toThrow(
-      "Original media was not found for this account.",
-    );
+    await expect(replaceMediaAssetEverywhere({ oldAssetId, newAssetId })).resolves.toEqual({ error: expect.stringContaining("Original media was not found for this account.") });
   });
 
   it("rejects a replacement asset outside the account", async () => {
@@ -382,9 +381,7 @@ describe("replaceMediaAssetEverywhere", () => {
     createServiceSupabaseClientMock.mockReturnValue(supabase);
 
     const { replaceMediaAssetEverywhere } = await import("@/app/(app)/library/actions");
-    await expect(replaceMediaAssetEverywhere({ oldAssetId, newAssetId })).rejects.toThrow(
-      "Replacement media was not found for this account.",
-    );
+    await expect(replaceMediaAssetEverywhere({ oldAssetId, newAssetId })).resolves.toEqual({ error: expect.stringContaining("Replacement media was not found for this account.") });
   });
 
   it("rejects video replacement assets", async () => {
@@ -399,9 +396,7 @@ describe("replaceMediaAssetEverywhere", () => {
     createServiceSupabaseClientMock.mockReturnValue(supabase);
 
     const { replaceMediaAssetEverywhere } = await import("@/app/(app)/library/actions");
-    await expect(replaceMediaAssetEverywhere({ oldAssetId, newAssetId })).rejects.toThrow(
-      "Only image assets can be replaced with this flow.",
-    );
+    await expect(replaceMediaAssetEverywhere({ oldAssetId, newAssetId })).resolves.toEqual({ error: expect.stringContaining("Only image assets can be replaced with this flow.") });
   });
 
   it("rejects replacement images that are not ready", async () => {
@@ -416,8 +411,6 @@ describe("replaceMediaAssetEverywhere", () => {
     createServiceSupabaseClientMock.mockReturnValue(supabase);
 
     const { replaceMediaAssetEverywhere } = await import("@/app/(app)/library/actions");
-    await expect(replaceMediaAssetEverywhere({ oldAssetId, newAssetId })).rejects.toThrow(
-      "Replacement image is still processing. Try again once ready.",
-    );
+    await expect(replaceMediaAssetEverywhere({ oldAssetId, newAssetId })).resolves.toEqual({ error: expect.stringContaining("Replacement image is still processing. Try again once ready.") });
   });
 });

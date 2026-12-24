@@ -20,3 +20,14 @@ export class OwnerError extends Error {
 export function ownerMessage(error: unknown, fallback: string): string {
   return error instanceof Error && OWNER_READABLE_ERRORS.has(error.name) ? error.message : fallback;
 }
+
+/**
+ * For a caller of an action that returns its refusals: hands back the success value, or throws the
+ * reason as an OwnerError so the caller's own catch shows it.
+ */
+export function unwrapRefusal<T>(result: T | { error: string }): T {
+  if (result && typeof result === 'object' && 'error' in result && typeof result.error === 'string') {
+    throw new OwnerError(result.error);
+  }
+  return result as T;
+}

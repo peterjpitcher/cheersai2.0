@@ -228,7 +228,9 @@ describe("selectAdAccount", () => {
 
   it("fails with plain words, logging the token store's error, instead of acting on a missing token", async () => {
     adTokenMocks.getMetaAdAccountTokens.mockReset();
-    adTokenMocks.getMetaAdAccountTokens.mockRejectedValue(new Error("token could not be decrypted"));
+    adTokenMocks.getMetaAdAccountTokens.mockRejectedValue(
+      Object.assign(new Error("token could not be decrypted"), { name: "MetaAdTokenDecryptError" }),
+    );
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const { selectAdAccount } = await import(
@@ -332,7 +334,7 @@ describe("getAdAccountSetupStatus", () => {
     requireAuthContextMock.mockResolvedValue({ accountId: "account-uuid-1", features: { paidAds: true, tournaments: true, managementImport: true, googlePosts: false }, role: "owner" });
   });
 
-  it("logs database errors instead of silently reporting disconnected status", async () => {
+  it("fails, and logs, rather than reporting disconnected when the status cannot be read", async () => {
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const selectBuilder: Record<string, unknown> = {};
     const dbError = {
@@ -354,10 +356,9 @@ describe("getAdAccountSetupStatus", () => {
     const { getAdAccountSetupStatus } = await import(
       "@/app/(app)/connections/actions-ads"
     );
-    const result = await getAdAccountSetupStatus();
+    // "Not connected" would be untrue: the screen is told the read failed.
+    await expect(getAdAccountSetupStatus()).rejects.toMatchObject({ code: "42703" });
 
-    expect(result.connected).toBe(false);
-    expect(result.setupComplete).toBe(false);
     expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("[ads] failed to load Meta Ads setup status"));
     expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("conversions_api_access_token"));
     expect(fromQueue).toHaveLength(0);
@@ -397,7 +398,9 @@ describe("getAdAccountSetupStatus", () => {
 
   it("shows disconnected when the stored token cannot be read", async () => {
     adTokenMocks.getMetaAdAccountTokens.mockReset();
-    adTokenMocks.getMetaAdAccountTokens.mockRejectedValue(new Error("token could not be decrypted"));
+    adTokenMocks.getMetaAdAccountTokens.mockRejectedValue(
+      Object.assign(new Error("token could not be decrypted"), { name: "MetaAdTokenDecryptError" }),
+    );
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const selectBuilder: Record<string, unknown> = {};
     Object.assign(selectBuilder, {
@@ -419,6 +422,27 @@ describe("getAdAccountSetupStatus", () => {
     expect(result.conversionsApiConfigured).toBe(false);
     expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("[ads] failed to load Meta Ads tokens for setup status"));
     expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("token could not be decrypted"));
+    consoleErrorSpy.mockRestore();
+  });
+
+  it("fails rather than reporting disconnected when the token store cannot be reached", async () => {
+    adTokenMocks.getMetaAdAccountTokens.mockReset();
+    adTokenMocks.getMetaAdAccountTokens.mockRejectedValue(new Error("Failed to load Meta Ads tokens: timeout"));
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const selectBuilder: Record<string, unknown> = {};
+    Object.assign(selectBuilder, {
+      select: vi.fn(() => selectBuilder),
+      eq: vi.fn(() => selectBuilder),
+      maybeSingle: vi.fn(async () => ({
+        data: { setup_complete: true, token_expires_at: null, meta_pixel_id: null, conversion_event_name: null, conversion_optimisation_enabled: null },
+        error: null,
+      })),
+    });
+    fromQueue.push({ table: "meta_ad_accounts", builder: selectBuilder });
+
+    const { getAdAccountSetupStatus } = await import("@/app/(app)/connections/actions-ads");
+
+    await expect(getAdAccountSetupStatus()).rejects.toThrow("Failed to load Meta Ads tokens");
     consoleErrorSpy.mockRestore();
   });
 });

@@ -192,10 +192,13 @@ describe("publishPlannerContentNow", () => {
     expect(readinessMock).not.toHaveBeenCalled();
   });
 
-  it("throws when the post is not in the active brand or is in Trash", async () => {
+  it("says so when the post is not in the active brand or is in Trash", async () => {
     const plan = { ...planFor("scheduled"), content_items: [{ data: null, error: null }] };
 
-    await expect(publishNow(plan)).rejects.toThrow("Content item not found");
+    const { result, supabase } = await publishNow(plan);
+
+    expect(result).toEqual({ error: "That post could not be found. Refresh the planner and try again." });
+    expect(writes(supabase.calls)).toHaveLength(0);
   });
 
   it("returns the preflight problems and writes nothing when the post is not ready", async () => {

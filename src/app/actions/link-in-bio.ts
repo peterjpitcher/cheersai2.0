@@ -34,13 +34,13 @@ function saveError(error: unknown, fallback: string): { error: string } {
   return { error: error instanceof LinkInBioInputError ? error.message : fallback };
 }
 
-export async function getProfileWithTiles(): Promise<LinkInBioProfileWithTiles> {
+export async function getProfileWithTiles(): Promise<{ data?: LinkInBioProfileWithTiles; error?: string }> {
   try {
-    return await getLinkInBioProfileWithTiles();
+    return { data: await getLinkInBioProfileWithTiles() };
   } catch (error) {
     unstable_rethrow(error);
     logger.error('getProfileWithTiles error', toLoggableError(error));
-    return { profile: null, tiles: [] };
+    return { error: 'Your page could not be loaded. Please try again.' };
   }
 }
 

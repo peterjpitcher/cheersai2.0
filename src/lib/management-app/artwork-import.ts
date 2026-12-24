@@ -380,7 +380,22 @@ export async function importEventArtwork(
       return abandon("db_failed", "Event artwork could not be saved. Add media in the next step.");
     }
 
-    const asset = await loadMediaAssetSummary(supabase, accountId, assetId);
+    // Saved by now. A failed read back must not reach the clean-up below, which removes the files.
+    const asset = await loadMediaAssetSummary(supabase, accountId, assetId).catch((error: unknown) => {
+      logger.error("saved artwork could not be read back", toLoggableError(error), { eventId, assetId });
+      return undefined;
+    });
+    if (asset === undefined) {
+      return {
+        status: "partial",
+        assetId,
+        warning: "The event artwork was saved to your library but could not be shown. Add it in the next step.",
+        stageMs,
+        sourceCounts: counts,
+        bytesIn,
+        bytesOut,
+      };
+    }
 
     const warning = buildWarning({
       chosen,

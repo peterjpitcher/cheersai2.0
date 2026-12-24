@@ -11,7 +11,7 @@ vi.mock('@/lib/auth/server', () => ({ requireAuthContext: async () => ({ account
 vi.mock('@/lib/billing/entitlement-server', () => ({ requireEntitledContext: async () => ({ accountId: 'acc-1' }) }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceSupabaseClient: () => state.client }));
 
-import { deleteMediaAsset, unhideMediaAssets } from '@/app/(app)/library/actions';
+import { bulkDeleteMediaAssets, deleteMediaAsset, unhideMediaAssets } from '@/app/(app)/library/actions';
 
 const ASSET = 'asset-1';
 const post = (status: string): Row => ({ account_id: 'acc-1', status });
@@ -49,6 +49,17 @@ function seed(extra: Record<string, Row[]> = {}) {
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+
+describe('bulkDeleteMediaAssets', () => {
+  it('reports a failed delete in plain words', async () => {
+    const { db } = seed();
+    db.fail({ table: 'media_assets', operation: 'select' });
+
+    const summary = await bulkDeleteMediaAssets({ assetIds: [ASSET] });
+
+    expect(summary.errors).toEqual([{ assetId: ASSET, message: 'This image could not be deleted. Please try again.' }]);
+  });
 });
 
 describe('deleteMediaAsset', () => {

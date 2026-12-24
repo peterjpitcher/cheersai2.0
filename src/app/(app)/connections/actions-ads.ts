@@ -276,7 +276,8 @@ export async function getAdAccountSetupStatus(): Promise<AdAccountSetupStatus> {
 
   if (error) {
     logger.error("failed to load Meta Ads setup status", toLoggableError(error), { accountId });
-    return buildEmptyAdAccountStatus();
+    // "Not connected" would be untrue. The screens show that the read failed.
+    throw error;
   }
 
   if (!data) {
@@ -287,8 +288,10 @@ export async function getAdAccountSetupStatus(): Promise<AdAccountSetupStatus> {
   try {
     tokens = await getMetaAdAccountTokens(supabase, accountId);
   } catch (tokenError) {
-    // An unreadable token is shown as disconnected, which prompts a reconnect.
     logger.error("failed to load Meta Ads tokens for setup status", toLoggableError(tokenError instanceof Error ? tokenError.message : tokenError), { accountId });
+    // A token that cannot be decrypted is shown as disconnected, which prompts a reconnect.
+    // A failed read is not a disconnection.
+    if (!(tokenError instanceof Error && tokenError.name === "MetaAdTokenDecryptError")) throw tokenError;
     tokens = { accessToken: null, conversionsApiToken: null };
   }
 

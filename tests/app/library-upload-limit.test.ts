@@ -76,7 +76,9 @@ describe('the upload limit', () => {
     ['a file over the limit', 'image/jpeg', MAX_UPLOAD_BYTES + 1],
     ['a video', 'video/mp4', 10],
   ])('is refused by the server for %s', async (_case, mimeType, size) => {
-    await expect(requestMediaUpload({ fileName: 'a', mimeType, size })).rejects.toThrow('Only images up to 5 MB');
+    await expect(requestMediaUpload({ fileName: 'a', mimeType, size })).resolves.toEqual({
+      error: expect.stringContaining('Only images up to 5 MB'),
+    });
     await expect(
       finaliseMediaUpload({
         assetId: '11111111-1111-4111-8111-111111111111',
@@ -85,7 +87,7 @@ describe('the upload limit', () => {
         size,
         storagePath: 'account-1/11111111-1111-4111-8111-111111111111/a',
       }),
-    ).rejects.toThrow('could not be saved');
+    ).resolves.toEqual({ error: expect.stringContaining('could not be saved') });
     expect(state.signed).toBe(0);
   });
 

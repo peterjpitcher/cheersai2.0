@@ -10,8 +10,9 @@
 import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
+import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import type { LinkInBioProfile, UpdateLinkInBioProfileInput } from '@/lib/link-in-bio/types';
+import type { LinkInBioProfile, LinkInBioTile, UpdateLinkInBioProfileInput } from '@/lib/link-in-bio/types';
 import { useAutoSave, type SaveState } from '../editor/hooks/use-auto-save';
 import { useLinkInBioEditor } from '../editor/hooks/use-link-in-bio-editor';
 import { publishPage, unpublishPage, saveProfile, saveTile, deleteTile, reorderTiles } from '@/app/actions/link-in-bio';
@@ -26,8 +27,41 @@ const SAVE_STATE_LABELS: Record<SaveState, string | null> = {
   error: 'Save failed',
 };
 
+interface LoadedEditorProps {
+  profile: LinkInBioProfile | null;
+  tiles: LinkInBioTile[];
+}
+
+/**
+ * The form and its auto-save are mounted only once the saved page has been read, so a failed
+ * read can never be saved back as a blank page.
+ */
 export function LinkInBioEditor() {
-  const { profile, tiles, isLoading } = useLinkInBioEditor();
+  const { profile, tiles, isLoading, hasData, retry } = useLinkInBioEditor();
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      </div>
+    );
+  }
+
+  if (!hasData) {
+    return (
+      <div role="alert" className="flex flex-col items-center gap-3 py-16 text-center">
+        <p className="text-sm">Your link in bio page could not be loaded. Nothing has been changed.</p>
+        <Button type="button" className="min-h-11" onClick={retry}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+
+  return <LoadedEditor profile={profile} tiles={tiles} />;
+}
+
+function LoadedEditor({ profile, tiles }: LoadedEditorProps) {
   const [activeTab, setActiveTab] = useState('profile');
   const [isPublishing, setIsPublishing] = useState(false);
 
@@ -161,14 +195,6 @@ export function LinkInBioEditor() {
   }, []);
 
   const saveLabel = saveState === 'error' && saveError ? `Not saved. ${saveError}` : SAVE_STATE_LABELS[saveState];
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-      </div>
-    );
-  }
 
   return (
     <div className="flex flex-col gap-4">

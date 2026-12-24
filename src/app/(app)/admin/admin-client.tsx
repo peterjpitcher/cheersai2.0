@@ -574,8 +574,10 @@ function UserRow({ user, brands }: { user: AdminUser; brands: AdminBrand[] }) {
 
   function run(fn: () => Promise<{ success?: boolean; error?: string }>) {
     start(async () => {
+      setLinkMsg({});
       const r = await fn();
       if (r.success) router.refresh();
+      else setLinkMsg({ error: r.error ?? 'That change could not be saved. Please try again.' });
     });
   }
 

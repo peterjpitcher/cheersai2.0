@@ -41,6 +41,10 @@ export function DeleteContentButton({ contentId, className, noun = "post" }: Del
           startTransition(async () => {
             try {
               const restored = await restorePlannerContent({ contentId });
+              if (restored && "error" in restored && restored.error) {
+                toast.error(`Could not restore ${noun}`, { description: restored.error });
+                return;
+              }
               toast.success(`${Noun} restored`, { description: restored?.notice ?? `The ${noun} is back.` });
             } catch {
               // A thrown server action reaches the browser as technical text: never show it.

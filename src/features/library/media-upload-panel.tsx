@@ -11,6 +11,7 @@ import { finaliseMediaUpload, requestMediaUpload } from '@/app/(app)/library/act
 import { useAuth } from '@/components/providers/auth-provider';
 import { generateImageDerivatives } from '@/lib/library/client-derivatives';
 import { uploadPinVariant } from '@/lib/library/upload-pin-variant';
+import { ownerMessage, unwrapRefusal } from '@/lib/errors/owner-message';
 import clsx from 'clsx';
 
 // ---------------------------------------------------------------------------
@@ -132,11 +133,11 @@ export function MediaUploadPanel({
       try {
         // Request signed upload URL
         const { assetId, uploadUrl, storagePath, derivativeUploadUrls, mediaType } =
-          await requestMediaUpload({
+          unwrapRefusal(await requestMediaUpload({
             fileName: file.name,
             mimeType: file.type,
             size: file.size,
-          });
+          }));
 
         updateProgress(tempId, 'processing');
 
@@ -195,7 +196,7 @@ export function MediaUploadPanel({
         }
 
         // Finalise: insert DB record, get summary with preview URL
-        const summary = await finaliseMediaUpload({
+        const summary = unwrapRefusal(await finaliseMediaUpload({
           assetId,
           fileName: file.name,
           mimeType: file.type,
@@ -204,7 +205,7 @@ export function MediaUploadPanel({
           derivedVariants,
           aspectClass,
           tags: uploadTags,
-        });
+        }));
 
         updateProgress(tempId, 'complete');
 
@@ -214,7 +215,7 @@ export function MediaUploadPanel({
       } catch (err) {
         console.error('[media-upload] upload failed', err);
         updateProgress(tempId, 'error');
-        setError(err instanceof Error ? err.message : 'Upload failed');
+        setError(ownerMessage(err, 'That upload failed. Please try again.'));
       }
     }
   };

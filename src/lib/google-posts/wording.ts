@@ -227,6 +227,7 @@ export async function writeGoogleWordings(
   const { data: account, error: accountError } = await db.from("accounts").select("business_name, display_name").eq("id", brand.accountId).maybeSingle();
   if (accountError) {
     // Without the venue name the wording would be written wrongly; the next run tries again.
+    logger.warn("could not read the venue name for the Google wording", { accountId: brand.accountId, error: accountError.message });
     summary.errors += 1;
     return summary;
   }

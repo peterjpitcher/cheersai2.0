@@ -30,6 +30,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { ASSET_IN_USE_MESSAGES } from "@/lib/library/asset-use";
 import type { MediaAssetSummary } from "@/lib/library/data";
 import { formatUkDate } from "@/lib/utils/date";
+import { ownerMessage, unwrapRefusal } from "@/lib/errors/owner-message";
 
 /* ------------------------------------------------------------------ */
 /*  Constants                                                          */
@@ -190,11 +191,11 @@ export function MediaAssetGridClient({
       }
 
       try {
-        const { assetId, uploadUrl, storagePath, derivativeUploadUrls, mediaType } = await requestMediaUpload({
+        const { assetId, uploadUrl, storagePath, derivativeUploadUrls, mediaType } = unwrapRefusal(await requestMediaUpload({
           fileName: file.name,
           mimeType: file.type,
           size: file.size,
-        });
+        }));
 
         updateUploadStatus(tempId, "processing");
 
@@ -250,7 +251,7 @@ export function MediaAssetGridClient({
           }
         }
 
-        const summary = await finaliseMediaUpload({
+        const summary = unwrapRefusal(await finaliseMediaUpload({
           assetId,
           fileName: file.name,
           mimeType: file.type,
@@ -258,7 +259,7 @@ export function MediaAssetGridClient({
           storagePath,
           derivedVariants,
           aspectClass,
-        });
+        }));
 
         if (summary) {
           setLibrary((prev) => [summary, ...prev]);
@@ -284,7 +285,7 @@ export function MediaAssetGridClient({
         updateUploadStatus(tempId, "complete");
       } catch (error) {
         console.error("[library] upload failed", error);
-        updateUploadStatus(tempId, "error", error instanceof Error ? error.message : "Upload failed");
+        updateUploadStatus(tempId, "error", ownerMessage(error, "That upload failed. Please try again."));
       }
     }
 
@@ -328,7 +329,7 @@ export function MediaAssetGridClient({
         }
         setOriginalUrls((prev) => ({ ...prev, [asset.id]: url }));
       } catch (error) {
-        const description = error instanceof Error ? error.message : "Unable to load full-size preview.";
+        const description = ownerMessage(error, "We could not load the full-size picture. Please try again.");
         setPreviewError(description);
       }
     });
@@ -538,7 +539,7 @@ export function MediaAssetGridClient({
         const result = await bulkDeleteMediaAssets({ assetIds });
         applyBulkResult(result, { label: "Selected assets", matchedCount: assetIds.length });
       } catch (error) {
-        const description = error instanceof Error ? error.message : "Unable to delete selected assets.";
+        const description = ownerMessage(error, "We could not delete those images. Please try again.");
         setBanner({ tone: "error", message: description });
       } finally {
         setPendingAction(null);
@@ -567,7 +568,7 @@ export function MediaAssetGridClient({
         const result = await hideMediaAssets({ assetIds });
         applyHideResult(result, { label: "Selected assets", matchedCount: assetIds.length });
       } catch (error) {
-        const description = error instanceof Error ? error.message : "Unable to hide selected assets.";
+        const description = ownerMessage(error, "We could not hide those images. Please try again.");
         setBanner({ tone: "error", message: description });
       } finally {
         setPendingAction(null);
@@ -593,7 +594,7 @@ export function MediaAssetGridClient({
         const result = await hideMediaAssetsByTag(tag);
         applyHideResult(result, { tag: result.tag, matchedCount: result.matchedCount });
       } catch (error) {
-        const description = error instanceof Error ? error.message : "Unable to hide assets by tag.";
+        const description = ownerMessage(error, "We could not hide those images. Please try again.");
         setBanner({ tone: "error", message: description });
       } finally {
         setPendingAction(null);
@@ -620,7 +621,7 @@ export function MediaAssetGridClient({
         const result = await hideMediaAssets({ assetIds });
         applyHideResult(result, { label: "Untagged assets", matchedCount: assetIds.length });
       } catch (error) {
-        const description = error instanceof Error ? error.message : "Unable to hide untagged assets.";
+        const description = ownerMessage(error, "We could not hide those images. Please try again.");
         setBanner({ tone: "error", message: description });
       } finally {
         setPendingAction(null);

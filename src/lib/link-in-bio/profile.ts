@@ -2,7 +2,6 @@ import { requireAuthContext } from "@/lib/auth/server";
 import { expireLinkPage } from "./cache";
 import { PHONE_HELP, toInternationalPhone } from "./phone";
 import { normaliseStoragePath } from "@/lib/library/data";
-import { isSchemaMissingError } from "@/lib/supabase/errors";
 
 import type {
   LinkInBioFont,
@@ -109,45 +108,39 @@ function shapeTile(row: LinkInBioTileRow): LinkInBioTile {
   } satisfies LinkInBioTile;
 }
 
+// The editors save what this returns, so a failed read throws and is never an empty page.
 export async function getLinkInBioProfileWithTiles(): Promise<LinkInBioProfileWithTiles> {
   const { supabase, accountId } = await requireAuthContext();
 
-  try {
-    const [profileResult, tilesResult] = await Promise.all([
-      supabase
-        .from("link_in_bio_profiles")
-        .select(
-          "account_id, slug, display_name, bio, logo_url, hero_media_id, theme, phone_number, whatsapp_number, booking_url, menu_url, parking_url, directions_url, facebook_url, instagram_url, website_url, template, font_family, is_published, created_at, updated_at",
-        )
-        .eq("account_id", accountId)
-        .maybeSingle<LinkInBioProfileRow>(),
-      supabase
-        .from("link_in_bio_tiles")
-        .select("id, account_id, title, subtitle, cta_label, cta_url, media_asset_id, tile_type, embed_data, position, enabled, created_at, updated_at")
-        .eq("account_id", accountId)
-        .order("position", { ascending: true })
-        .order("created_at", { ascending: true })
-        .returns<LinkInBioTileRow[]>(),
-    ]);
+  const [profileResult, tilesResult] = await Promise.all([
+    supabase
+      .from("link_in_bio_profiles")
+      .select(
+        "account_id, slug, display_name, bio, logo_url, hero_media_id, theme, phone_number, whatsapp_number, booking_url, menu_url, parking_url, directions_url, facebook_url, instagram_url, website_url, template, font_family, is_published, created_at, updated_at",
+      )
+      .eq("account_id", accountId)
+      .maybeSingle<LinkInBioProfileRow>(),
+    supabase
+      .from("link_in_bio_tiles")
+      .select("id, account_id, title, subtitle, cta_label, cta_url, media_asset_id, tile_type, embed_data, position, enabled, created_at, updated_at")
+      .eq("account_id", accountId)
+      .order("position", { ascending: true })
+      .order("created_at", { ascending: true })
+      .returns<LinkInBioTileRow[]>(),
+  ]);
 
-    if (profileResult.error && !isSchemaMissingError(profileResult.error)) {
-      throw profileResult.error;
-    }
-
-    if (tilesResult.error && !isSchemaMissingError(tilesResult.error)) {
-      throw tilesResult.error;
-    }
-
-    return {
-      profile: shapeProfile(profileResult.data ?? null),
-      tiles: (tilesResult.data ?? []).map(shapeTile),
-    };
-  } catch (error) {
-    if (isSchemaMissingError(error)) {
-      return { profile: null, tiles: [] };
-    }
-    throw error;
+  if (profileResult.error) {
+    throw profileResult.error;
   }
+
+  if (tilesResult.error) {
+    throw tilesResult.error;
+  }
+
+  return {
+    profile: shapeProfile(profileResult.data ?? null),
+    tiles: (tilesResult.data ?? []).map(shapeTile),
+  };
 }
 
 type EntitledSupabase = Awaited<ReturnType<typeof requireEntitledContext>>["supabase"];

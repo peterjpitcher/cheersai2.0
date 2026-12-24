@@ -1,4 +1,4 @@
-import { OwnerError } from '@/lib/errors/owner-message';
+import { OwnerError, ownerMessage } from '@/lib/errors/owner-message';
 import { NATIONS_TEMPLATE_VERSION, nationsContentLinks } from '../../../supabase/functions/_shared/nations-content-contract';
 import { projectTournamentFixtures, type ScreenedFixture } from './screening-service';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -25,7 +25,6 @@ import { DEFAULT_TIMEZONE, MEDIA_BUCKET } from '@/lib/constants';
 import { redactId, tournamentDebug, tournamentDebugError } from '@/lib/tournament/debug';
 import type { Tournament, TournamentFixture, TournamentPlatform, ContentPlacement } from '@/types/tournament';
 import type { OverlayData } from '@/lib/tournament/overlay';
-import { mustRead } from '@/lib/supabase/read';
 
 // ---------------------------------------------------------------------------
 // Pure helpers (exported for testing)
@@ -870,6 +869,8 @@ export async function cleanupFailedGeneration(
 // ---------------------------------------------------------------------------
 
 const BULK_CONCURRENCY = 3;
+/** Shown for a post that failed for a reason not written for owners. The log keeps the detail. */
+const POST_FAILED_MESSAGE = 'This post could not be created. Please try again.';
 
 export async function bulkGenerateContent(
   tournament: Tournament,
@@ -988,7 +989,7 @@ export async function bulkGenerateContent(
         teamB: fixture.teamB,
         message,
       });
-      errors.push({ fixtureId: fixture.id, error: message });
+      errors.push({ fixtureId: fixture.id, error: ownerMessage(result.reason, POST_FAILED_MESSAGE) });
     }
   }
 
@@ -1046,12 +1047,13 @@ async function bulkGenerateMatchDays(
       return;
     }
     const message = result.reason instanceof Error ? result.reason.message : String(result.reason);
+    const shown = ownerMessage(result.reason, POST_FAILED_MESSAGE);
     tournamentDebugError('bulk.generate.match-day-failed', result.reason, {
       tournamentId: redactId(tournament.id),
       day: ordered[index][0],
       message,
     });
-    for (const fixture of dayFixtures) errors.push({ fixtureId: fixture.id, error: message });
+    for (const fixture of dayFixtures) errors.push({ fixtureId: fixture.id, error: shown });
   });
 
   tournamentDebug('bulk.generate.complete', {

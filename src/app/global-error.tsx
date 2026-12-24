@@ -8,7 +8,7 @@ import { reportBrowserError } from '@/lib/sentry/browser';
  * Shown when the root layout itself fails, in place of it, so the stylesheet may not be there: plain
  * inline styles, with the brand colours written out.
  */
-export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+export default function GlobalError({ error, retry }: { error: Error & { digest?: string }; retry: () => void }) {
   useEffect(() => {
     reportBrowserError(error, false);
   }, [error]);
@@ -21,7 +21,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
           <p>Nothing has been lost. Try again, and tell us if it keeps happening.</p>
           <button
             type="button"
-            onClick={reset}
+            onClick={() => retry()}
             style={{ padding: '10px 20px', fontSize: 16, borderRadius: 999, border: 0, background: '#DC6803', color: 'white' }}
           >
             Try again

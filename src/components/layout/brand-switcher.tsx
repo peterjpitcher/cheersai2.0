@@ -9,6 +9,8 @@ import { useAuth } from '@/components/providers/auth-provider';
 import { switchActiveBrand } from '@/lib/auth/actions';
 import { cn } from '@/lib/utils';
 
+const SWITCH_FAILED = 'We could not switch brand. Please try again.';
+
 /** Above this many brands, show a search box in the menu (super-admin god-mode). */
 const SEARCH_THRESHOLD = 12;
 
@@ -46,6 +48,7 @@ export function BrandSwitcher() {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [switchError, setSwitchError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -98,28 +101,47 @@ export function BrandSwitcher() {
       setOpen(false);
       return;
     }
+    setSwitchError(null);
     startTransition(async () => {
-      const result = await switchActiveBrand(accountId);
+      try {
+        const result = await switchActiveBrand(accountId);
+        if (result.success) {
+          // Flush client caches so no previous-brand data survives the switch,
+          // then re-render server components for the new active brand.
+          queryClient.clear();
+          router.refresh();
+        } else {
+          setSwitchError(result.error ?? SWITCH_FAILED);
+        }
+      } catch {
+        setSwitchError(SWITCH_FAILED);
+      }
       setOpen(false);
       setSearch('');
-      if (result?.success) {
-        // Flush client caches so no previous-brand data survives the switch,
-        // then re-render server components for the new active brand.
-        queryClient.clear();
-        router.refresh();
-      }
     });
   }
 
   return (
     <div className="relative" ref={containerRef}>
+      {switchError ? (
+        <p
+          role="alert"
+          className="absolute right-0 top-full z-50 mt-1 w-56 rounded-lg border p-2 text-xs"
+          style={{ borderColor: 'var(--c-claret)', background: 'var(--c-card)', color: 'var(--c-ink)' }}
+        >
+          {switchError}
+        </p>
+      ) : null}
       <button
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={`Active brand: ${activeLabel}. Switch brand`}
         disabled={isPending}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          setSwitchError(null);
+          setOpen((value) => !value);
+        }}
         className={cn(PILL_CLASS, 'disabled:cursor-not-allowed disabled:opacity-60')}
         style={{ border: '1px solid var(--c-line)' }}
       >

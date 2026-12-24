@@ -22,7 +22,7 @@ describe('route screens', () => {
   });
 
   it('offers Try again with a control big enough for a thumb', () => {
-    const html = renderToStaticMarkup(createElement(RouteError, { error: new Error('x'), reset: () => {}, title: 'Could not load' }));
+    const html = renderToStaticMarkup(createElement(RouteError, { error: new Error('x'), retry: () => {}, title: 'Could not load' }));
     expect(html).toContain('Try again');
     expect(html).toContain('min-h-11');
     expect(html).not.toContain('>x<');

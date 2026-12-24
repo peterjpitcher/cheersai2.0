@@ -1,6 +1,5 @@
 import { requireAuthContext } from "@/lib/auth/server";
 import { DEFAULT_TIMEZONE } from "@/lib/constants";
-import { isSchemaMissingError } from "@/lib/supabase/errors";
 import type { BannerPosition } from "@/lib/banner/config";
 
 export interface BrandProfile {
@@ -97,111 +96,95 @@ export async function getOwnerSettings(): Promise<OwnerSettings> {
     facebookSignature: undefined,
   };
 
-  try {
-    const [accountResult, linkInBioResult] = await Promise.all([
-      supabase
-        .from("accounts")
-        .select("timezone, display_name")
-        .eq("id", accountId)
-        .maybeSingle<AccountRow>(),
-      supabase
-        .from("link_in_bio_profiles")
-        .select("display_name")
-        .eq("account_id", accountId)
-        .maybeSingle<{ display_name: string | null }>(),
-    ]);
-
-    const { data: accountRow, error: accountError } = accountResult;
-    const { data: linkInBioRow } = linkInBioResult;
-
-    if (accountError && !isSchemaMissingError(accountError)) {
-      throw accountError;
-    }
-
-    const timezone = DEFAULT_TIMEZONE;
-    // Prioritize Link in Bio display name, fall back to account display name
-    const venueName =
-      linkInBioRow?.display_name?.trim() || accountRow?.display_name?.trim() || undefined;
-    const defaultPosting = createDefaultPosting(timezone);
-
-    const { data: brandRow, error: brandError } = await supabase
-      .from("brand_profile")
-      .select(
-        "tone_formal, tone_playful, key_phrases, banned_topics, banned_phrases, default_hashtags, default_emojis, instagram_signature, facebook_signature, business_type, business_description",
-      )
+  const [accountResult, linkInBioResult] = await Promise.all([
+    supabase
+      .from("accounts")
+      .select("timezone, display_name")
+      .eq("id", accountId)
+      .maybeSingle<AccountRow>(),
+    supabase
+      .from("link_in_bio_profiles")
+      .select("display_name")
       .eq("account_id", accountId)
-      .maybeSingle<BrandProfileRow>();
+      .maybeSingle<{ display_name: string | null }>(),
+  ]);
 
-    if (brandError) {
-      if (isSchemaMissingError(brandError)) {
-        return { brand: defaultBrand, posting: defaultPosting, venueName };
-      }
-      throw brandError;
-    }
+  const { data: accountRow, error: accountError } = accountResult;
+  const { data: linkInBioRow } = linkInBioResult;
 
-    const { data: postingRow, error: postingError } = await supabase
-      .from("posting_defaults")
-      .select(
-        "facebook_location_id, instagram_location_id, default_posting_time, venue_location, default_event_venue, venue_latitude, venue_longitude, notifications, banners_enabled, banner_position, banner_bg, banner_text_colour",
-      )
-      .eq("account_id", accountId)
-      .maybeSingle<PostingDefaultsRow>();
-
-    if (postingError) {
-      if (isSchemaMissingError(postingError)) {
-        return { brand: defaultBrand, posting: defaultPosting, venueName };
-      }
-      throw postingError;
-    }
-
-    const notifications = postingRow?.notifications ?? defaultPosting.notifications;
-
-    const brand: BrandProfile = {
-      toneFormal: brandRow?.tone_formal ?? defaultBrand.toneFormal,
-      tonePlayful: brandRow?.tone_playful ?? defaultBrand.tonePlayful,
-      keyPhrases: brandRow?.key_phrases ?? defaultBrand.keyPhrases,
-      bannedTopics: brandRow?.banned_topics ?? defaultBrand.bannedTopics,
-      bannedPhrases: brandRow?.banned_phrases ?? defaultBrand.bannedPhrases,
-      defaultHashtags: brandRow?.default_hashtags ?? defaultBrand.defaultHashtags,
-      defaultEmojis: brandRow?.default_emojis ?? defaultBrand.defaultEmojis,
-      instagramSignature: brandRow?.instagram_signature ?? defaultBrand.instagramSignature,
-      facebookSignature: brandRow?.facebook_signature ?? defaultBrand.facebookSignature,
-      businessType: brandRow?.business_type ?? undefined,
-      businessDescription: brandRow?.business_description ?? undefined,
-    };
-
-    const posting: PostingDefaults = {
-      timezone,
-      facebookLocationId: postingRow?.facebook_location_id ?? undefined,
-      instagramLocationId: postingRow?.instagram_location_id ?? undefined,
-      defaultPostingTime: postingRow?.default_posting_time ?? undefined,
-      venueLocation: postingRow?.venue_location ?? undefined,
-      defaultEventVenue: postingRow?.default_event_venue ?? undefined,
-      venueLatitude: normaliseOptionalNumber(postingRow?.venue_latitude),
-      venueLongitude: normaliseOptionalNumber(postingRow?.venue_longitude),
-      notifications: {
-        emailFailures: Boolean(notifications?.emailFailures ?? defaultPosting.notifications.emailFailures),
-        emailTokenExpiring: Boolean(notifications?.emailTokenExpiring ?? defaultPosting.notifications.emailTokenExpiring),
-      },
-      bannerDefaults: {
-        bannersEnabled: postingRow?.banners_enabled ?? defaultPosting.bannerDefaults.bannersEnabled,
-        bannerPosition: postingRow?.banner_position ?? defaultPosting.bannerDefaults.bannerPosition,
-        bannerBg: postingRow?.banner_bg ?? defaultPosting.bannerDefaults.bannerBg,
-        bannerTextColour: postingRow?.banner_text_colour ?? defaultPosting.bannerDefaults.bannerTextColour,
-      },
-    };
-
-    return { brand, posting, venueName, venueLocation: posting.venueLocation };
-  } catch (error) {
-    if (isSchemaMissingError(error)) {
-      // In case of error (like auth context failure potentially), return defaults.
-      // Note: requireAuthContext throws if auth fails, so we likely won't get here unless DB error.
-      // But we can't access timezone/account display name if we skip the logic above.
-      // Ideally we re-throw significant errors, but keeping consistent with existing pattern:
-      return { brand: defaultBrand, posting: createDefaultPosting(DEFAULT_TIMEZONE), venueName: undefined };
-    }
-    throw error;
+  if (accountError) {
+    throw accountError;
   }
+
+  const timezone = DEFAULT_TIMEZONE;
+  // Prioritize Link in Bio display name, fall back to account display name
+  const venueName =
+    linkInBioRow?.display_name?.trim() || accountRow?.display_name?.trim() || undefined;
+  const defaultPosting = createDefaultPosting(timezone);
+
+  const { data: brandRow, error: brandError } = await supabase
+    .from("brand_profile")
+    .select(
+      "tone_formal, tone_playful, key_phrases, banned_topics, banned_phrases, default_hashtags, default_emojis, instagram_signature, facebook_signature, business_type, business_description",
+    )
+    .eq("account_id", accountId)
+    .maybeSingle<BrandProfileRow>();
+
+  // Both rows feed forms that save the whole record: a failed read throws, never defaults.
+  if (brandError) {
+    throw brandError;
+  }
+
+  const { data: postingRow, error: postingError } = await supabase
+    .from("posting_defaults")
+    .select(
+      "facebook_location_id, instagram_location_id, default_posting_time, venue_location, default_event_venue, venue_latitude, venue_longitude, notifications, banners_enabled, banner_position, banner_bg, banner_text_colour",
+    )
+    .eq("account_id", accountId)
+    .maybeSingle<PostingDefaultsRow>();
+
+  if (postingError) {
+    throw postingError;
+  }
+
+  const notifications = postingRow?.notifications ?? defaultPosting.notifications;
+
+  const brand: BrandProfile = {
+    toneFormal: brandRow?.tone_formal ?? defaultBrand.toneFormal,
+    tonePlayful: brandRow?.tone_playful ?? defaultBrand.tonePlayful,
+    keyPhrases: brandRow?.key_phrases ?? defaultBrand.keyPhrases,
+    bannedTopics: brandRow?.banned_topics ?? defaultBrand.bannedTopics,
+    bannedPhrases: brandRow?.banned_phrases ?? defaultBrand.bannedPhrases,
+    defaultHashtags: brandRow?.default_hashtags ?? defaultBrand.defaultHashtags,
+    defaultEmojis: brandRow?.default_emojis ?? defaultBrand.defaultEmojis,
+    instagramSignature: brandRow?.instagram_signature ?? defaultBrand.instagramSignature,
+    facebookSignature: brandRow?.facebook_signature ?? defaultBrand.facebookSignature,
+    businessType: brandRow?.business_type ?? undefined,
+    businessDescription: brandRow?.business_description ?? undefined,
+  };
+
+  const posting: PostingDefaults = {
+    timezone,
+    facebookLocationId: postingRow?.facebook_location_id ?? undefined,
+    instagramLocationId: postingRow?.instagram_location_id ?? undefined,
+    defaultPostingTime: postingRow?.default_posting_time ?? undefined,
+    venueLocation: postingRow?.venue_location ?? undefined,
+    defaultEventVenue: postingRow?.default_event_venue ?? undefined,
+    venueLatitude: normaliseOptionalNumber(postingRow?.venue_latitude),
+    venueLongitude: normaliseOptionalNumber(postingRow?.venue_longitude),
+    notifications: {
+      emailFailures: Boolean(notifications?.emailFailures ?? defaultPosting.notifications.emailFailures),
+      emailTokenExpiring: Boolean(notifications?.emailTokenExpiring ?? defaultPosting.notifications.emailTokenExpiring),
+    },
+    bannerDefaults: {
+      bannersEnabled: postingRow?.banners_enabled ?? defaultPosting.bannerDefaults.bannersEnabled,
+      bannerPosition: postingRow?.banner_position ?? defaultPosting.bannerDefaults.bannerPosition,
+      bannerBg: postingRow?.banner_bg ?? defaultPosting.bannerDefaults.bannerBg,
+      bannerTextColour: postingRow?.banner_text_colour ?? defaultPosting.bannerDefaults.bannerTextColour,
+    },
+  };
+
+  return { brand, posting, venueName, venueLocation: posting.venueLocation };
 }
 
 function createDefaultPosting(timezone: string): PostingDefaults {

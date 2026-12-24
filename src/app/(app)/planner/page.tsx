@@ -12,6 +12,7 @@ import { loadGoogleTiles } from '@/lib/google-posts/planner-tiles';
 import { PlannerSkeleton } from '@/features/planner/planner-skeleton';
 import { requireAuthContext } from '@/lib/auth/server';
 import { getFailedPublishCount, listActiveFailedPosts, listPlannerNotifications, type ActiveFailedPost } from '@/lib/planner/notifications';
+import { PanelError } from '@/components/layout/route-states';
 import { AttentionNeededBanner } from '@/features/planner/attention-needed-banner';
 import { PlannerShell } from '@/features/planner/planner-shell';
 import { SetupChecklist } from '@/features/planner/setup-checklist';
@@ -57,23 +58,18 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
   const effectiveMonth = referenceMonth.isValid ? referenceMonth : now;
   const dayLine = now.toFormat("cccc d LLLL");
 
-  // Fetch attention banner count and initial feed events in parallel. These
-  // lookups fall back quietly, but a sign-in redirect from them still goes through.
+  // Fetch attention banner count and initial feed events in parallel. A failed
+  // read is said on the page, never shown as "nothing to do", and a sign-in
+  // redirect from any of them still goes through.
+  const unread = (error: unknown) => {
+    unstable_rethrow(error);
+    createLogger('planner').error('Planner alerts could not be loaded', toLoggableError(error), { accountId });
+    return null;
+  };
   const [failedCount, notifications, activeFailedPosts, setupProgress, helpHref] = await Promise.all([
-    getFailedPublishCount().catch((error: unknown) => {
-      unstable_rethrow(error);
-      return 0;
-    }),
-    listPlannerNotifications(20).catch((error: unknown) => {
-      unstable_rethrow(error);
-      return [];
-    }),
-    failedFilterActive
-      ? listActiveFailedPosts(100).catch((error: unknown) => {
-          unstable_rethrow(error);
-          return [];
-        })
-      : Promise.resolve([]),
+    getFailedPublishCount().catch(unread),
+    listPlannerNotifications(20).catch(unread),
+    failedFilterActive ? listActiveFailedPosts(100).catch(unread) : Promise.resolve([]),
     // A lookup failure just hides the checklist; it is guidance, not a gate.
     getSetupProgress(createServiceSupabaseClient(), accountId).catch(() => null),
     // The first-post article link follows the sign-up switch (null while it is off or unreadable).
@@ -82,7 +78,7 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
   const firstPostHelpHref = setupProgress?.show ? helpHref : null;
 
   // Map server notifications to PlannerActivityItem[] for the feed
-  const initialEvents: PlannerActivityItem[] = notifications.map((n) => ({
+  const initialEvents: PlannerActivityItem[] = (notifications ?? []).map((n) => ({
     id: n.id,
     message: n.message,
     timestamp: n.createdAt,
@@ -95,13 +91,15 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
   return (
     <div className="flex h-full flex-col gap-6">
       {/* Attention Needed banner — shows failed publish count with realtime updates */}
-      <AttentionNeededBanner accountId={accountId} initialCount={failedCount} />
+      <AttentionNeededBanner accountId={accountId} initialCount={failedCount ?? 0} />
+      {failedCount === null || activeFailedPosts === null ? <PanelError what="Your failed posts" /> : null}
+      {notifications === null ? <PanelError what="Your notifications" /> : null}
 
       {setupProgress ? (
         <SetupChecklist progress={setupProgress} isOwner={role === 'owner'} firstPostHelpHref={firstPostHelpHref} />
       ) : null}
 
-      {failedFilterActive ? (
+      {failedFilterActive && activeFailedPosts !== null ? (
         <FailedPostsList posts={activeFailedPosts} />
       ) : null}
 

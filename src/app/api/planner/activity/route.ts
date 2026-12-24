@@ -33,7 +33,6 @@ export async function GET(request: NextRequest) {
 
     console.error("[api] planner activity feed failed", error);
 
-    const message = error instanceof Error ? error.message : "Unknown error";
-    return NextResponse.json({ error: "Failed to load activity", message }, { status: 500 });
+    return NextResponse.json({ error: "Failed to load activity" }, { status: 500 });
   }
 }

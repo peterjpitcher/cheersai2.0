@@ -2,6 +2,7 @@
 
 import { ReactNode, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Toaster } from "sonner";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 
 import { ToastProvider } from "@/components/providers/toast-provider";
@@ -23,6 +24,8 @@ export function AppProviders({ children, user = null }: AppProvidersProps) {
         <ToastProvider>
           {children}
         </ToastProvider>
+        {/* Shows the `toast` calls from sonner: useAction and the link page editor. */}
+        <Toaster position="top-center" richColors />
         {showDevtools ? <ReactQueryDevtools initialIsOpen={false} /> : null}
       </QueryClientProvider>
     </AuthProvider>

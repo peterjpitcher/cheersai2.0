@@ -19,6 +19,7 @@ import { getSelfServeSignupSwitch } from "@/lib/signup/switch";
 import { VenueDataSection } from "@/features/settings/venue-data-section";
 import { isBrandOwnerMember } from "@/lib/settings/owner-access";
 import { PanelError } from "@/components/layout/route-states";
+import { ScrollToHash } from "@/components/layout/scroll-to-hash";
 import { createLogger } from "@/lib/logging";
 import { toLoggableError } from "@/lib/logging/to-error";
 import type { Settled } from "@/lib/supabase/read";
@@ -206,7 +207,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         {managementConnection.ok ? (
           <ManagementConnectionForm data={managementConnection.value} />
         ) : (
-          <PanelError what="The management app connection" />
+          <div id="management-app-connection"><PanelError what="The management app connection" /></div>
         )}
       </section>
       ) : null}
@@ -247,6 +248,8 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
           <VenueDataSection accountId={accountId} />
         </section>
       ) : null}
+
+      <ScrollToHash />
     </div>
   );
 }

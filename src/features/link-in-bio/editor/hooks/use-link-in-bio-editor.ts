@@ -29,6 +29,9 @@ interface UseLinkInBioEditorReturn {
   profile: LinkInBioProfile | null;
   tiles: LinkInBioTile[];
   isLoading: boolean;
+  /** True only once the saved page has been read. Nothing may be edited or saved before that. */
+  hasData: boolean;
+  retry: () => void;
   updateProfile: (input: UpdateLinkInBioProfileInput) => Promise<void>;
   addTile: (input: UpsertLinkInBioTileInput) => Promise<void>;
   updateTile: (tileId: string, input: UpsertLinkInBioTileInput) => Promise<void>;
@@ -39,10 +42,20 @@ interface UseLinkInBioEditorReturn {
 export function useLinkInBioEditor(): UseLinkInBioEditorReturn {
   const queryClient = useQueryClient();
 
-  const { data, isLoading } = useQuery({
+  const { data, isFetching, refetch } = useQuery({
     queryKey: QUERY_KEY,
-    queryFn: getProfileWithTiles,
+    queryFn: async () => {
+      const result = await getProfileWithTiles();
+      if (!result.data) throw new Error(result.error);
+      return result.data;
+    },
+    // The owner is offered "Try again" straight away.
+    retry: false,
   });
+
+  const retry = useCallback(() => {
+    void refetch();
+  }, [refetch]);
 
   const invalidate = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
@@ -113,7 +126,9 @@ export function useLinkInBioEditor(): UseLinkInBioEditorReturn {
   return {
     profile: data?.profile ?? null,
     tiles: data?.tiles ?? [],
-    isLoading,
+    isLoading: !data && isFetching,
+    hasData: data !== undefined,
+    retry,
     updateProfile,
     addTile,
     updateTile,

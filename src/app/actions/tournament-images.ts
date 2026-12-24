@@ -111,7 +111,11 @@ export async function uploadTournamentBaseImage(formData: FormData): Promise<{ s
     return { success: true };
   } catch (error) {
     if (error instanceof z.ZodError) return { success: false, error: 'Invalid tournament upload.' };
-    const signedOut = error instanceof Error && error.message.startsWith('NEXT_REDIRECT');
-    return actionFailure(error, 'tournament image upload', signedOut ? 'Please sign in again and retry.' : 'Could not upload the image. Please try again.');
+    // Before actionFailure, which re-throws a redirect: the upload control shows this message.
+    const digest = (error as { digest?: unknown } | null)?.digest;
+    const signedOut = (typeof digest === 'string' && digest.startsWith('NEXT_REDIRECT'))
+      || (error instanceof Error && error.message.startsWith('NEXT_REDIRECT'));
+    if (signedOut) return { success: false, error: 'Please sign in again and retry.' };
+    return actionFailure(error, 'tournament image upload', 'Could not upload the image. Please try again.');
   }
 }

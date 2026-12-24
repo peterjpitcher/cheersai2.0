@@ -1,3 +1,4 @@
+import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 
 import { getAdAccountSetupStatus } from "@/app/(app)/connections/actions-ads";
@@ -13,12 +14,28 @@ import { PinterestConnectionCard } from "@/features/connections/pinterest-connec
 import { AdAccountSetup } from "@/features/campaigns/AdAccountSetup";
 import { MetaConversionSetup } from "@/features/campaigns/MetaConversionSetup";
 import { PageHeader } from "@/components/layout/PageHeader";
+import { PanelError } from "@/components/layout/route-states";
+import { createLogger } from "@/lib/logging";
+import { toLoggableError } from "@/lib/logging/to-error";
+
+const logger = createLogger("connections");
 
 export default async function ConnectionsPage() {
   const ctx = await requireAuthContext();
   const { features } = ctx;
   // Paid ads are a per-brand switch; brands without it never see the ads setup.
-  const adAccountStatus = features.paidAds ? await getAdAccountSetupStatus() : null;
+  // A failed read shows a note in the ads panel and leaves the accounts above it working.
+  let adAccountStatus: Awaited<ReturnType<typeof getAdAccountSetupStatus>> | null = null;
+  let adStatusFailed = false;
+  if (features.paidAds) {
+    try {
+      adAccountStatus = await getAdAccountSetupStatus();
+    } catch (error) {
+      unstable_rethrow(error);
+      logger.error("Meta Ads status could not be loaded", toLoggableError(error));
+      adStatusFailed = true;
+    }
+  }
 
   return (
     <div className="flex flex-col gap-6 h-full font-sans">
@@ -51,6 +68,8 @@ export default async function ConnectionsPage() {
             {features.pinterest ? <PinterestConnectionCard canManage={isOwner(ctx)} /> : null}
           </ConnectionCards>
         </section>
+
+        {adStatusFailed ? <PanelError what="Your Meta Ads connection" /> : null}
 
         {adAccountStatus ? (
           <section className="space-y-4">

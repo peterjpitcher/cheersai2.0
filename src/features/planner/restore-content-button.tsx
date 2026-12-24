@@ -30,6 +30,10 @@ export function RestoreContentButton({
     startTransition(async () => {
       try {
         const restored = await restorePlannerContent({ contentId });
+        if (restored && "error" in restored && restored.error) {
+          toast.error("Could not restore post", { description: restored.error });
+          return;
+        }
         toast.success("Post restored", { description: restored?.notice ?? restoredMessage });
       } catch {
         // A thrown server action reaches the browser as technical text: never show it.

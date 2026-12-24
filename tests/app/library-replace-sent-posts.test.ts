@@ -11,6 +11,7 @@ vi.mock('@/lib/billing/entitlement-server', () => ({ requireEntitledContext: asy
 vi.mock('@/lib/supabase/service', () => ({ createServiceSupabaseClient: () => state.client }));
 
 import { replaceMediaAssetEverywhere } from '@/app/(app)/library/actions';
+import { unwrapRefusal } from '@/lib/errors/owner-message';
 
 const asset = (id: string): Row => ({
   id,
@@ -57,7 +58,7 @@ describe('replaceMediaAssetEverywhere', () => {
     });
     state.client = db.client;
 
-    const result = await replaceMediaAssetEverywhere({ oldAssetId: 'old', newAssetId: 'new' });
+    const result = unwrapRefusal(await replaceMediaAssetEverywhere({ oldAssetId: 'old', newAssetId: 'new' }));
 
     expect(db.tables.content_variants!.map((variant) => variant.media_ids)).toEqual([['new'], ['old'], ['old']]);
     expect(result.counts.variants).toBe(1);

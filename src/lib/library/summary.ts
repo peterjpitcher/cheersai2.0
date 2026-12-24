@@ -16,6 +16,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { MEDIA_BUCKET } from "@/lib/constants";
 import { normaliseTags } from "@/lib/library/tags";
+import { mustRead } from "@/lib/supabase/read";
 import {
   resolvePreviewCandidates,
   resolveStoryDerivativePath,
@@ -131,12 +132,15 @@ export async function loadMediaAssetSummary(
   accountId: string,
   assetId: string,
 ): Promise<MediaAssetSummary | null> {
-  const { data } = await supabase
-    .from("media_assets")
-    .select(MEDIA_ASSET_SUMMARY_COLUMNS)
-    .eq("id", assetId)
-    .eq("account_id", accountId)
-    .maybeSingle();
+  const data = await mustRead(
+    supabase
+      .from("media_assets")
+      .select(MEDIA_ASSET_SUMMARY_COLUMNS)
+      .eq("id", assetId)
+      .eq("account_id", accountId)
+      .maybeSingle(),
+    'this picture',
+  );
 
   if (!data) return null;
 

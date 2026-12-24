@@ -24,6 +24,7 @@ vi.mock('@/features/settings/management-connection-form', () => ({ ManagementCon
 vi.mock('@/features/settings/link-in-bio', () => ({ LinkInBioSettingsSection: () => 'link-in-bio-section' }));
 vi.mock('@/features/settings/team-section', () => ({ TeamSection: () => 'team-section' }));
 vi.mock('@/features/settings/billing-section', () => ({ BillingSection: () => 'billing-section' }));
+vi.mock('@/components/layout/scroll-to-hash', () => ({ ScrollToHash: () => 'scroll-to-hash' }));
 vi.mock('@/features/settings/venue-data-section', () => ({ VenueDataSection: () => null }));
 vi.mock('@/lib/link-in-bio/profile', () => ({ getLinkInBioProfileWithTiles: () => reads.linkInBio() }));
 vi.mock('@/lib/link-in-bio/stats', () => ({ getLinkPageStats: async () => null }));
@@ -58,5 +59,12 @@ describe('Settings keeps going when one read fails', () => {
     expect(html).toContain(note);
     expect(html).toContain('billing-section');
     expect(html).not.toContain(gone);
+  });
+
+  it('goes to the section named in the address once the page has loaded, even a failed one', async () => {
+    reads.connection.mockRejectedValueOnce(new Error('database unavailable'));
+    const html = await render();
+    expect(html).toContain('scroll-to-hash');
+    expect(html).toContain('id="management-app-connection"');
   });
 });

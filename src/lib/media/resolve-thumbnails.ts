@@ -16,6 +16,11 @@ import { toLoggableError } from '@/lib/logging/to-error';
 
 const logger = createLogger('thumbnails');
 
+/** A preview picture is optional, so a failed read is logged and carried past. A table this database lacks is expected. */
+function logReadFailure(message: string, error: unknown): void {
+  if (!isSchemaMissingError(error)) logger.warn(message, { error: toLoggableError(error).message });
+}
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -204,6 +209,7 @@ async function resolveContentPlacements(
       .in('id', contentItemIds)
       .returns<ContentPlacementRow[]>();
 
+    if (error) logReadFailure('could not read post placements for previews', error);
     if (error || !data?.length) return placements;
 
     for (const row of data) {
@@ -240,6 +246,7 @@ async function resolveMediaIds(
       .order('position', { ascending: true })
       .returns<V2AttachmentRow[]>();
 
+    if (v2Error) logReadFailure('could not read post attachments for previews', v2Error);
     if (!v2Error && v2Rows?.length) {
       for (const row of v2Rows) {
         // First attachment per content item (lowest position) is the thumbnail
@@ -264,6 +271,7 @@ async function resolveMediaIds(
       .in('content_item_id', [...unresolved])
       .returns<V1VariantRow[]>();
 
+    if (v1Error) logReadFailure('could not read post wording for previews', v1Error);
     if (!v1Error && v1Rows?.length) {
       for (const row of v1Rows) {
         const firstId = row.media_ids?.find((id) => Boolean(id));

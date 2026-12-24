@@ -10,6 +10,7 @@ import type { PlannerContentDetail } from "@/lib/planner/data";
 const routerRefresh = vi.hoisted(() => vi.fn());
 const deletePlannerContentMock = vi.hoisted(() => vi.fn());
 const archivePlannerFailureMock = vi.hoisted(() => vi.fn());
+const updatePlannerContentScheduleMock = vi.hoisted(() => vi.fn());
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), dismiss: vi.fn() }));
 
 vi.mock("@/app/(app)/planner/actions", () => ({
@@ -17,6 +18,7 @@ vi.mock("@/app/(app)/planner/actions", () => ({
   deletePlannerContent: deletePlannerContentMock,
   restorePlannerContent: vi.fn(),
   updatePlannerContentBody: vi.fn(),
+  updatePlannerContentSchedule: updatePlannerContentScheduleMock,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -291,5 +293,46 @@ describe("<PostDrawer /> archiving a failure", () => {
       expect(toastMock.error).toHaveBeenCalledWith("Could not archive failure", { description: "Answer the question first." }),
     );
     expect(toastMock.success).not.toHaveBeenCalled();
+  });
+});
+
+describe("<PostDrawer /> loading and moving", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it("says so, with a way to try again, when the post cannot be read", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <PostDrawer contentId="content-1" open onOpenChange={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Failed to load content details.");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+
+  it("shows the time that was saved when it is not the time asked for", async () => {
+    // 07:30 UTC is 08:30 in London in July.
+    updatePlannerContentScheduleMock.mockResolvedValue({ ok: true, scheduledFor: "2027-07-10T07:30:00.000Z", timezone: "Europe/London" });
+    renderDrawer(makeContent({ scheduledFor: "2027-07-10T07:00:00.000Z" }));
+
+    await screen.findByText("Media (1)");
+    fireEvent.click(screen.getAllByRole("button", { name: /edit/i })[0]!);
+    const time = document.querySelector('input[type="time"]')!;
+    fireEvent.change(time, { target: { value: "08:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(toastMock.info).toHaveBeenCalledWith(
+        "Moved to the next free time",
+        { description: "Scheduled for Saturday 10 July 2027 at 08:30.", durationMs: 9000 },
+      ),
+    );
   });
 });

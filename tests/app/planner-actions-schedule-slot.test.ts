@@ -87,6 +87,7 @@ async function saveFeedSchedule(date: string, time: string, takenUtc: string[] =
 
   const { updatePlannerContentSchedule } = await import("@/app/(app)/planner/actions");
   const result = await updatePlannerContentSchedule({ contentId: CONTENT_ID, date, time });
+  if ("error" in result) throw new Error(result.error);
   expect("ok" in result && result.ok).toBe(true);
   return (result as { scheduledFor: string }).scheduledFor;
 }
@@ -172,8 +173,6 @@ describe("updatePlannerContentSchedule feed slot on clock-change days", () => {
 
   it("still refuses when no slot is left that day", async () => {
     const taken = ["2026-09-14T22:00:00.000Z", "2026-09-14T22:30:00.000Z"]; // 23:00 and 23:30 BST
-    await expect(saveFeedSchedule("2026-09-14", "23:00", taken)).rejects.toThrow(
-      "No open 30-minute slots remain on that day for this channel.",
-    );
+    await expect(saveFeedSchedule("2026-09-14", "23:00", taken)).rejects.toThrow("No open 30-minute slots remain");
   });
 });

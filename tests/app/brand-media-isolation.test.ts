@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTwoBrandDb, type Row } from '../helpers/two-brand-db';
+import { unwrapRefusal } from '@/lib/errors/owner-message';
 
 /** Media belongs to the brand: no action reads, stores or changes another brand's. */
 
@@ -93,9 +94,7 @@ describe('finalising an upload', () => {
   });
 
   it("refuses an asset id held by another brand", async () => {
-    await expect(
-      finalise({ assetId: ASSET_B, storagePath: `${BRAND_A}/${ASSET_B}/menu.jpg` }),
-    ).rejects.toThrow('could not be saved');
+    await expect(finalise({ assetId: ASSET_B, storagePath: `${BRAND_A}/${ASSET_B}/menu.jpg` })).resolves.toEqual({ error: expect.stringContaining('could not be saved') });
 
     expect(byId('media_assets', ASSET_B)).toMatchObject({ account_id: BRAND_B, storage_path: pathOf(ASSET_B, BRAND_B) });
     expect(state.db.rows('media_library')).toHaveLength(0);
@@ -104,7 +103,7 @@ describe('finalising an upload', () => {
   it('refuses an id held by another brand in the media library, writing neither table', async () => {
     seed({ media_library: [{ id: NEW_ASSET, account_id: BRAND_B, file_url: 'kept' }] });
 
-    await expect(finalise()).rejects.toThrow('could not be saved');
+    await expect(finalise()).resolves.toEqual({ error: expect.stringContaining('could not be saved') });
 
     expect(byId('media_library', NEW_ASSET)).toMatchObject({ account_id: BRAND_B, file_url: 'kept' });
     expect(byId('media_assets', NEW_ASSET)).toBeUndefined();
@@ -117,7 +116,7 @@ describe('finalising an upload', () => {
       state.db.rows('media_assets').push(asset(NEW_ASSET, BRAND_B));
     };
 
-    await expect(finalise()).rejects.toThrow('could not be saved');
+    await expect(finalise()).resolves.toEqual({ error: expect.stringContaining('could not be saved') });
 
     expect(byId('media_assets', NEW_ASSET)).toMatchObject({ account_id: BRAND_B, storage_path: pathOf(NEW_ASSET, BRAND_B) });
   });
@@ -145,15 +144,13 @@ describe('finalising an upload', () => {
     ['a nested folder', `${BRAND_A}/${NEW_ASSET}/inner/menu.jpg`],
     ['no file name', `${BRAND_A}/${NEW_ASSET}/`],
   ])('refuses a storage path with %s', async (_name, storagePath) => {
-    await expect(finalise({ storagePath })).rejects.toThrow('does not belong');
+    await expect(finalise({ storagePath })).resolves.toEqual({ error: expect.stringContaining('could not be saved') });
 
     expect(byId('media_assets', NEW_ASSET)).toBeUndefined();
   });
 
   it('refuses an asset id that is not a uuid', async () => {
-    await expect(finalise({ assetId: 'menu', storagePath: `${BRAND_A}/menu/menu.jpg` })).rejects.toThrow(
-      'could not be saved',
-    );
+    await expect(finalise({ assetId: 'menu', storagePath: `${BRAND_A}/menu/menu.jpg` })).resolves.toEqual({ error: expect.stringContaining('could not be saved') });
   });
 
   it('issues an upload path that finalising accepts, even for a name with repeated dots', async () => {
@@ -162,7 +159,7 @@ describe('finalising an upload', () => {
       from: () => ({ createSignedUploadUrl: async () => ({ data: { signedUrl: 'https://upload.test' }, error: null }) }),
     });
 
-    const issued = await requestMediaUpload({ fileName: 'Sunday...menu.jpg', mimeType: 'image/jpeg', size: 10 });
+    const issued = unwrapRefusal(await requestMediaUpload({ fileName: 'Sunday...menu.jpg', mimeType: 'image/jpeg', size: 10 }));
 
     expect(issued.storagePath).not.toContain('..');
   });
@@ -176,9 +173,7 @@ describe('replacing media everywhere', () => {
     });
     const { replaceMediaAssetEverywhere } = await import('@/app/(app)/library/actions');
 
-    await expect(replaceMediaAssetEverywhere({ oldAssetId: ASSET_A, newAssetId: NEW_ASSET })).rejects.toThrow(
-      'not found for this account',
-    );
+    await expect(replaceMediaAssetEverywhere({ oldAssetId: ASSET_A, newAssetId: NEW_ASSET })).resolves.toEqual({ error: expect.stringContaining('not found for this account') });
 
     expect(byId('media_library', NEW_ASSET)).toMatchObject({ account_id: BRAND_B, file_url: 'kept' });
   });

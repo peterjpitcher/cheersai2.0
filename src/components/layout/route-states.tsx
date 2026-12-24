@@ -9,13 +9,13 @@ import { reportBrowserError } from '@/lib/sentry/browser';
 
 export interface RouteErrorProps {
   error: Error & { digest?: string };
-  reset: () => void;
+  retry: () => void;
 }
 
 const PANEL = 'mx-auto flex w-full max-w-md flex-col items-center gap-3 px-4 py-16 text-center font-sans';
 
 /** A page or a layout failed: say so, keep the navigation where it exists, and offer another go. */
-export function RouteError({ error, reset, title }: RouteErrorProps & { title: string }) {
+export function RouteError({ error, retry, title }: RouteErrorProps & { title: string }) {
   useEffect(() => {
     reportBrowserError(error);
   }, [error]);
@@ -26,7 +26,7 @@ export function RouteError({ error, reset, title }: RouteErrorProps & { title: s
       <p className="text-sm" style={{ color: 'var(--c-ink-3)' }}>
         Nothing has been lost. This is usually temporary.
       </p>
-      <Button type="button" className="min-h-11" onClick={reset}>
+      <Button type="button" className="min-h-11" onClick={() => retry()}>
         Try again
       </Button>
     </div>

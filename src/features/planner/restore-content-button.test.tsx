@@ -10,7 +10,10 @@ vi.mock('@/components/providers/toast-provider', () => ({ useToast: () => toast 
 
 import { RestoreContentButton } from '@/features/planner/restore-content-button';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 
 describe('<RestoreContentButton />', () => {
   it('says so when the post came back as a draft', async () => {
@@ -21,5 +24,14 @@ describe('<RestoreContentButton />', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Post restored', { description: notice }));
+  });
+
+  it('says why when the post cannot be restored', async () => {
+    restorePlannerContent.mockResolvedValue({ error: 'That post could not be found.' });
+    render(<RestoreContentButton contentId="c1" />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Could not restore post', { description: 'That post could not be found.' }));
   });
 });

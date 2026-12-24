@@ -206,7 +206,7 @@ describe("updatePlannerContentMedia", () => {
     const { updatePlannerContentMedia } = await import("@/app/(app)/planner/actions");
     await expect(
       updatePlannerContentMedia({ contentId, media: [{ assetId: mediaIdA }, { assetId: mediaIdB }] }),
-    ).rejects.toThrow("Select ready media assets only.");
+    ).resolves.toEqual({ error: "Select ready media assets only." });
   });
 
   it("rejects non-editable posts", async () => {
@@ -238,9 +238,9 @@ describe("updatePlannerContentMedia", () => {
     requireAuthContextMock.mockResolvedValue({ accountId: "account-1", supabase });
 
     const { updatePlannerContentMedia } = await import("@/app/(app)/planner/actions");
-    await expect(updatePlannerContentMedia({ contentId, media: [{ assetId: mediaIdA }] })).rejects.toThrow(
-      "Some media assets do not belong to this account.",
-    );
+    await expect(updatePlannerContentMedia({ contentId, media: [{ assetId: mediaIdA }] })).resolves.toMatchObject({
+      error: expect.stringContaining("Some media assets do not belong to this account."),
+    });
   });
 
   it("rejects story videos", async () => {
@@ -257,9 +257,9 @@ describe("updatePlannerContentMedia", () => {
     requireAuthContextMock.mockResolvedValue({ accountId: "account-1", supabase });
 
     const { updatePlannerContentMedia } = await import("@/app/(app)/planner/actions");
-    await expect(updatePlannerContentMedia({ contentId, media: [{ assetId: mediaIdA }] })).rejects.toThrow(
-      "Stories support images only",
-    );
+    await expect(updatePlannerContentMedia({ contentId, media: [{ assetId: mediaIdA }] })).resolves.toMatchObject({
+      error: expect.stringContaining("Stories support images only"),
+    });
   });
 
   it("rejects story images without a story derivative", async () => {
@@ -276,9 +276,9 @@ describe("updatePlannerContentMedia", () => {
     requireAuthContextMock.mockResolvedValue({ accountId: "account-1", supabase });
 
     const { updatePlannerContentMedia } = await import("@/app/(app)/planner/actions");
-    await expect(updatePlannerContentMedia({ contentId, media: [{ assetId: mediaIdA }] })).rejects.toThrow(
-      "Selected media is still processing story derivatives. Try again once ready.",
-    );
+    await expect(updatePlannerContentMedia({ contentId, media: [{ assetId: mediaIdA }] })).resolves.toMatchObject({
+      error: expect.stringContaining("Selected media is still processing story derivatives. Try again once ready."),
+    });
   });
 });
 

@@ -86,6 +86,7 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
     builder.insert = (value: Row | Row[]) => ((operation = 'insert'), (payload = value), builder);
     builder.upsert = (value: Row) => ((operation = 'upsert'), (payload = value), builder);
     builder.eq = (column: string, value: unknown) => where((row) => read(row, column) === value);
+    builder.neq = (column: string, value: unknown) => where((row) => read(row, column) !== value);
     builder.delete = () => ((operation = 'delete'), builder);
     builder.filter = (path: string, _operator: string, value: string) => {
       const [column, key] = path.split('->>') as [string, string];
