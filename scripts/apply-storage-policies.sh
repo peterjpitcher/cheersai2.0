@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # A rebuild from scratch only: the media bucket policies of
-# 20260714130000_multibrand_rls_membership.sql, applied as the owner of storage.objects.
+# 20260714130000_multibrand_rls_membership.sql, applied as the local superuser.
 # That migration skips them, with a warning, where its own role may not change the table,
 # which would leave the older policies in place. Production has the newer ones.
-# Usage: DATABASE_URL=postgresql://supabase_storage_admin:postgres@127.0.0.1:54322/postgres \
+# Usage: DATABASE_URL=postgresql://supabase_admin:postgres@127.0.0.1:54322/postgres \
 #          bash scripts/apply-storage-policies.sh
 set -euo pipefail
 
-: "${DATABASE_URL:?Set DATABASE_URL to the LOCAL database, as supabase_storage_admin}"
+: "${DATABASE_URL:?Set DATABASE_URL to the LOCAL database, as supabase_admin}"
 if ! [[ "$DATABASE_URL" =~ ^postgres(ql)?://([^@/?#]*@)?(127\.0\.0\.1|localhost)(:[0-9]+)?(/[^?#]*)?$ ]]; then
   echo "Refusing: DATABASE_URL is not a local database." >&2
   exit 1
