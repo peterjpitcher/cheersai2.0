@@ -369,10 +369,10 @@ export function ScheduleCalendar({
                       return (
                     <li
                       key={item.id}
-                      className="flex flex-col gap-3 rounded-xl border bg-white/95 p-3 shadow-sm"
+                      className="flex gap-3 rounded-xl border bg-white/95 p-3 shadow-sm max-sm:items-center max-sm:p-2 sm:flex-col"
                       style={{ borderColor: 'var(--c-line)' }}
                     >
-                      <div className="space-y-2">
+                      <div className="space-y-2 max-sm:w-14 max-sm:shrink-0">
                         {preview ? (
                           preview.mediaType === "image" ? (
                             <MediaFrameRawImage
@@ -396,7 +396,7 @@ export function ScheduleCalendar({
                           </div>
                         )}
                       </div>
-                      <div className="space-y-2">
+                      <div className="space-y-2 max-sm:min-w-0 max-sm:space-y-1">
                         <p className="whitespace-normal break-words text-sm font-semibold leading-snug" style={{ color: 'var(--c-ink)' }}>
                           {name}
                         </p>
