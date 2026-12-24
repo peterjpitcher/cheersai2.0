@@ -26,6 +26,11 @@ vi.mock('@/lib/supabase/service', () => ({
   })),
 }));
 
+vi.mock('@/lib/auth/rate-limit', () => ({
+  clientIpFromHeaders: () => '203.0.113.7',
+  consumeAuthRateLimit: async () => ({ status: 'allowed' }),
+}));
+
 import { POST } from '@/app/api/booking-conversions/route';
 
 function makeRequest(body: object, token = 'secret-123') {

@@ -776,6 +776,7 @@ async function materialiseSingleWindow(args: MaterialiseSingleWindowArgs): Promi
       .from('media_assets')
       .select('storage_path')
       .eq('id', effectiveAssetId)
+      .eq('account_id', campaign.account_id)
       .single<{ storage_path: string }>();
 
     if (!assetRow?.storage_path) throw new Error(`Creative asset is missing for ad "${ad.name}".`);

@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { ownedBrandIds, ownsBrand, requireOwnerContext } from "@/lib/auth/roles";
+import { claimOAuthState } from "@/lib/connections/oauth-state";
 import { requireAuthContext } from "@/lib/auth/server";
 import { activeBrandHasGooglePosts, brandHasGooglePosts } from "@/lib/connections/google-access";
 import {
@@ -30,7 +31,7 @@ import {
   type GoogleTokens,
 } from "@/lib/connections/google-oauth";
 import { saveGoogleConnection } from "@/lib/connections/google-persist";
-import { CONNECT_MESSAGES } from "@/lib/connections/messages";
+import { CONNECT_FINISH_MESSAGES, CONNECT_MESSAGES } from "@/lib/connections/messages";
 import { createLogger } from "@/lib/logging";
 import { toLoggableError } from "@/lib/logging/to-error";
 import { createServiceSupabaseClient } from "@/lib/supabase/service";
@@ -147,26 +148,21 @@ export async function completeGoogleConnect(
   // selected now. The caller must still own it, and it must still have Google on.
   const accountId = oauthState.account_id;
   if (!accountId) {
-    return { success: false, error: "This connection is missing its brand. Please start it again." };
+    return { success: false, error: CONNECT_FINISH_MESSAGES.missingBrand };
   }
   if (!ownsBrand(ctx, accountId)) {
-    return { success: false, error: "You no longer have owner access to the brand that started this connection." };
+    return { success: false, error: CONNECT_FINISH_MESSAGES.notOwner };
   }
   const context = { accountId, provider: GOOGLE_PROVIDER, userId: ctx.user.id };
 
-  // 2. Mark the state used before anything else (prevents replay), including
-  //    when the flow is about to be refused.
-  const { error: markError } = await supabase
-    .from("oauth_states")
-    .update({ used_at: new Date().toISOString() })
-    .eq("id", oauthState.id)
-    .eq("account_id", accountId)
-    .eq("created_by", ctx.user.id);
-
-  if (markError) {
-    logger.error("could not mark the Google OAuth state used", toLoggableError(markError), { ...context, stateId: oauthState.id });
+  // 2. Use the state before anything else, only if nobody else has (prevents
+  //    replay), including when the flow is about to be refused.
+  const claim = await claimOAuthState(supabase, { id: oauthState.id, accountId, userId: ctx.user.id });
+  if (claim.status === "error") {
+    logger.error("could not mark the Google OAuth state used", toLoggableError(claim.error), { ...context, stateId: oauthState.id });
     return { success: false, error: CONNECT_MESSAGES.finishFailed };
   }
+  if (claim.status === "used") return { success: false, error: CONNECT_MESSAGES.expiredLink };
 
   if (!brandHasGooglePosts(ctx, accountId)) {
     logger.warn("Google callback refused: the brand does not have Google posting", context);

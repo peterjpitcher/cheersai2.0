@@ -807,6 +807,30 @@ export function selectDisplayableCampaignIds(
   return ids;
 }
 
+/**
+ * Whether there is a published page at this address. Asked before anything else
+ * is loaded, so nothing about an unpublished page is read for a visitor.
+ */
+export async function isPublicLinkInBioPagePublished(slug: string): Promise<boolean> {
+  const supabase = tryCreateServiceSupabaseClient();
+  if (!supabase) {
+    throw new Error("Supabase service credentials are not configured");
+  }
+
+  const { data, error } = await supabase
+    .from("link_in_bio_profiles")
+    .select("is_published")
+    .eq("slug", slug)
+    .maybeSingle<{ is_published: boolean | null }>();
+
+  if (error) {
+    if (isSchemaMissingError(error)) return false;
+    throw error;
+  }
+
+  return data?.is_published === true;
+}
+
 export async function getPublicLinkInBioPageData(
   slug: string,
   timings?: PageDataTimings,
@@ -1040,7 +1064,7 @@ export async function getPublicLinkInBioPageData(
     }
 
     const assetMaps = await track(timings, "media-assets+signing", () =>
-      fetchMediaAssets(Array.from(mediaAssetIds)));
+      fetchMediaAssets(accountId, Array.from(mediaAssetIds)));
 
     const campaignCards: PublicCampaignCard[] = [];
 
@@ -1180,7 +1204,7 @@ export async function getPublicLinkInBioPageData(
     // The events fetch started before the campaign queries, so this phase is
     // only the wait left after them.
     const [logoMedia, websiteEvents] = await track(timings, "logo+website-events", () => Promise.all([
-      resolveLogoMedia(supabase, profile.logoUrl),
+      resolveLogoMedia(supabase, accountId, profile.logoUrl),
       websiteEventsPromise,
     ]));
     const heroMedia = profile.heroMediaId ? assetMaps.previews.get(profile.heroMediaId) ?? null : null;
@@ -1212,6 +1236,7 @@ function isHttpUrl(value: string): boolean {
 
 async function resolveLogoMedia(
   supabase: ServiceSupabaseClient,
+  accountId: string,
   logoUrl: string | null,
 ): Promise<{ url: string } | null> {
   const value = logoUrl?.trim();
@@ -1221,8 +1246,9 @@ async function resolveLogoMedia(
     return { url: value };
   }
 
+  // Only files in the brand's own storage folder are ever signed.
   const path = normaliseStoragePath(value);
-  if (!path) return null;
+  if (!path.startsWith(`${accountId}/`) || path.includes("..")) return null;
 
   const { data, error } = await supabase.storage
     .from(MEDIA_BUCKET)
@@ -1236,7 +1262,7 @@ async function resolveLogoMedia(
   return { url: data.signedUrl };
 }
 
-async function fetchMediaAssets(assetIds: string[]) {
+async function fetchMediaAssets(accountId: string, assetIds: string[]) {
   const supabase = tryCreateServiceSupabaseClient();
   if (!supabase) {
     throw new Error("Supabase service credentials are not configured");
@@ -1253,6 +1279,7 @@ async function fetchMediaAssets(assetIds: string[]) {
   const { data: rows, error } = await supabase
     .from("media_assets")
     .select("id, media_type, storage_path, derived_variants")
+    .eq("account_id", accountId)
     .in("id", assetIds)
     .returns<MediaAssetRow[]>();
 

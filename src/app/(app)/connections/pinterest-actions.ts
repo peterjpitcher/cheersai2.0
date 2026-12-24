@@ -28,7 +28,7 @@ import {
   type PinterestTokens,
 } from '@/lib/connections/pinterest-oauth';
 import { savePinterestConnection } from '@/lib/connections/pinterest-persist';
-import { CONNECT_MESSAGES } from '@/lib/connections/messages';
+import { CONNECT_FINISH_MESSAGES, CONNECT_MESSAGES } from '@/lib/connections/messages';
 import { createLogger } from '@/lib/logging';
 import { toLoggableError } from '@/lib/logging/to-error';
 import {
@@ -132,9 +132,9 @@ export async function completePinterestConnect(
   }
 
   const accountId = oauthState.account_id;
-  if (!accountId) return { success: false, error: 'This connection is missing its brand. Please start it again.' };
+  if (!accountId) return { success: false, error: CONNECT_FINISH_MESSAGES.missingBrand };
   if (!ownsBrand(ctx, accountId)) {
-    return { success: false, error: 'You no longer have owner access to the brand that started this connection.' };
+    return { success: false, error: CONNECT_FINISH_MESSAGES.notOwner };
   }
   const context = { accountId, provider: PINTEREST_PROVIDER, userId: ctx.user.id };
 

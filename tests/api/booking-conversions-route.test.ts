@@ -3,15 +3,22 @@
  * calls for every confirmed booking. Locks the contract for auth, validation,
  * consent gating, pre-migration schema compatibility, and CAPI status writes.
  */
+import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { createServiceSupabaseClientMock, forwardToCapiMock } = vi.hoisted(() => ({
+const { createServiceSupabaseClientMock, forwardToCapiMock, consumeMock } = vi.hoisted(() => ({
+  consumeMock: vi.fn(),
   createServiceSupabaseClientMock: vi.fn(),
   forwardToCapiMock: vi.fn(),
 }));
 
 vi.mock('@/lib/supabase/service', () => ({
   createServiceSupabaseClient: createServiceSupabaseClientMock,
+}));
+
+vi.mock('@/lib/auth/rate-limit', () => ({
+  clientIpFromHeaders: () => '203.0.113.7',
+  consumeAuthRateLimit: consumeMock,
 }));
 
 vi.mock('@/lib/meta/conversions-api', () => ({
@@ -86,11 +93,12 @@ describe('POST /api/booking-conversions', () => {
     captured = { upserts: [], updates: [] };
     createServiceSupabaseClientMock.mockReturnValue(buildSupabaseMock(captured));
     forwardToCapiMock.mockResolvedValue({ status: 'sent', eventId: 'TB-1' });
+    consumeMock.mockResolvedValue({ status: 'allowed' });
   });
 
   it('rejects with 401 when no legacy env secret and no matching per-brand key', async () => {
     // The legacy env path is now optional (per-brand ingest keys). With no env
-    // secret and no brand whose booking_ingest_secret matches, the request is
+    // secret and no brand whose booking_ingest_secret_hash matches, the request is
     // simply unauthorized -- not a 500 misconfiguration.
     delete process.env.BOOKING_CONVERSION_INGEST_SECRET;
     const response = await POST(makeRequest({ bookingId: 'TB-1' }));
@@ -101,6 +109,63 @@ describe('POST /api/booking-conversions', () => {
     const response = await POST(makeRequest({ bookingId: 'TB-1' }, 'wrong-secret'));
     expect(response.status).toBe(401);
     expect(captured.upserts).toHaveLength(0);
+  });
+
+  describe('per-brand keys', () => {
+    function lookup(result: { data: { id: string } | null; error: { message: string } | null }) {
+      const eq = vi.fn(() => ({ maybeSingle: vi.fn(async () => result) }));
+      const base = buildSupabaseMock(captured);
+      createServiceSupabaseClientMock.mockReturnValue({
+        from: vi.fn((table: string) =>
+          table === 'accounts' ? { select: vi.fn(() => ({ eq })) } : base.from(),
+        ),
+      });
+      return eq;
+    }
+
+    it('looks up the SHA-256 of the key, never the key itself', async () => {
+      const eq = lookup({ data: { id: 'brand-1' }, error: null });
+      const response = await POST(makeRequest({ bookingId: 'TB-1' }, 'bce_brand'));
+      expect(response.status).toBe(200);
+      expect(eq).toHaveBeenCalledWith(
+        'booking_ingest_secret_hash',
+        createHash('sha256').update('bce_brand').digest('hex'),
+      );
+      expect(captured.upserts[0]?.payload.account_id).toBe('brand-1');
+      expect(consumeMock).not.toHaveBeenCalled();
+    });
+
+    it('answers 503, not 401, when the lookup fails', async () => {
+      lookup({ data: null, error: { message: 'database unavailable' } });
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const response = await POST(makeRequest({ bookingId: 'TB-1' }, 'bce_brand'));
+      expect(response.status).toBe(503);
+      expect(captured.upserts).toHaveLength(0);
+      expect(consumeMock).not.toHaveBeenCalled();
+      logged.mockRestore();
+    });
+
+    it('limits wrong keys by address', async () => {
+      consumeMock.mockResolvedValue({ status: 'limited', retryAfterSeconds: 42 });
+      const response = await POST(makeRequest({ bookingId: 'TB-1' }, 'wrong-secret'));
+      expect(response.status).toBe(429);
+      expect(response.headers.get('retry-after')).toBe('42');
+      expect(consumeMock).toHaveBeenCalledWith('booking_key_failure', { email: '', ip: '203.0.113.7' });
+    });
+
+    it('never counts an accepted booking', async () => {
+      consumeMock.mockResolvedValue({ status: 'limited', retryAfterSeconds: 42 });
+      const response = await POST(makeRequest({ bookingId: 'TB-1' }));
+      expect(response.status).toBe(200);
+      expect(consumeMock).not.toHaveBeenCalled();
+    });
+
+    it('still refuses a wrong key when the limiter cannot answer', async () => {
+      consumeMock.mockRejectedValue(new Error('limiter down'));
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      expect((await POST(makeRequest({ bookingId: 'TB-1' }, 'wrong-secret'))).status).toBe(401);
+      logged.mockRestore();
+    });
   });
 
   it('rejects invalid payloads with 400', async () => {

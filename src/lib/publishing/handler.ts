@@ -160,7 +160,7 @@ export async function processPublishJob(jobId: string): Promise<ProcessResult> {
   const connectionId = (connection as { id: string }).id;
 
   // Step 9: Build content payload from content_items + content_variants
-  const payload = await buildContentPayload(db, typedJob.content_item_id, typedJob.platform);
+  const payload = await buildContentPayload(db, typedJob.account_id, typedJob.content_item_id, typedJob.platform);
 
   // Step 10: Call the adapter
   try {
@@ -312,6 +312,7 @@ interface ContentVariantRow {
  */
 async function buildContentPayload(
   db: ReturnType<typeof createServiceSupabaseClient>,
+  accountId: string,
   contentItemId: string,
   platform: ProviderPlatform,
 ): Promise<ContentPayload> {
@@ -352,7 +353,7 @@ async function buildContentPayload(
     placement === 'story' ? 'story' : rawContentType;
 
   // Resolve media URLs -- sign via Supabase storage instead of passing raw paths
-  const resolved = await resolveMediaUrls({ mediaIds, placement });
+  const resolved = await resolveMediaUrls({ accountId, mediaIds, placement });
   if (resolved.failedCount > 0) {
     logger.warn('Some media URLs failed to sign', {
       contentItemId,

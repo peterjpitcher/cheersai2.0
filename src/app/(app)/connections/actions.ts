@@ -6,12 +6,13 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { ownsBrand, requireOwnerContext } from "@/lib/auth/roles";
+import { claimOAuthState } from "@/lib/connections/oauth-state";
 import { activeBrandHasGooglePosts } from "@/lib/connections/google-access";
 import { GOOGLE_CONNECT_MESSAGES } from "@/lib/connections/google-messages";
 import { activeBrandHasLinkedIn } from "@/lib/connections/linkedin-access";
 import { LINKEDIN_CONNECT_MESSAGES } from "@/lib/connections/linkedin-messages";
 import { evaluateConnectionMetadata } from "@/lib/connections/metadata";
-import { CONNECT_MESSAGES } from "@/lib/connections/messages";
+import { CONNECT_FINISH_MESSAGES, CONNECT_MESSAGES } from "@/lib/connections/messages";
 import { activeBrandHasPinterest } from "@/lib/connections/pinterest-access";
 import { PINTEREST_CONNECT_MESSAGES } from "@/lib/connections/pinterest-messages";
 import { buildOAuthRedirectUrl } from "@/lib/connections/oauth";
@@ -229,26 +230,21 @@ export async function completeOAuthConnect(
   // an owner of it (e.g. access revoked or role changed during the round-trip).
   const initiatingAccountId = state.account_id;
   if (!initiatingAccountId) {
-    return { success: false, error: "This connection is missing its brand. Please start it again." };
+    return { success: false, error: CONNECT_FINISH_MESSAGES.missingBrand };
   }
   if (!ownsBrand(ctx, initiatingAccountId)) {
-    return { success: false, error: "You no longer have owner access to the brand that started this connection." };
+    return { success: false, error: CONNECT_FINISH_MESSAGES.notOwner };
   }
   const accountId = initiatingAccountId;
   const forceChoice = state.redirect_to === PAGE_CHOICE_PATH;
 
-  // 2. Mark state as used before proceeding (prevents replay)
-  const { error: markError } = await supabase
-    .from("oauth_states")
-    .update({ used_at: new Date().toISOString() })
-    .eq("id", state.id)
-    .eq("account_id", accountId)
-    .eq("created_by", ctx.user.id);
-
-  if (markError) {
-    logger.error("could not mark the OAuth state used", toLoggableError(markError), { stateId: state.id, accountId, provider });
+  // 2. Use the state before proceeding, only if nobody else has (prevents replay)
+  const claim = await claimOAuthState(supabase, { id: state.id, accountId, userId: ctx.user.id });
+  if (claim.status === "error") {
+    logger.error("could not mark the OAuth state used", toLoggableError(claim.error), { stateId: state.id, accountId, provider });
     return { success: false, error: FINISH_FAILED_ERROR };
   }
+  if (claim.status === "used") return { success: false, error: INVALID_STATE_ERROR };
 
   // 3. Exchange the auth code for a user token and list the Pages it manages.
   //    Meta's own error text (already token-redacted) goes to the log, not the owner.
@@ -268,7 +264,7 @@ export async function completeOAuthConnect(
     connections = await loadBrandConnections(supabase, accountId);
   } catch (error) {
     logger.error("could not load connections to choose a Page", toLoggableError(error), { accountId, provider });
-    return { success: false, error: "We could not check this brand's connections. Please try again." };
+    return { success: false, error: CONNECT_FINISH_MESSAGES.checkFailed };
   }
 
   const own = connections[provider];
@@ -305,7 +301,7 @@ export async function completeOAuthConnect(
       return { success: true, pageChoice };
     } catch (error) {
       logger.error("could not store the Page choice", toLoggableError(error), { accountId, provider });
-      return { success: false, error: "We could not save your list of Pages. Please try again." };
+      return { success: false, error: CONNECT_FINISH_MESSAGES.pagesSaveFailed };
     }
   }
 

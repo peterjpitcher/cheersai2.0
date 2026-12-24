@@ -22,6 +22,7 @@ import {
   PINTEREST_PROVIDER,
 } from "@/lib/connections/pinterest-messages";
 import { PAGE_CHOICE_PATH } from "@/lib/connections/page-choice";
+import { toastCodeFor } from "@/lib/connections/toast-messages";
 import { createLogger } from "@/lib/logging";
 import { toLoggableError } from "@/lib/logging/to-error";
 import { createServiceSupabaseClient } from "@/lib/supabase/service";
@@ -213,7 +214,8 @@ async function markOAuthStateFailed(state: string, provider: string, reason: str
 function redirectToConnections(base: string, params: Record<string, string>) {
   const redirectUrl = new URL("/connections", base);
   for (const [key, value] of Object.entries(params)) {
-    redirectUrl.searchParams.set(key, value);
+    // Words never travel in the address: only a code from the fixed list.
+    redirectUrl.searchParams.set(key, key === "message" ? toastCodeFor(value) : value);
   }
   return NextResponse.redirect(redirectUrl);
 }

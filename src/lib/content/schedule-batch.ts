@@ -300,8 +300,8 @@ export async function scheduleContentBatch(
 
   // Trust boundary: media ids arrive from the client and are written straight
   // into content_variants.media_ids, which the service-role publish worker
-  // later resolves with no account filter. Verify ownership here, before any
-  // write, so another account's asset can never be published from this one.
+  // later resolves. Verify ownership here, before any write, so another
+  // account's asset is refused now rather than missing when the post is sent.
   const submittedMediaIds = Array.from(
     new Set(slotCopies.flatMap((slot) => slot.mediaIds ?? selectedMediaIds)),
   );
@@ -386,6 +386,7 @@ export async function scheduleContentBatch(
     const { data: storyAssets, error: storyAssetsError } = await supabase
       .from('media_assets')
       .select('id, media_type, derived_variants')
+      .eq('account_id', accountId)
       .in('id', storyMediaIds)
       .returns<Array<{
         id: string;

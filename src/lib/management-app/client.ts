@@ -1,3 +1,5 @@
+import { checkManagementBaseUrl, MANAGEMENT_BASE_URL_NOT_ALLOWED_MESSAGE } from "./base-url";
+
 export type ManagementApiErrorCode =
   | "UNAUTHORIZED"
   | "FORBIDDEN"
@@ -504,7 +506,7 @@ async function requestManagementData<T>(
     body?: unknown;
   },
 ): Promise<T> {
-  const baseUrl = normalizeBaseUrl(config.baseUrl);
+  const baseUrl = allowedBaseUrl(config.baseUrl);
   const apiKey = config.apiKey?.trim();
   if (!apiKey) {
     throw new ManagementApiError("UNAUTHORIZED", "Management API key is missing.");
@@ -528,6 +530,8 @@ async function requestManagementData<T>(
       },
       body: method === "POST" ? JSON.stringify(options?.body ?? {}) : undefined,
       cache: "no-store",
+      // A redirect would carry the key to an address that was never checked.
+      redirect: "error",
       signal: controller.signal,
     });
 
@@ -609,12 +613,13 @@ function mapHttpError(status: number, upstreamMessage?: string | null): Manageme
   );
 }
 
-function normalizeBaseUrl(value: string): string {
-  const trimmed = value.trim().replace(/\/+$/, "");
-  if (!/^https?:\/\//i.test(trimmed)) {
-    throw new ManagementApiError("INVALID_RESPONSE", "Management base URL must include http(s) protocol.");
+/** Every request carries the API key, so the address is checked here, whatever the caller read it from. */
+function allowedBaseUrl(value: string): string {
+  const checked = checkManagementBaseUrl(value);
+  if (!checked) {
+    throw new ManagementApiError("INVALID_RESPONSE", MANAGEMENT_BASE_URL_NOT_ALLOWED_MESSAGE);
   }
-  return trimmed;
+  return checked.baseUrl;
 }
 
 function shapeEventListItem(value: unknown): ManagementEventListItem | null {

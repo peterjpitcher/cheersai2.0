@@ -1,8 +1,8 @@
 -- Check that a signed-in user (the `authenticated` role) cannot write to public.accounts
 -- (the accounts_member_writes_revoked migration; tasks/SPEC-accounts-member-writes-revoked.md).
 --
---   1. Catalogue: authenticated holds SELECT and nothing else on the table or any of its
---      columns; anon holds no write; service_role keeps SELECT, INSERT, UPDATE and DELETE.
+--   1. Catalogue: authenticated holds SELECT on some columns (the member_column_grants
+--      migration) and nothing else on the table or any of its columns; anon holds no write; service_role keeps SELECT, INSERT, UPDATE and DELETE.
 --   2. Ask the role itself: an INSERT, UPDATE and DELETE that touch no rows are each refused
 --      with "permission denied", and a SELECT still works.
 --
@@ -36,7 +36,7 @@ begin
       end if;
     end loop;
   end loop;
-  if not has_table_privilege('authenticated', 'public.accounts', 'SELECT') then
+  if not has_any_column_privilege('authenticated', 'public.accounts', 'SELECT') then
     raise exception 'authenticated cannot SELECT public.accounts (signed-in reads would break)';
   end if;
   foreach v_priv in array array['SELECT', 'INSERT', 'UPDATE', 'DELETE'] loop

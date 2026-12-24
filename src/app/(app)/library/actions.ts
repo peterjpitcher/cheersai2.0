@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
 
 import { buildMediaFileName, generateMediaNameAndTags, MAX_MEDIA_TAGS } from "@/lib/ai/media-tagging";
 import { requireAuthContext } from "@/lib/auth/server";
@@ -147,31 +148,44 @@ export async function requestMediaUpload(input: RequestUploadInput) {
   } satisfies RequestUploadResult;
 }
 
-interface FinaliseUploadInput {
-  assetId: string;
-  fileName: string;
-  mimeType: string;
-  size: number;
-  storagePath: string;
-  derivedVariants?: Record<string, string>;
-  aspectClass?: "square" | "story" | "landscape";
-  tags?: string[];
-}
+const finaliseUploadSchema = z.object({
+  assetId: z.string().uuid(),
+  fileName: z.string().min(1).max(512),
+  // A browser can report no type for a file, which is treated as an image.
+  mimeType: z.string().max(255).regex(/^$|^(image|video)\//),
+  size: z.number().int().nonnegative().max(1024 * 1024 * 1024),
+  storagePath: z.string().min(1).max(1024),
+  // Only which sizes were uploaded is taken from this. The paths are built here.
+  derivedVariants: z.record(z.string().max(32), z.string().max(1024)).optional(),
+  aspectClass: z.enum(["square", "story", "landscape"]).optional(),
+  tags: z.array(z.string().max(200)).max(200).optional(),
+});
+
+type FinaliseUploadInput = z.infer<typeof finaliseUploadSchema>;
+
+const UPLOAD_REFUSED = "That upload could not be saved. Please upload the file again.";
 
 export async function finaliseMediaUpload(input: FinaliseUploadInput) {
   const { accountId, features } = await requireEntitledContext('create');
   const supabase = createServiceSupabaseClient();
 
-  if (!input.storagePath.startsWith(`${accountId}/`)) {
+  const parsed = finaliseUploadSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new Error(UPLOAD_REFUSED);
+  }
+  const upload = parsed.data;
+
+  if (!isBrandUploadPath(upload.storagePath, accountId, upload.assetId)) {
     throw new Error("Storage path does not belong to the authenticated account");
   }
 
-  const mediaType = deriveMediaType(input.mimeType);
+  const mediaType = deriveMediaType(upload.mimeType);
   const nowIso = new Date().toISOString();
 
-  const derivedVariants = normaliseDerivedVariants({
-    storagePath: input.storagePath,
-    derived: input.derivedVariants ?? {},
+  const derivedVariants = buildDerivedVariants({
+    assetId: upload.assetId,
+    storagePath: upload.storagePath,
+    uploaded: upload.derivedVariants ?? {},
     allowPin: features?.pinterest === true,
   });
 
@@ -180,47 +194,62 @@ export async function finaliseMediaUpload(input: FinaliseUploadInput) {
 
   const processedStatus: MediaAssetSummary["processedStatus"] =
     mediaType === "image" ? (hasImageDerivatives ? "ready" : "failed") : "ready";
-  const tags = normaliseTags(input.tags);
+  const tags = normaliseTags(upload.tags);
 
-  await supabase
-    .from("media_assets")
-    .upsert(
-      {
-        id: input.assetId,
-        account_id: accountId,
-        storage_path: input.storagePath,
-        file_name: input.fileName,
-        media_type: mediaType,
-        mime_type: input.mimeType,
-        size_bytes: input.size,
-        tags,
-        processed_status: processedStatus,
-        processed_at: processedStatus === "ready" ? nowIso : null,
-        derived_variants: derivedVariants,
-        ...(input.aspectClass ? { aspect_class: input.aspectClass } : {}),
-      },
-      { onConflict: "id" },
-    )
-    .throwOnError();
+  // Both tables are checked before either is written: media belongs to one brand.
+  const [assetOwner, libraryOwner] = await Promise.all([
+    findRowOwner(supabase, "media_assets", upload.assetId),
+    findRowOwner(supabase, "media_library", upload.assetId),
+  ]);
+  if (assetOwner.error) {
+    throw assetOwner.error;
+  }
+  if (isAnotherBrands(assetOwner, accountId) || isAnotherBrands(libraryOwner, accountId)) {
+    throw new Error(UPLOAD_REFUSED);
+  }
 
-  // Sync to media_library so v2 content_media_attachments FK is satisfied
+  await writeBrandRow({
+    supabase,
+    table: "media_assets",
+    accountId,
+    id: upload.assetId,
+    exists: assetOwner.accountId !== null,
+    values: {
+      storage_path: upload.storagePath,
+      file_name: upload.fileName,
+      media_type: mediaType,
+      mime_type: upload.mimeType,
+      size_bytes: upload.size,
+      tags,
+      processed_status: processedStatus,
+      processed_at: processedStatus === "ready" ? nowIso : null,
+      derived_variants: derivedVariants,
+      ...(upload.aspectClass ? { aspect_class: upload.aspectClass } : {}),
+    },
+  });
+
+  // Sync to media_library so v2 content_media_attachments FK is satisfied.
+  // Non-blocking (the table may not exist yet), but never silent.
   try {
-    await supabase
-      .from("media_library")
-      .upsert(
-        {
-          id: input.assetId,
-          account_id: accountId,
-          file_name: input.fileName,
-          file_url: input.storagePath,
-          file_type: input.mimeType,
-          file_size_bytes: input.size,
-          tags,
-        },
-        { onConflict: "id" },
-      );
-  } catch {
-    // media_library sync is non-blocking — table may not exist yet
+    if (libraryOwner.error) {
+      throw libraryOwner.error;
+    }
+    await writeBrandRow({
+      supabase,
+      table: "media_library",
+      accountId,
+      id: upload.assetId,
+      exists: libraryOwner.accountId !== null,
+      values: {
+        file_name: upload.fileName,
+        file_url: upload.storagePath,
+        file_type: upload.mimeType,
+        file_size_bytes: upload.size,
+        tags,
+      },
+    });
+  } catch (error) {
+    console.error("[library] media_library sync failed", { assetId: upload.assetId, error });
   }
 
   const { data: assetRow } = await supabase
@@ -228,7 +257,7 @@ export async function finaliseMediaUpload(input: FinaliseUploadInput) {
     .select(
       "id, file_name, media_type, tags, uploaded_at, size_bytes, storage_path, processed_status, processed_at, derived_variants, aspect_class",
     )
-    .eq("id", input.assetId)
+    .eq("id", upload.assetId)
     .eq("account_id", accountId)
     .maybeSingle();
 
@@ -255,27 +284,98 @@ export async function finaliseMediaUpload(input: FinaliseUploadInput) {
   return mapToSummary(assetRow, previewUrl, previewShape, storyPreviewUrl);
 }
 
-function normaliseDerivedVariants({
+/** A new upload is one file directly inside the brand's own folder for that asset. */
+function isBrandUploadPath(storagePath: string, accountId: string, assetId: string) {
+  const prefix = `${accountId}/${assetId}/`;
+  if (!storagePath.startsWith(prefix) || storagePath.includes("..")) return false;
+  const fileName = storagePath.slice(prefix.length);
+  return fileName.length > 0 && fileName !== "." && !/[/\\]/.test(fileName);
+}
+
+const DERIVATIVE_KEYS: readonly DerivativeKey[] = ["square", "story", "landscape", "pin"];
+
+function buildDerivedVariants({
+  assetId,
   storagePath,
-  derived,
+  uploaded,
   allowPin,
 }: {
+  assetId: string;
   storagePath: string;
-  derived: Record<string, string>;
+  uploaded: Record<string, string>;
   allowPin: boolean;
 }) {
   const result: Record<string, string> = {
     original: storagePath,
   };
 
-  for (const [key, value] of Object.entries(derived)) {
+  for (const key of DERIVATIVE_KEYS) {
     if (key === "pin" && !allowPin) continue;
-    if (typeof value === "string" && value.length) {
-      result[key] = value;
+    if (uploaded[key]) {
+      result[key] = `derived/${assetId}/${key}.jpg`;
     }
   }
 
   return result;
+}
+
+type BrandMediaTable = "media_assets" | "media_library";
+
+interface RowOwner {
+  /** The brand holding this id, or null when no row has it. */
+  accountId: string | null;
+  error: unknown;
+}
+
+// Deliberately not filtered by brand: the question is who holds the id.
+async function findRowOwner(supabase: SupabaseClient, table: BrandMediaTable, id: string): Promise<RowOwner> {
+  const { data, error } = await supabase
+    .from(table)
+    .select("account_id")
+    .eq("id", id)
+    .maybeSingle<{ account_id: string }>();
+  return { accountId: data?.account_id ?? null, error };
+}
+
+function isAnotherBrands(owner: RowOwner, accountId: string) {
+  return owner.accountId !== null && owner.accountId !== accountId;
+}
+
+/**
+ * Insert a new media row, or update this brand's own one. Never an upsert on id
+ * alone: an update is filtered by brand, so a row that appeared under another
+ * brand in the meantime is left untouched and the write is refused.
+ */
+async function writeBrandRow({
+  supabase,
+  table,
+  accountId,
+  id,
+  exists,
+  values,
+}: {
+  supabase: SupabaseClient;
+  table: BrandMediaTable;
+  accountId: string;
+  id: string;
+  exists: boolean;
+  values: Record<string, unknown>;
+}) {
+  if (!exists) {
+    const { error } = await supabase.from(table).insert({ id, account_id: accountId, ...values });
+    if (!error) return;
+    // 23505: another request inserted this id first.
+    if (error.code !== "23505") throw error;
+  }
+
+  const { data, error } = await supabase
+    .from(table)
+    .update(values)
+    .eq("id", id)
+    .eq("account_id", accountId)
+    .select("id");
+  if (error) throw error;
+  if (!data?.length) throw new Error(UPLOAD_REFUSED);
 }
 
 interface UpdateMediaAssetInput {
@@ -700,22 +800,28 @@ async function syncReplacementAssetToMediaLibrary({
   accountId: string;
   asset: ReplacementMediaAssetRow;
 }) {
-  await runMutation(
-    supabase
-      .from("media_library")
-      .upsert(
-        {
-          id: asset.id,
-          account_id: accountId,
-          file_name: asset.file_name,
-          file_url: asset.storage_path,
-          file_type: asset.mime_type ?? "image/jpeg",
-          file_size_bytes: asset.size_bytes,
-          tags: normaliseTags(asset.tags),
-        },
-        { onConflict: "id" },
-      ),
-  );
+  const owner = await findRowOwner(supabase, "media_library", asset.id);
+  if (owner.error) {
+    throw owner.error;
+  }
+  if (isAnotherBrands(owner, accountId)) {
+    throw new Error("Replacement media was not found for this account.");
+  }
+
+  await writeBrandRow({
+    supabase,
+    table: "media_library",
+    accountId,
+    id: asset.id,
+    exists: owner.accountId !== null,
+    values: {
+      file_name: asset.file_name,
+      file_url: asset.storage_path,
+      file_type: asset.mime_type ?? "image/jpeg",
+      file_size_bytes: asset.size_bytes,
+      tags: normaliseTags(asset.tags),
+    },
+  });
 }
 
 async function replaceContentVariantMediaIds({
@@ -1211,8 +1317,10 @@ function sanitiseFileName(fileName: string, fallbackId: string) {
   const cleaned = fileName
     .toLowerCase()
     .replace(/[^a-z0-9.]+/g, "-")
+    // Finalising refuses ".." in a path, so never issue one.
+    .replace(/\.{2,}/g, ".")
     .replace(/^-+|-+$/g, "");
-  return cleaned || `${fallbackId}`;
+  return cleaned && cleaned !== "." ? cleaned : `${fallbackId}`;
 }
 
 function deriveMediaType(mime: string): MediaType {
@@ -1363,7 +1471,8 @@ export async function backfillMediaAspectClass(): Promise<{ updated: number; fai
       await supabase
         .from("media_assets")
         .update({ aspect_class: aspectClass })
-        .eq("id", asset.id);
+        .eq("id", asset.id)
+        .eq("account_id", accountId);
 
       updated++;
     } catch {

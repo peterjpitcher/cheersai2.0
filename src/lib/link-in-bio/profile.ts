@@ -1,4 +1,5 @@
 import { requireAuthContext } from "@/lib/auth/server";
+import { normaliseStoragePath } from "@/lib/library/data";
 import { isSchemaMissingError } from "@/lib/supabase/errors";
 
 import type {
@@ -13,6 +14,7 @@ import type {
   UpdateLinkInBioProfileInput,
   UpsertLinkInBioTileInput,
 } from "./types";
+import { assertValidInput, LinkInBioInputError, profileSchema, tileSchema } from "./validation";
 import { requireEntitledContext } from "@/lib/billing/entitlement-server";
 
 interface LinkInBioProfileRow {
@@ -142,8 +144,45 @@ export async function getLinkInBioProfileWithTiles(): Promise<LinkInBioProfileWi
   }
 }
 
+type EntitledSupabase = Awaited<ReturnType<typeof requireEntitledContext>>["supabase"];
+
+/** Every image saved on a page must be in the brand's own library. Refuses if that cannot be checked. */
+async function assertOwnMedia(supabase: EntitledSupabase, accountId: string, assetId: string | null | undefined) {
+  if (!assetId) return;
+
+  const { data, error } = await supabase
+    .from("media_assets")
+    .select("id")
+    .eq("id", assetId)
+    .eq("account_id", accountId)
+    .maybeSingle<{ id: string }>();
+
+  if (error) {
+    console.error("[link-in-bio] could not check media ownership:", error);
+    throw new LinkInBioInputError("We could not check that image just now, so nothing was saved. Please try again.");
+  }
+  if (!data) {
+    throw new LinkInBioInputError("That image is not in your library. Choose another one and save again.");
+  }
+}
+
+/** A logo is an https link, or a file in the brand's own storage folder. */
+function assertOwnLogo(accountId: string, logoUrl: string | null | undefined) {
+  const value = logoUrl?.trim();
+  if (!value || /^https:\/\//i.test(value)) return;
+
+  const path = normaliseStoragePath(value);
+  if (!path.startsWith(`${accountId}/`) || path.includes("..")) {
+    throw new LinkInBioInputError("That logo cannot be used. Upload it again and save.");
+  }
+}
+
 export async function upsertLinkInBioProfile(input: UpdateLinkInBioProfileInput) {
   const { supabase, accountId } = await requireEntitledContext('create');
+
+  assertValidInput(profileSchema, input);
+  assertOwnLogo(accountId, input.logoUrl);
+  await assertOwnMedia(supabase, accountId, input.heroMediaId);
 
   const payload: Partial<LinkInBioProfileRow> & { account_id: string; slug: string; updated_at: string } = {
     account_id: accountId,
@@ -186,6 +225,10 @@ export async function upsertLinkInBioProfile(input: UpdateLinkInBioProfileInput)
 
 export async function createLinkInBioTile(input: UpsertLinkInBioTileInput) {
   const { supabase, accountId } = await requireEntitledContext('create');
+
+  // A new tile has no id yet; the editor may send it as undefined or empty.
+  assertValidInput(tileSchema, { ...input, id: input.id || undefined });
+  await assertOwnMedia(supabase, accountId, input.mediaAssetId);
 
   const { data: maxRow, error: maxError } = await supabase
     .from("link_in_bio_tiles")
@@ -234,6 +277,9 @@ export async function createLinkInBioTile(input: UpsertLinkInBioTileInput) {
 
 export async function updateLinkInBioTile(tileId: string, input: UpsertLinkInBioTileInput) {
   const { supabase, accountId } = await requireEntitledContext('create');
+
+  assertValidInput(tileSchema, { ...input, id: tileId });
+  await assertOwnMedia(supabase, accountId, input.mediaAssetId);
 
   const payload: Partial<LinkInBioTileRow> = {
     title: input.title,

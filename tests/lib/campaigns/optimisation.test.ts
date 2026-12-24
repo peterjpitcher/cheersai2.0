@@ -1042,14 +1042,32 @@ describe('runMetaCampaignOptimisation action recording', () => {
     }
   });
 
+  it('stops the run and sends no key when the management address is not allowed', async () => {
+    const harness = optimisationRunHarness({
+      campaigns: [campaign({ source_id: validManagementConversion.event_id, source_type: 'event' })],
+      managementConnection: { base_url: 'https://elsewhere.example', api_key: 'test-only', enabled: true },
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await expect(runMetaCampaignOptimisation({ accountId: 'account-1', supabase: harness.supabase })).rejects.toThrow('address is not allowed');
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(harness.runUpdates).toEqual([expect.objectContaining({ status: 'failed' })]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('accepts valid conversion rows from the management contract', async () => {
     const harness = optimisationRunHarness({
       campaigns: [campaign({ source_id: validManagementConversion.event_id, source_type: 'event' })],
       managementConnection: { base_url: 'https://management.example.com', api_key: 'test-only', enabled: true },
     });
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ success: true, data: { conversions: [validManagementConversion] } })));
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => Response.json({ success: true, data: { conversions: [validManagementConversion] } }));
+    vi.stubGlobal('fetch', fetchMock);
     try {
       await runMetaCampaignOptimisation({ accountId: 'account-1', supabase: harness.supabase });
+      expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: 'error' });
       expect(harness.runUpdates).toEqual([expect.objectContaining({ status: 'completed' })]);
     } finally {
       vi.unstubAllGlobals();

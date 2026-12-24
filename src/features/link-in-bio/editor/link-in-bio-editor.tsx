@@ -38,12 +38,20 @@ export function LinkInBioEditor() {
     setDraftProfile(data);
   }, []);
 
+  const [saveError, setSaveError] = useState<string | null>(null);
+
   // Auto-save profile changes with 2s debounce (D-06)
   const { saveState } = useAutoSave(
     draftProfile,
     async (data) => {
       if (!data || !data.slug) return;
-      await saveProfile(data);
+      setSaveError(null);
+      const result = await saveProfile(data);
+      if (result.error) {
+        setSaveError(result.error);
+        // Thrown so the auto-save shows a failure and never "Saved".
+        throw new Error(result.error);
+      }
     },
     2000,
   );
@@ -152,7 +160,7 @@ export function LinkInBioEditor() {
     }
   }, []);
 
-  const saveLabel = SAVE_STATE_LABELS[saveState];
+  const saveLabel = saveState === 'error' && saveError ? `Not saved. ${saveError}` : SAVE_STATE_LABELS[saveState];
 
   if (isLoading) {
     return (

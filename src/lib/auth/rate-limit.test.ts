@@ -151,6 +151,9 @@ describe('checkAuthRateLimit: allow, block, reset', () => {
       owner_data_export_attempt: [{ scope: 'account', limit: 10, windowSeconds: 86400 }],
       venue_closure_lock: [{ scope: 'account', limit: 1, windowSeconds: 60 }],
       venue_closure_attempt: [{ scope: 'account', limit: 5, windowSeconds: 86400 }],
+      tournament_feed: [{ scope: 'ip', limit: 600, windowSeconds: 60 }],
+      booking_key_failure: [{ scope: 'ip', limit: 20, windowSeconds: 60 }],
+      link_in_bio_tracking: [{ scope: 'ip', limit: 60, windowSeconds: 60 }],
     });
   });
 });

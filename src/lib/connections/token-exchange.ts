@@ -3,6 +3,7 @@ import { getMetaGraphApiBase } from "@/lib/meta/graph";
 import { redactMetaAccessTokens } from "@/lib/meta/redact";
 import type { Provider } from "@/lib/connections/oauth";
 import { toManagedPage, type ManagedPage } from "@/lib/connections/page-selection";
+import { CONNECT_FINISH_MESSAGES } from "@/lib/connections/messages";
 
 const SITE_URL = env.client.NEXT_PUBLIC_SITE_URL.replace(/\/$/, "");
 const GRAPH_BASE = getMetaGraphApiBase();
@@ -98,7 +99,7 @@ export function buildPageConnection(
 ): ProviderTokenExchange {
   if (provider === "facebook") {
     if (!page.accessToken) {
-      throw new Error("Facebook did not give CheersAI permission to post to this Page. Please click Connect again and allow posting when Facebook asks.");
+      throw new Error(CONNECT_FINISH_MESSAGES.noFacebookPostPermission);
     }
 
     const metadata: Record<string, unknown> = { pageId: page.id };
@@ -118,10 +119,10 @@ export function buildPageConnection(
 
   const instagram = page.instagram;
   if (!instagram) {
-    throw new Error("No Instagram Business Account is linked to the selected Facebook Page.");
+    throw new Error(CONNECT_FINISH_MESSAGES.noInstagramAccount);
   }
   if (!page.accessToken) {
-    throw new Error("Facebook did not give CheersAI permission to post to Instagram for this Page. Please click Connect again and allow posting when Facebook asks.");
+    throw new Error(CONNECT_FINISH_MESSAGES.noInstagramPostPermission);
   }
 
   const metadata: Record<string, unknown> = { pageId: page.id, igBusinessId: instagram.id };

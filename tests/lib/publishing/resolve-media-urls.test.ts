@@ -23,7 +23,7 @@ describe('resolveMediaUrls', () => {
   });
 
   it('should return empty arrays when no mediaIds provided', async () => {
-    const result = await resolveMediaUrls({ mediaIds: [] });
+    const result = await resolveMediaUrls({ accountId: 'account-1', mediaIds: [] });
     expect(result).toEqual({ signedUrls: [], failedCount: 0 });
     expect(mockFrom).not.toHaveBeenCalled();
   });
@@ -36,6 +36,7 @@ describe('resolveMediaUrls', () => {
 
     mockFrom.mockReturnValue({
       select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnThis(),
         in: vi.fn().mockResolvedValue({ data: mockAssets, error: null }),
       }),
     });
@@ -50,7 +51,7 @@ describe('resolveMediaUrls', () => {
       }),
     });
 
-    const result = await resolveMediaUrls({ mediaIds: ['asset-1', 'asset-2'] });
+    const result = await resolveMediaUrls({ accountId: 'account-1', mediaIds: ['asset-1', 'asset-2'] });
 
     expect(result.signedUrls).toEqual([
       'https://signed.example.com/photo1',
@@ -71,6 +72,7 @@ describe('resolveMediaUrls', () => {
 
     mockFrom.mockReturnValue({
       select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnThis(),
         in: vi.fn().mockResolvedValue({ data: mockAssets, error: null }),
       }),
     });
@@ -84,7 +86,7 @@ describe('resolveMediaUrls', () => {
       }),
     });
 
-    const result = await resolveMediaUrls({ mediaIds: ['asset-1'], placement: 'story' });
+    const result = await resolveMediaUrls({ accountId: 'account-1', mediaIds: ['asset-1'], placement: 'story' });
 
     expect(result.signedUrls).toHaveLength(1);
     expect(result.signedUrls[0]).toContain('photo1-story.jpg');
@@ -101,6 +103,7 @@ describe('resolveMediaUrls', () => {
 
     mockFrom.mockReturnValue({
       select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnThis(),
         in: vi.fn().mockResolvedValue({ data: mockAssets, error: null }),
       }),
     });
@@ -114,7 +117,7 @@ describe('resolveMediaUrls', () => {
       }),
     });
 
-    const result = await resolveMediaUrls({ mediaIds: ['asset-1'], placement: 'feed' });
+    const result = await resolveMediaUrls({ accountId: 'account-1', mediaIds: ['asset-1'], placement: 'feed' });
 
     expect(result.signedUrls).toHaveLength(1);
     expect(result.signedUrls[0]).toContain('photo1-feed.jpg');
@@ -131,6 +134,7 @@ describe('resolveMediaUrls', () => {
 
     mockFrom.mockReturnValue({
       select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnThis(),
         in: vi.fn().mockResolvedValue({ data: mockAssets, error: null }),
       }),
     });
@@ -144,7 +148,7 @@ describe('resolveMediaUrls', () => {
       }),
     });
 
-    const result = await resolveMediaUrls({ mediaIds: ['asset-1'], placement: 'feed' });
+    const result = await resolveMediaUrls({ accountId: 'account-1', mediaIds: ['asset-1'], placement: 'feed' });
 
     expect(result.signedUrls).toHaveLength(1);
     expect(result.signedUrls[0]).toContain('photo1-banner.jpg');
@@ -157,6 +161,7 @@ describe('resolveMediaUrls', () => {
 
     mockFrom.mockReturnValue({
       select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnThis(),
         in: vi.fn().mockResolvedValue({ data: mockAssets, error: null }),
       }),
     });
@@ -168,7 +173,7 @@ describe('resolveMediaUrls', () => {
 
     mockStorageFrom.mockReturnValue({ createSignedUrls: createSignedUrlsFn });
 
-    await resolveMediaUrls({ mediaIds: ['asset-1'] });
+    await resolveMediaUrls({ accountId: 'account-1', mediaIds: ['asset-1'] });
 
     // Should have stripped 'media/' prefix before signing
     expect(createSignedUrlsFn).toHaveBeenCalledWith(
@@ -180,11 +185,12 @@ describe('resolveMediaUrls', () => {
   it('should count failed assets when media_assets query fails', async () => {
     mockFrom.mockReturnValue({
       select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnThis(),
         in: vi.fn().mockResolvedValue({ data: null, error: { message: 'DB error' } }),
       }),
     });
 
-    const result = await resolveMediaUrls({ mediaIds: ['asset-1', 'asset-2'] });
+    const result = await resolveMediaUrls({ accountId: 'account-1', mediaIds: ['asset-1', 'asset-2'] });
 
     expect(result.signedUrls).toEqual([]);
     expect(result.failedCount).toBe(2);
@@ -197,6 +203,7 @@ describe('resolveMediaUrls', () => {
 
     mockFrom.mockReturnValue({
       select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnThis(),
         in: vi.fn().mockResolvedValue({ data: mockAssets, error: null }),
       }),
     });
@@ -208,7 +215,7 @@ describe('resolveMediaUrls', () => {
       }),
     });
 
-    const result = await resolveMediaUrls({ mediaIds: ['asset-1'] });
+    const result = await resolveMediaUrls({ accountId: 'account-1', mediaIds: ['asset-1'] });
 
     expect(result.signedUrls).toEqual([]);
     expect(result.failedCount).toBe(1);
@@ -223,6 +230,7 @@ describe('resolveMediaUrls', () => {
 
     mockFrom.mockReturnValue({
       select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnThis(),
         in: vi.fn().mockResolvedValue({ data: mockAssets, error: null }),
       }),
     });
@@ -237,7 +245,7 @@ describe('resolveMediaUrls', () => {
     });
 
     // Request in a specific order
-    const result = await resolveMediaUrls({ mediaIds: ['asset-1', 'asset-2', 'asset-3'] });
+    const result = await resolveMediaUrls({ accountId: 'account-1', mediaIds: ['asset-1', 'asset-2', 'asset-3'] });
 
     expect(result.signedUrls).toEqual([
       'https://signed/uploads/a.jpg',

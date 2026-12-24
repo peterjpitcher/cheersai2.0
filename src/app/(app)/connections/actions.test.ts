@@ -465,6 +465,19 @@ describe('completeOAuthConnect', () => {
     expect(mockExchangeCodeForUserToken).not.toHaveBeenCalled();
   });
 
+  it('lets only one of two callbacks carrying the same state go ahead', async () => {
+    seedState();
+    mockFetchManagedPages.mockResolvedValue([page('1')]);
+
+    const results = await Promise.all([
+      completeOAuthConnect('facebook', 'code', 'valid-state'),
+      completeOAuthConnect('facebook', 'code', 'valid-state'),
+    ]);
+
+    expect(results.filter((result) => result.success)).toHaveLength(1);
+    expect(mockExchangeCodeForUserToken).toHaveBeenCalledTimes(1);
+  });
+
   it('should return error for expired state', async () => {
     seedState({ expires_at: new Date(Date.now() - 1000).toISOString() });
 

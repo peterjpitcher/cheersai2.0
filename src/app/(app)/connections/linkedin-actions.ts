@@ -29,7 +29,7 @@ import {
   type LinkedInAdministeredPages,
 } from '@/lib/connections/linkedin-organisations';
 import { saveLinkedInConnection } from '@/lib/connections/linkedin-persist';
-import { CONNECT_MESSAGES } from '@/lib/connections/messages';
+import { CONNECT_FINISH_MESSAGES, CONNECT_MESSAGES } from '@/lib/connections/messages';
 import { createLogger } from '@/lib/logging';
 import { toLoggableError } from '@/lib/logging/to-error';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
@@ -109,9 +109,9 @@ export async function completeLinkedInConnect(
   }
 
   const accountId = oauthState.account_id;
-  if (!accountId) return { success: false, error: 'This connection is missing its brand. Please start it again.' };
+  if (!accountId) return { success: false, error: CONNECT_FINISH_MESSAGES.missingBrand };
   if (!ownsBrand(ctx, accountId)) {
-    return { success: false, error: 'You no longer have owner access to the brand that started this connection.' };
+    return { success: false, error: CONNECT_FINISH_MESSAGES.notOwner };
   }
   const context = { accountId, provider: LINKEDIN_PROVIDER, userId: ctx.user.id };
 

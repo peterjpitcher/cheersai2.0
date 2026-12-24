@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
+import { clientIpFromHeaders, consumeAuthRateLimit } from '@/lib/auth/rate-limit';
 import { forwardBookingConversionToMetaCapi } from '@/lib/meta/conversions-api';
-import { validateSecret } from '@/lib/security/signing';
+import { hashIngestSecret, validateSecret } from '@/lib/security/signing';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 
 export const dynamic = 'force-dynamic';
@@ -106,6 +107,29 @@ function withKnownValuesOnly(columns: Record<string, string | number | null>) {
   return Object.fromEntries(Object.entries(columns).filter(([, value]) => value !== null));
 }
 
+/**
+ * A wrong key. Only these are counted, per address, so an accepted booking is
+ * never limited. Either way the request is refused, so a limiter failure is only
+ * logged.
+ */
+async function refuseKey(request: Request) {
+  try {
+    const decision = await consumeAuthRateLimit('booking_key_failure', {
+      email: '',
+      ip: clientIpFromHeaders(request.headers),
+    });
+    if (decision.status === 'limited') {
+      return jsonNoStore(
+        { error: 'Too many attempts.' },
+        { status: 429, headers: { 'Retry-After': String(decision.retryAfterSeconds) } },
+      );
+    }
+  } catch (error) {
+    console.error('[booking-conversions] Failed-key limiter unavailable', error);
+  }
+  return jsonNoStore({ error: 'Unauthorized' }, { status: 401 });
+}
+
 export async function POST(request: Request) {
   const suppliedSecret = normaliseAuthHeader(request.headers.get('authorization'));
   if (!suppliedSecret) {
@@ -128,16 +152,21 @@ export async function POST(request: Request) {
 
   // 2. Per-brand ingest key -> the owning brand.
   if (!accountId) {
-    const { data: brand } = await supabase
+    const { data: brand, error: lookupError } = await supabase
       .from('accounts')
       .select('id')
-      .eq('booking_ingest_secret', suppliedSecret)
+      .eq('booking_ingest_secret_hash', hashIngestSecret(suppliedSecret))
       .maybeSingle<{ id: string }>();
+    // A failed lookup is our fault, not a wrong key: the sender should try again.
+    if (lookupError) {
+      console.error('[booking-conversions] Ingest key lookup failed', lookupError);
+      return jsonNoStore({ error: 'Could not check the booking key. Please try again.' }, { status: 503 });
+    }
     if (brand) accountId = brand.id;
   }
 
   if (!accountId) {
-    return jsonNoStore({ error: 'Unauthorized' }, { status: 401 });
+    return refuseKey(request);
   }
 
   let parsedPayload: z.infer<typeof payloadSchema>;

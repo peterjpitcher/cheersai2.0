@@ -99,3 +99,7 @@ vi.mock("@/features/marketing/orange-jelly-credit", async () => {
             actual.OrangeJellyCreditLine({ credit: FALLBACK_CREDIT, ...props }),
     };
 });
+
+// Management connection tests use made-up hosts; the app allows only its own origin and these.
+process.env.MANAGEMENT_APP_ALLOWED_ORIGINS =
+  'https://management.example.com,https://management.example.test,https://management.example';

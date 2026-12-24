@@ -129,6 +129,7 @@ Route that exists but is not in `vercel.json`: `/api/cron/publish` (a 410 tombst
 | `VERCEL_ENV` | Set by Vercel (`production`, `preview`, `development`); billing refuses a test-mode Stripe key when it is `production`; self-serve sign-up refuses every request when it is `preview` |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile on `/signup`, checked by the server (`src/lib/signup/turnstile.ts`). Required in production builds: Production has the real keys for `cheers.orangejelly.co.uk`, Preview Cloudflare's always-pass test keys (`1x00000000000000000000AA`, `1x0000000000000000000000000000000AA`) |
 | `MANAGEMENT_ARTWORK_ORIGINS` | Allowed hosts for management-app artwork fetches |
+| `MANAGEMENT_APP_ALLOWED_ORIGINS` | Optional extra https origins for the management app connection (the default origin is always allowed) |
 | `ENABLE_CONNECTION_DIAGNOSTICS` | Verbose integration logging |
 | `FOOD_OPTIMISATION_ENABLED`, `FOOD_AUTO_MATERIALISE_ENABLED`, `NEXT_PUBLIC_ENABLE_FOOD_BOOKING` | Feature flags, default off |
 

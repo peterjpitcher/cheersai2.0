@@ -157,6 +157,16 @@ describe('GET /api/oauth/facebook-ads/callback', () => {
     expect(db.rejected).toEqual([]);
   });
 
+  it('lets only one of two callbacks carrying the same state go ahead', async () => {
+    const responses = await Promise.all([GET(callbackRequest()), GET(callbackRequest())]);
+
+    expect(responses.map((response) => response.headers.get('location')).sort()).toEqual([
+      'https://cheers.test/connections?ads_error=state_already_used',
+      'https://cheers.test/connections?ads_step=select_account',
+    ]);
+    expect(mocks.storeMetaAdAccountToken).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses a login another signed-in user started, using nothing up and asking Meta nothing', async () => {
     mocks.getCurrentUser.mockResolvedValue({ id: OTHER_USER });
     const before = stateRow('state-1');

@@ -9,12 +9,16 @@ import crypto from 'node:crypto';
 /**
  * Generate a high-entropy, URL-safe ingest secret for per-brand webhooks.
  * 256 bits of entropy; the `bce_` prefix identifies it as a booking-conversion
- * ingest key. Stored plaintext in a service-role-only column and matched by the
- * webhook as a routing key (like an API key), so it must be shown to the owner
- * once at creation and never logged.
+ * ingest key. Only its hash is stored (hashIngestSecret), so it is shown once at
+ * creation and never logged.
  */
 export function generateIngestSecret(): string {
   return `bce_${crypto.randomBytes(32).toString('base64url')}`;
+}
+
+/** SHA-256 hex of an ingest key: what the database stores and matches. */
+export function hashIngestSecret(secret: string): string {
+  return crypto.createHash('sha256').update(secret, 'utf8').digest('hex');
 }
 
 /** Timing-safe comparison for webhook/cron secrets. Prevents timing attacks. */

@@ -87,7 +87,7 @@ export function PageChooser({ state }: PageChooserProps) {
         }
         setOutcome({ phase: "done" });
         const params = new URLSearchParams({ oauth: "success", provider: view.provider });
-        if (result.notice) params.set("message", result.notice);
+        if (result.noticeCode) params.set("message", result.noticeCode);
         router.replace(`/connections?${params.toString()}`);
       } catch {
         fail(GENERIC_ERROR);

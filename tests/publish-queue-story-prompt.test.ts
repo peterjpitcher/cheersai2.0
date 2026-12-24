@@ -205,6 +205,7 @@ function setUpScenario(options: ScenarioOptions) {
     // 10. Media bulk fetch (loadMedia)
     mockSupabase.from.mockReturnValueOnce({
         select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
         in: vi.fn().mockReturnThis(),
         returns: vi.fn().mockResolvedValue({
             data: [{ ...mediaRow, mime_type: "image/jpeg", processed_status: null }],

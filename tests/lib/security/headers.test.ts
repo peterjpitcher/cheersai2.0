@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { INDEXABLE_PATHS, INDEXABLE_SECTIONS } from '@/lib/security/headers';
 
@@ -97,6 +97,23 @@ describe('security headers', () => {
     expect(directive('connect-src')).not.toContain('cloudflare');
     expect(directive('default-src')).toBe("default-src 'self'");
     expect(csp.match(/cloudflare/g)).toHaveLength(2);
+  });
+
+  it('allow eval in the development server only, and close object, base and form targets', async () => {
+    for (const [mode, allowed] of [['production', false], ['test', false], ['development', true]] as const) {
+      vi.stubEnv('NODE_ENV', mode);
+      vi.resetModules();
+      const { securityHeaders } = await import('@/lib/security/headers');
+      const csp = securityHeaders[0]?.headers.find((header) => header.key === 'Content-Security-Policy')?.value ?? '';
+      expect(csp.includes("'unsafe-eval'"), mode).toBe(allowed);
+      const directives = csp.split('; ');
+      expect(directives).toContain("object-src 'none'");
+      expect(directives).toContain("base-uri 'self'");
+      expect(directives).toContain("form-action 'self'");
+      expect(csp).not.toContain('vercel.app');
+    }
+    vi.unstubAllEnvs();
+    vi.resetModules();
   });
 
   it('keep X-Robots-Tag noindex on every other path', () => {

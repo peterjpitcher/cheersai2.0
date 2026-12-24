@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mockRequireAuthContext = vi.fn();
@@ -45,6 +46,7 @@ const state = {
 };
 
 const insertCalls: Array<{ table: string; row: unknown }> = [];
+const updateCalls: unknown[] = [];
 
 function buildSupabase() {
   const b: Record<string, unknown> = {};
@@ -53,7 +55,10 @@ function buildSupabase() {
     insertCalls.push({ table, row });
     return b;
   };
-  b.update = () => b;
+  b.update = (row: unknown) => {
+    updateCalls.push(row);
+    return b;
+  };
   b.upsert = () => Promise.resolve({ error: state.mutationError });
   b.select = (_cols?: string, opts?: { head?: boolean }) => {
     if (opts?.head) return Promise.resolve(state.appAdminsCount);
@@ -87,6 +92,7 @@ const A_BRAND = '33333333-3333-4333-8333-333333333333';
 beforeEach(() => {
   vi.clearAllMocks();
   insertCalls.length = 0;
+  updateCalls.length = 0;
   state.accountsInsert = { data: { id: 'brand-1' }, error: null };
   state.brandLookup = { data: { business_name: 'The New Venue' }, error: null };
   state.appAdminsCount = { count: 2, error: null };
@@ -210,6 +216,17 @@ describe('booking-conversion ingest key', () => {
     expect(mockLogAdminEvent).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'set_booking_key', targetAccountId: A_BRAND }),
     );
+  });
+
+  it('stores only the hash of the key, and clearing removes both forms', async () => {
+    const { generateBookingIngestKey, clearBookingIngestKey } = await import('./actions');
+    const result = await generateBookingIngestKey(A_BRAND);
+    expect(updateCalls[0]).toEqual({
+      booking_ingest_secret_hash: createHash('sha256').update(result.key!).digest('hex'),
+      booking_ingest_secret: null,
+    });
+    await clearBookingIngestKey(A_BRAND);
+    expect(updateCalls[1]).toEqual({ booking_ingest_secret_hash: null, booking_ingest_secret: null });
   });
 
   it('never logs the generated key', async () => {

@@ -19,7 +19,7 @@ import { createLogger } from '@/lib/logging';
 import type { BrandFeature } from '@/lib/auth/features';
 import type { AuthContext } from '@/lib/auth/types';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
-import { generateIngestSecret } from '@/lib/security/signing';
+import { generateIngestSecret, hashIngestSecret } from '@/lib/security/signing';
 
 type ActionResult = { success?: boolean; error?: string };
 
@@ -192,9 +192,9 @@ export async function setSuperAdmin(userId: string, makeAdmin: boolean): Promise
 
 /**
  * Generate (or rotate) a brand's booking-conversion ingest key. The plaintext
- * key is returned ONCE for the admin to hand to the brand's booking site; it is
- * stored plaintext in a service-role-only column and matched by the webhook as a
- * routing key. The key is never logged. Rotating invalidates the previous key.
+ * key is returned ONCE for the admin to hand to the brand's booking site; only
+ * its SHA-256 hash is stored, and the webhook matches on that. The key is never
+ * logged. Rotating invalidates the previous key.
  */
 export async function generateBookingIngestKey(
   accountId: string,
@@ -206,7 +206,7 @@ export async function generateBookingIngestKey(
   const key = generateIngestSecret();
   const { data, error } = await ctx.supabase
     .from('accounts')
-    .update({ booking_ingest_secret: key })
+    .update({ booking_ingest_secret_hash: hashIngestSecret(key), booking_ingest_secret: null })
     .eq('id', accountId)
     .select('id')
     .single<{ id: string }>();
@@ -230,7 +230,7 @@ export async function clearBookingIngestKey(accountId: string): Promise<ActionRe
 
   const { error } = await ctx.supabase
     .from('accounts')
-    .update({ booking_ingest_secret: null })
+    .update({ booking_ingest_secret_hash: null, booking_ingest_secret: null })
     .eq('id', accountId);
 
   if (error) return { error: 'Could not disable booking ingestion.' };

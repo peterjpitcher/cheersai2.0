@@ -179,7 +179,7 @@ describe('choosePageForConnection: Facebook and Instagram stay on one Page', () 
 
     const result = await choosePageForConnection({ choice: token, pageId: '2' });
 
-    expect(result).toEqual({ success: true, provider: 'facebook', notice: 'Instagram now uses @venue2, on the same Page.' });
+    expect(result).toEqual({ success: true, provider: 'facebook', notice: 'Instagram now uses @venue2, on the same Page.', noticeCode: 'notice.instagramMoved' });
     expect(connectionRow('facebook')).toMatchObject({ metadata: { pageId: '2', igBusinessId: 'ig-2' } });
     const instagram = connectionRow('instagram');
     expect(instagram).toMatchObject({ status: 'active', platform_account_id: 'ig-2', metadata: { pageId: '2', igBusinessId: 'ig-2', instagramUsername: 'venue2' } });
@@ -200,6 +200,7 @@ describe('choosePageForConnection: Facebook and Instagram stay on one Page', () 
       success: true,
       provider: 'facebook',
       notice: 'Instagram was disconnected, as Page 2 has no Instagram account CheersAI can post to.',
+      noticeCode: 'notice.instagramDisconnected',
     });
     expect(connectionRow('instagram')).toMatchObject({ status: 'needs_action', metadata: { pageId: '1', igBusinessId: 'ig-1' } });
     expect(db.rows('token_vault').some((row) => row.social_connection_id === 'instagram-conn')).toBe(false);
