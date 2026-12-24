@@ -11,7 +11,6 @@ const create = vi.fn(async () => {
 });
 vi.mock('@/app/actions/tournament', () => ({ createTournament: () => create() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), unstable_rethrow: () => {} }));
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 vi.mock('@/lib/sentry/browser', () => ({ reportBrowserError: vi.fn() }));
 
 afterEach(cleanup);

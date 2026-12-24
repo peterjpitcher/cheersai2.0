@@ -94,10 +94,10 @@ describe.each([
   });
 
   it('disconnecting a platform', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     disconnectProvider.mockImplementation(fail);
     render(<ConnectionDisconnectButton provider="facebook" />);
     press('Disconnect Facebook');
+    await agree('Disconnect');
     await redrawn();
   });
 });
@@ -128,8 +128,8 @@ describe('after an action throws', () => {
   it('cancelling a post', async () => {
     actions.deletePlannerContent.mockImplementation(thrown);
     render(<CancelPostButton contentId="c1" />);
-    press('Cancel this post');
-    await agree('Cancel this post');
+    press(/cancel|delete/i);
+    await agree('Delete post');
     await redrawn();
   });
 
