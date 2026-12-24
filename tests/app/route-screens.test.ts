@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { RouteError } from '@/components/layout/route-states';
 
-const AREAS = ['', 'planner', 'create', 'library', 'settings', 'connections', 'tournaments', 'analytics', 'admin', 'link-in-bio', 'dashboard', 'campaigns'];
+const AREAS = ['', 'planner', 'create', 'library', 'settings', 'connections', 'tournaments', 'analytics', 'admin', 'dashboard', 'campaigns'];
 
 describe('route screens', () => {
   it.each(AREAS)('the app area "%s" has a loading and an error screen', (area) => {

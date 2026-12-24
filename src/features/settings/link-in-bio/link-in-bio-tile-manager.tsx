@@ -20,6 +20,7 @@ import {
   upsertLinkInBioTileSettings,
 } from "@/app/(app)/settings/actions";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   MediaFrameRawImage,
   MediaFrameVideo,
@@ -62,6 +63,7 @@ function getAssetPlacement(asset: MediaAssetSummary) {
 export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManagerProps) {
   const router = useRouter();
   const toast = useToast();
+  const { confirm, confirmDialog } = useConfirm();
   const user = useAuth();
   const [isPending, startTransition] = useTransition();
   const [activeTileId, setActiveTileId] = useState<string | null>(null);
@@ -98,13 +100,14 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
   const selectedMedia = selectedMediaAssetId ? mediaById.get(selectedMediaAssetId) : undefined;
 
   const resetForm = () => {
+    // Empty strings, not undefined: an input reset to undefined keeps what the last tile put in it.
     form.reset({
-      id: undefined,
+      id: "",
       title: "",
-      subtitle: undefined,
+      subtitle: "",
       ctaLabel: "",
       ctaUrl: "",
-      mediaAssetId: undefined,
+      mediaAssetId: "",
       enabled: true,
     });
     setActiveTileId(null);
@@ -122,10 +125,10 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
     form.reset({
       id: tile.id,
       title: tile.title,
-      subtitle: tile.subtitle ?? undefined,
+      subtitle: tile.subtitle ?? "",
       ctaLabel: tile.ctaLabel,
       ctaUrl: tile.ctaUrl,
-      mediaAssetId: tile.mediaAssetId ?? undefined,
+      mediaAssetId: tile.mediaAssetId ?? "",
       enabled: tile.enabled,
     });
     setActiveTileId(tile.id);
@@ -156,7 +159,15 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
     });
   });
 
-  const handleDelete = (tileId: string) => {
+  const handleDelete = async (tileId: string) => {
+    const tile = sortedTiles.find((item) => item.id === tileId);
+    const confirmed = await confirm({
+      title: `Delete the tile "${tile?.title ?? ""}"?`,
+      description: "It comes off your link in bio page straight away. It cannot be undone.",
+      confirmLabel: "Delete",
+    });
+    if (!confirmed) return;
+
     startTransition(async () => {
       try {
         const result = await removeLinkInBioTile(tileId);
@@ -185,7 +196,7 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
   };
 
   const clearSelectedMedia = () => {
-    form.setValue("mediaAssetId", undefined, { shouldDirty: true, shouldTouch: true, shouldValidate: true });
+    form.setValue("mediaAssetId", "", { shouldDirty: true, shouldTouch: true, shouldValidate: true });
   };
 
   const moveTile = (tileId: string, direction: "up" | "down") => {
@@ -218,6 +229,7 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
 
   return (
     <div className="space-y-6">
+      {confirmDialog}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h4 className="text-lg font-semibold" style={{ color: "var(--c-ink)" }}>Always-on tiles</h4>
@@ -225,7 +237,7 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
             Showcase evergreen offers or experiences. Tiles appear before scheduled campaigns on the public page.
           </p>
         </div>
-        <Button type="button" onClick={handleCreate} size="sm">
+        <Button type="button" onClick={handleCreate} disabled={isPending} size="sm" className="min-h-11">
           New tile
         </Button>
       </div>
@@ -311,6 +323,7 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
                   onClick={() => moveTile(tile.id, "up")}
                   disabled={isPending || index === 0}
                   size="sm"
+                  className="min-h-11"
                 >
                   Up
                 </Button>
@@ -319,23 +332,27 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
                   onClick={() => moveTile(tile.id, "down")}
                   disabled={isPending || index === sortedTiles.length - 1}
                   size="sm"
+                  className="min-h-11"
                 >
                   Down
                 </Button>
                 <Button
                   type="button"
                   onClick={() => handleEdit(tile.id)}
+                  disabled={isPending}
                   size="sm"
                   variant="outline"
+                  className="min-h-11"
                 >
                   Edit
                 </Button>
                 <Button
                   type="button"
-                  onClick={() => handleDelete(tile.id)}
+                  onClick={() => void handleDelete(tile.id)}
                   disabled={isPending}
                   size="sm"
                   variant="destructive"
+                  className="min-h-11"
                 >
                   Delete
                 </Button>
@@ -356,7 +373,7 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
             <h5 className="text-base font-semibold" style={{ color: "var(--c-ink)" }}>
               {isCreating ? "New tile" : `Edit tile: ${activeTile?.title ?? ""}`}
             </h5>
-            <Button type="button" onClick={resetForm} size="sm" variant="outline">
+            <Button type="button" onClick={resetForm} size="sm" variant="outline" className="min-h-11">
               Cancel
             </Button>
           </div>
@@ -365,7 +382,7 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
             <div className="space-y-2">
               <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Title</label>
               <input
-                className="w-full px-3 py-2 text-sm focus:outline-none"
+                className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
                 style={inputStyle}
                 {...form.register("title")}
               />
@@ -376,7 +393,7 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
             <div className="space-y-2">
               <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>CTA label</label>
               <input
-                className="w-full px-3 py-2 text-sm focus:outline-none"
+                className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
                 style={inputStyle}
                 placeholder="Book now"
                 {...form.register("ctaLabel")}
@@ -388,7 +405,7 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
             <div className="space-y-2 sm:col-span-2">
               <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Subtitle</label>
               <input
-                className="w-full px-3 py-2 text-sm focus:outline-none"
+                className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
                 style={inputStyle}
                 placeholder="Optional supporting copy"
                 {...form.register("subtitle")}
@@ -400,7 +417,7 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
             <div className="space-y-2 sm:col-span-2">
               <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>CTA link</label>
               <input
-                className="w-full px-3 py-2 text-sm focus:outline-none"
+                className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
                 style={inputStyle}
                 placeholder="https://"
                 {...form.register("ctaUrl")}
@@ -419,7 +436,7 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
                   </p>
                 </div>
                 {selectedMedia ? (
-                  <Button type="button" size="sm" variant="outline" onClick={clearSelectedMedia}>
+                  <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={clearSelectedMedia}>
                     Remove image
                   </Button>
                 ) : null}
@@ -476,26 +493,28 @@ export function LinkInBioTileManager({ tiles, mediaAssets }: LinkInBioTileManage
                 </div>
               ) : null}
 
-              <MediaUploadPanel
-                accountId={user?.accountId ?? ""}
-                onUploadComplete={handleUploadedMedia}
-                showLibraryTab={false}
-                showUrlTab={false}
-                uploadTags={[LINK_IN_BIO_MEDIA_TAG]}
-              />
+              <div className="[&_button]:min-h-11">
+                <MediaUploadPanel
+                  accountId={user?.accountId ?? ""}
+                  onUploadComplete={handleUploadedMedia}
+                  showLibraryTab={false}
+                  showUrlTab={false}
+                  uploadTags={[LINK_IN_BIO_MEDIA_TAG]}
+                />
+              </div>
             </div>
-            <div className="flex items-center gap-3">
-              <input type="checkbox" id="link-in-bio-tile-enabled" className="h-4 w-4" {...form.register("enabled")} />
-              <label htmlFor="link-in-bio-tile-enabled" className="text-sm font-medium" style={{ color: "var(--c-ink)" }}>
+            <div className="flex min-h-11 items-center gap-3">
+              <input type="checkbox" id="link-in-bio-tile-enabled" className="h-5 w-5" {...form.register("enabled")} />
+              <label htmlFor="link-in-bio-tile-enabled" className="flex min-h-11 items-center text-sm font-medium" style={{ color: "var(--c-ink)" }}>
                 Tile enabled
               </label>
             </div>
           </div>
           <div className="flex justify-end gap-3">
-            <Button type="button" onClick={resetForm} size="sm" variant="outline">
+            <Button type="button" onClick={resetForm} size="sm" variant="outline" className="min-h-11">
               Cancel
             </Button>
-            <Button type="submit" disabled={isPending} size="sm">
+            <Button type="submit" disabled={isPending} size="sm" className="min-h-11">
               {isPending ? "Saving…" : "Save tile"}
             </Button>
           </div>

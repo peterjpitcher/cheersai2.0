@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { getFirstPostHelpHref } from '@/lib/help/first-post';
 
 /** A link in the Help Centre's answers (--c-orange-hi is 5.2:1 on white). */
-export const HELP_LINK = 'inline-flex items-center gap-1 text-sm font-semibold text-orange-hi underline-offset-4 hover:underline';
+export const HELP_LINK = 'inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-orange-hi underline-offset-4 hover:underline';
 
 /**
  * The Help Centre's link to the first-post article, shown only while the

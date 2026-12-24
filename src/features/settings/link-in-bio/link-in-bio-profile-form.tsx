@@ -26,6 +26,8 @@ import { PRIMARY_ACTIONS, TAP_KIND_LABELS, type PrimaryAction } from "@/lib/link
 import { contrastRatio } from "@/lib/link-in-bio/colours";
 import { suggestSlug } from "@/lib/link-in-bio/validation";
 
+import { TemplatePicker } from "./template-picker";
+
 const DEFAULT_PRIMARY = "#005131";
 const DEFAULT_SECONDARY = "#a57626";
 const DEFAULT_QUICK_ACTION_LAYOUT: QuickActionLayout = "double";
@@ -67,6 +69,9 @@ function getProfileFormDefaultValues(
     bio: profile?.bio ?? undefined,
     logoUrl: profile?.logoUrl ?? undefined,
     heroMediaId: profile?.heroMediaId ?? undefined,
+    template: profile?.template ?? "classic",
+    // The public page has two letterings, plain and serif.
+    fontFamily: profile?.fontFamily === "playfair" || profile?.fontFamily === "dm-serif" ? "playfair" : "inter",
     theme: {
       primaryColor: profileTheme?.primaryColor ?? DEFAULT_PRIMARY,
       secondaryColor: profileTheme?.secondaryColor ?? DEFAULT_SECONDARY,
@@ -108,7 +113,8 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
   const { reset } = form;
 
   useEffect(() => {
-    reset(defaultValues);
+    // The page is read again after publishing or saving a tile: what is being typed here stays.
+    reset(defaultValues, { keepDirtyValues: true });
   }, [defaultValues, reset]);
 
   const imageAssets = useMemo(
@@ -119,6 +125,7 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
   );
   const selectedLogoRef = useWatch({ control: form.control, name: "logoUrl" });
   const selectedHeroId = useWatch({ control: form.control, name: "heroMediaId" });
+  const selectedTemplate = useWatch({ control: form.control, name: "template" }) ?? "classic";
   const selectedQuickActionLayout = useWatch({ control: form.control, name: "theme.quickActionLayout" }) ?? DEFAULT_QUICK_ACTION_LAYOUT;
   const selectedLogo = useMemo(
     () => imageAssets.find((asset) => asset.storagePath === selectedLogoRef),
@@ -170,11 +177,11 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
   };
 
   const clearLogo = () => {
-    form.setValue("logoUrl", undefined, { shouldDirty: true, shouldTouch: true, shouldValidate: true });
+    form.setValue("logoUrl", "", { shouldDirty: true, shouldTouch: true, shouldValidate: true });
   };
 
   const clearHero = () => {
-    form.setValue("heroMediaId", undefined, { shouldDirty: true, shouldTouch: true, shouldValidate: true });
+    form.setValue("heroMediaId", "", { shouldDirty: true, shouldTouch: true, shouldValidate: true });
   };
 
   return (
@@ -184,7 +191,7 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
           <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Slug</label>
           <p className="text-xs" style={{ color: "var(--c-ink-3)" }}>Used in the public URL: {PUBLIC_URL_ORIGIN}/l/&lt;slug&gt;.</p>
           <input
-            className="w-full px-3 py-2 text-sm focus:outline-none"
+            className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
             style={inputStyle}
             placeholder="your-venue"
             {...form.register("slug")}
@@ -196,7 +203,7 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
         <div className="space-y-2">
           <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Display name</label>
           <input
-            className="w-full px-3 py-2 text-sm focus:outline-none"
+            className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
             style={inputStyle}
             placeholder="Your venue name"
             {...form.register("displayName")}
@@ -206,7 +213,7 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
           <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Bio</label>
           <textarea
             rows={3}
-            className="w-full px-3 py-2 text-sm focus:outline-none"
+            className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
             style={inputStyle}
             placeholder="Historic riverside pub serving the best Sunday roasts in Cambridge."
             {...form.register("bio")}
@@ -229,7 +236,7 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
                 </p>
               </div>
               {logoPreviewUrl ? (
-                <Button type="button" size="sm" variant="outline" onClick={clearLogo}>
+                <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={clearLogo}>
                   Remove
                 </Button>
               ) : null}
@@ -256,13 +263,15 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
             ) : (
               <p className="text-xs" style={{ color: "var(--c-ink-3)" }}>Upload a logo to use in place of the venue name.</p>
             )}
-            <MediaUploadPanel
-              accountId={user?.accountId ?? ""}
-              onUploadComplete={handleLogoUpload}
-              showLibraryTab={false}
-              showUrlTab={false}
-              uploadTags={[LINK_IN_BIO_MEDIA_TAG]}
-            />
+            <div className="[&_button]:min-h-11">
+              <MediaUploadPanel
+                accountId={user?.accountId ?? ""}
+                onUploadComplete={handleLogoUpload}
+                showLibraryTab={false}
+                showUrlTab={false}
+                uploadTags={[LINK_IN_BIO_MEDIA_TAG]}
+              />
+            </div>
             {form.formState.errors.logoUrl ? (
               <p className="text-xs" style={{ color: "var(--c-claret)" }}>{form.formState.errors.logoUrl.message}</p>
             ) : null}
@@ -277,7 +286,7 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
                 </p>
               </div>
               {selectedHero ? (
-                <Button type="button" size="sm" variant="outline" onClick={clearHero}>
+                <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={clearHero}>
                   Remove
                 </Button>
               ) : null}
@@ -317,13 +326,15 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
             ) : (
               <p className="text-xs" style={{ color: "var(--c-ink-3)" }}>Upload an image to feature at the top of your link-in-bio page.</p>
             )}
-            <MediaUploadPanel
-              accountId={user?.accountId ?? ""}
-              onUploadComplete={handleHeroUpload}
-              showLibraryTab={false}
-              showUrlTab={false}
-              uploadTags={[LINK_IN_BIO_MEDIA_TAG]}
-            />
+            <div className="[&_button]:min-h-11">
+              <MediaUploadPanel
+                accountId={user?.accountId ?? ""}
+                onUploadComplete={handleHeroUpload}
+                showLibraryTab={false}
+                showUrlTab={false}
+                uploadTags={[LINK_IN_BIO_MEDIA_TAG]}
+              />
+            </div>
           </div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -362,7 +373,7 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
             <label htmlFor="link-page-main-button" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Main button</label>
             <select
               id="link-page-main-button"
-              className="min-h-11 w-full px-3 py-2 text-sm focus:outline-none"
+              className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
               style={inputStyle}
               {...form.register("theme.primaryAction")}
             >
@@ -385,13 +396,14 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
                   });
                 }}
                 size="md"
+                className="[&_button]:min-h-11"
               />
             </div>
           </div>
           <div className="space-y-2">
             <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Phone (Call us)</label>
             <input
-              className="w-full px-3 py-2 text-sm focus:outline-none"
+              className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
               style={inputStyle}
               placeholder="01223 123456"
               {...form.register("phoneNumber")}
@@ -403,7 +415,7 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
           <div className="space-y-2">
             <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>WhatsApp</label>
             <input
-              className="w-full px-3 py-2 text-sm focus:outline-none"
+              className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
               style={inputStyle}
               placeholder="+44 7712 345678"
               {...form.register("whatsappNumber")}
@@ -415,7 +427,7 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
           <div className="space-y-2">
             <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Book a table URL</label>
             <input
-              className="w-full px-3 py-2 text-sm focus:outline-none"
+              className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
               style={inputStyle}
               placeholder="https://"
               {...form.register("bookingUrl")}
@@ -427,7 +439,7 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
           <div className="space-y-2">
             <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Menu URL</label>
             <input
-              className="w-full px-3 py-2 text-sm focus:outline-none"
+              className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
               style={inputStyle}
               placeholder="https://"
               {...form.register("menuUrl")}
@@ -439,7 +451,7 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
           <div className="space-y-2">
             <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Book parking URL</label>
             <input
-              className="w-full px-3 py-2 text-sm focus:outline-none"
+              className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
               style={inputStyle}
               placeholder="https://"
               {...form.register("parkingUrl")}
@@ -452,7 +464,7 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
             <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Find us URL</label>
             <p className="text-xs" style={{ color: "var(--c-ink-3)" }}>Paste a Google Maps directions link so guests can navigate straight to you.</p>
             <input
-              className="w-full px-3 py-2 text-sm focus:outline-none"
+              className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
               style={inputStyle}
               placeholder="https://maps.google.com/?q=Your+Venue"
               {...form.register("directionsUrl")}
@@ -464,7 +476,7 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
           <div className="space-y-2">
             <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Facebook URL</label>
             <input
-              className="w-full px-3 py-2 text-sm focus:outline-none"
+              className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
               style={inputStyle}
               placeholder="https://facebook.com/"
               {...form.register("facebookUrl")}
@@ -476,7 +488,7 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
           <div className="space-y-2">
             <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Instagram URL</label>
             <input
-              className="w-full px-3 py-2 text-sm focus:outline-none"
+              className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
               style={inputStyle}
               placeholder="https://instagram.com/"
               {...form.register("instagramUrl")}
@@ -488,7 +500,7 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
           <div className="space-y-2">
             <label className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Website URL</label>
             <input
-              className="w-full px-3 py-2 text-sm focus:outline-none"
+              className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
               style={inputStyle}
               placeholder="https://www.yourvenue.co.uk"
               {...form.register("websiteUrl")}
@@ -500,8 +512,30 @@ export function LinkInBioProfileForm({ profile, mediaAssets }: LinkInBioProfileF
         </div>
       </div>
 
+      <div className="space-y-4">
+        <div className="space-y-2">
+          <p className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Page layout</p>
+          <TemplatePicker
+            selected={selectedTemplate}
+            onSelect={(template) => form.setValue("template", template, { shouldDirty: true, shouldTouch: true })}
+          />
+        </div>
+        <div className="space-y-2">
+          <label htmlFor="link-page-lettering" className="text-sm font-semibold" style={{ color: "var(--c-ink)" }}>Lettering</label>
+          <select
+            id="link-page-lettering"
+            className="min-h-11 w-full px-3 py-2 text-base focus:outline-none"
+            style={inputStyle}
+            {...form.register("fontFamily")}
+          >
+            <option value="inter">Plain</option>
+            <option value="playfair">Serif</option>
+          </select>
+        </div>
+      </div>
+
       <div className="flex justify-end pt-4" style={{ borderTop: "1px solid var(--c-line)" }}>
-        <Button type="submit" disabled={isPending} size="sm">
+        <Button type="submit" disabled={isPending} size="sm" className="min-h-11">
           {isPending ? "Saving…" : "Save profile"}
         </Button>
       </div>

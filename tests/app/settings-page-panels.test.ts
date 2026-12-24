@@ -66,5 +66,7 @@ describe('Settings keeps going when one read fails', () => {
     const html = await render();
     expect(html).toContain('scroll-to-hash');
     expect(html).toContain('id="management-app-connection"');
+    // The navigation entry and the old link in bio address both point here.
+    expect(html).toContain('id="link-in-bio"');
   });
 });

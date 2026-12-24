@@ -5,6 +5,7 @@ import type { LinkPageStats } from "@/lib/link-in-bio/stats";
 
 import { LinkInBioNumbers } from "./link-in-bio-numbers";
 import { LinkInBioProfileForm } from "./link-in-bio-profile-form";
+import { LinkInBioPublish } from "./link-in-bio-publish";
 import { LinkInBioTileManager } from "./link-in-bio-tile-manager";
 
 interface LinkInBioSettingsSectionProps {
@@ -23,6 +24,7 @@ export function LinkInBioSettingsSection({ profile, tiles, mediaAssets, stats }:
           Control the public page guests land on from Instagram. Configure colours, logo, CTAs, evergreen tiles, and hero media.
         </p>
       </header>
+      <LinkInBioPublish profile={profile} />
       <LinkInBioNumbers stats={stats} />
       <LinkInBioProfileForm profile={profile} mediaAssets={mediaAssets} />
       <div className="pt-6" style={{ borderTop: "1px solid var(--c-line)" }}>

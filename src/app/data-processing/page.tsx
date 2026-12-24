@@ -10,7 +10,9 @@ import {
   LegalTable,
 } from "@/features/legal/legal-page";
 import { COMPANY, LEGAL_DOCUMENTS } from "@/lib/legal/company";
+import { BRAND_NAME } from "@/content/seo";
 import { withHomeShareImage } from "@/lib/marketing/metadata";
+import { absoluteUrl } from "@/lib/marketing/site";
 import { indexable } from "@/lib/signup/front-door";
 import { SUB_PROCESSOR_ROWS } from "@/lib/legal/sub-processors";
 
@@ -20,7 +22,10 @@ const DESCRIPTION =
 const METADATA: Metadata = {
   title: "Data Processing Agreement | Cheers",
   description: DESCRIPTION,
+  alternates: { canonical: absoluteUrl("/data-processing") },
   openGraph: {
+    url: absoluteUrl("/data-processing"),
+    siteName: BRAND_NAME,
     title: "Data Processing Agreement | Cheers",
     description: DESCRIPTION,
     type: "article",

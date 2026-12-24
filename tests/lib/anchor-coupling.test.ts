@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * New customers must never see The Anchor's name, links or invented social
- * proof, or be told CheersAI posts to Google Business Profile (removed). This
+ * proof, or be told CheersAI posts to Google Business Profile as standard (it is
+ * switched on for some brands only). This
  * scans every non-test source file under src/ and fails on a match outside
  * the allow-list below.
  *
@@ -33,6 +34,8 @@ const ALLOWED: Record<string, string> = {
   'src/lib/link-in-bio/public.ts': 'management events fallback (managementImport switch)',
   'src/app/api/booking-conversions/route.ts': 'server-only booking ingest default',
   'src/env.ts': 'comments on server-only settings',
+  'src/app/(public)/privacy/page.tsx': 'privacy notice: names every platform posts are sent to',
+  'src/app/help/[[...slug]]/page.tsx': 'Help Centre: says Google is switched on for some venues only',
   'src/content/guides/best-social-media-scheduling-tools.ts':
     "competitor comparison: names Google Business Profile among other tools' networks and says Cheers does not post there",
 };

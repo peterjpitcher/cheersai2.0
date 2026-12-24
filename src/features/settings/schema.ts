@@ -161,6 +161,8 @@ export const linkInBioProfileFormSchema = z.object({
       primaryAction: z.enum(PRIMARY_ACTIONS).optional(),
     })
     .default({ quickActionLayout: "double" }),
+  template: z.enum(["classic", "grid", "magazine", "minimal"]).optional(),
+  fontFamily: z.enum(["inter", "playfair", "space-grotesk", "dm-serif"]).optional(),
   phoneNumber: optionalPhoneField,
   whatsappNumber: optionalPhoneField,
   bookingUrl: optionalUrlField,
