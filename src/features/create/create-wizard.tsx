@@ -869,8 +869,8 @@ export function CreateWizard({ initialDraftId, initialDate, accountId, onClose, 
         </div>
       )}
 
-      {/* Step content with animations */}
-      <div style={{ minHeight: 320, position: 'relative' }}>
+      {/* Steps slide in from the side: clipped, so the page itself never scrolls sideways. */}
+      <div className="-mx-2 overflow-x-clip px-2" style={{ minHeight: 320, position: 'relative' }}>
         <AnimatePresence mode="wait" custom={direction}>
           <motion.div
             key={currentStep}
