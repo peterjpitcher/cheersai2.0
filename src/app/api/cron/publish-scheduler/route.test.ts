@@ -19,11 +19,13 @@ vi.mock('@/lib/publishing/dispatch', () => ({
   dispatchToQStash: vi.fn(),
 }));
 
+const warn = vi.hoisted(() => vi.fn());
+
 vi.mock('@/lib/logging', () => ({
   createLogger: vi.fn(() => ({
     info: vi.fn(),
     error: vi.fn(),
-    warn: vi.fn(),
+    warn,
     debug: vi.fn(),
   })),
 }));
@@ -31,7 +33,8 @@ vi.mock('@/lib/logging', () => ({
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { transitionStatus } from '@/lib/publishing/state-machine';
 import { dispatchToQStash } from '@/lib/publishing/dispatch';
-import { GET } from './route';
+import { PUBLISH_QUEUE_VERSION } from '../../../../../supabase/functions/publish-queue/version';
+import { GET, maxDuration } from './route';
 
 // --- Types ---
 
@@ -149,11 +152,44 @@ describe('publish-scheduler cron route', () => {
 
       expect(body).toEqual({ legacyBridge: true, ok: true, processed: 0 });
       expect(mockDb.mockFunctionsInvoke).toHaveBeenCalledWith('publish-queue', {
-        body: {
-          leadWindowMinutes: 5,
-          source: 'vercel-publish-scheduler',
-        },
+        body: { source: 'vercel-publish-scheduler' },
       });
+    });
+  });
+
+  describe('publish-queue bridge failures', () => {
+    async function runBridge(answer: { data: unknown; error: unknown }) {
+      const mockDb = setupDb([]);
+      mockDb.mockSchemaLimit.mockResolvedValueOnce({ data: null, error: { code: '42703', message: 'no column' } });
+      mockDb.mockFunctionsInvoke.mockResolvedValueOnce(answer);
+      return GET(makeRequest({ 'x-cron-secret': 'test-secret' }));
+    }
+
+    it.each([
+      ['the call fails or answers non-2xx', { data: null, error: { message: 'Edge Function returned a non-2xx status code' } }],
+      ['the function answers 2xx with an error', { data: { ok: true, processed: 0, error: { message: 'query failed' } }, error: null }],
+      ['the function reports a step that failed', { data: { ok: false, processed: 1, warnings: ['x'] }, error: null }],
+      ['the answer is not the expected shape', { data: 'gateway page', error: null }],
+    ])('returns 500 when %s', async (_name, answer) => {
+      expect((await runBridge(answer)).status).toBe(500);
+    });
+
+    it('warns when the function reports another version, or none, and not when it matches', async () => {
+      for (const version of [undefined, 'something-else']) {
+        warn.mockClear();
+        expect((await runBridge({ data: { ok: true, processed: 0, version }, error: null })).status).toBe(200);
+        expect(warn).toHaveBeenCalledWith(
+          'publish-queue is not running the version this app expects',
+          { running: version ?? 'not reported', expected: PUBLISH_QUEUE_VERSION },
+        );
+      }
+      warn.mockClear();
+      await runBridge({ data: { ok: true, processed: 0, version: PUBLISH_QUEUE_VERSION }, error: null });
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('allows longer than the function gateway before timing out', () => {
+      expect(maxDuration).toBeGreaterThan(150);
     });
   });
 

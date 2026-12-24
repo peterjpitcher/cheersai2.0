@@ -432,6 +432,8 @@ describe('GET /api/cron/platform-send', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.doUnmock('@/lib/platform-send/deps');
+    vi.doUnmock('@/lib/notifications/publish-queue-watch');
+    vi.doUnmock('@/lib/supabase/service');
     vi.resetModules();
   });
 
@@ -451,9 +453,22 @@ describe('GET /api/cron/platform-send', () => {
     vi.stubEnv('CRON_SECRET', 'cron-secret');
     const world = createWorld();
     vi.doMock('@/lib/platform-send/deps', () => ({ defaultPlatformSendDeps: async () => world.deps }));
+    const watch = vi.fn().mockResolvedValue('healthy');
+    vi.doMock('@/lib/notifications/publish-queue-watch', () => ({ watchPublishQueueHeartbeat: watch }));
+    vi.doMock('@/lib/supabase/service', async (original) => ({
+      ...(await original<Record<string, unknown>>()),
+      createServiceSupabaseClient: () => ({}),
+    }));
     const headers = { authorization: 'Bearer cron-secret' };
 
     expect((await get(headers)).status).toBe(200);
+    expect(watch).toHaveBeenCalledOnce();
+
+    // A watch that fails is reported, and the sends have still run.
+    watch.mockRejectedValueOnce(new Error('lookup failed'));
+    const failedWatch = await get(headers);
+    expect(failedWatch.status).toBe(500);
+    expect(await failedWatch.json()).toMatchObject({ publishQueueWatch: 'failed', stepFailures: 0 });
 
     world.db.fail('accounts', 'select');
     expect((await get(headers)).status).toBe(500);

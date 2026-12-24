@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 
+import { PUBLISH_QUEUE_VERSION } from '../supabase/functions/publish-queue/version';
+
 /**
  * publish-queue's entry point, loaded as the edge runtime loads it, under a stubbed Deno global
  * (Deno.serve and Deno.env). Step 2 of tasks/SPEC-supabase-new-api-keys.md, as shipped: the caller
@@ -184,7 +186,7 @@ describe('publish-queue caller check, report-only (step 1, and the rollback)', (
     const response = await handler(request);
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true, processed: 0 });
+    expect(await response.json()).toEqual({ ok: true, version: PUBLISH_QUEUE_VERSION, processed: 0 });
     expect(loggedVerdicts(info, 'accepted')).toContainEqual({
       reason: 'matched',
       keyKind: 'legacy_service_role',
@@ -197,7 +199,7 @@ describe('publish-queue caller check, report-only (step 1, and the rollback)', (
     });
     expect(warn).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
-    expect(processDueJobs).toHaveBeenCalledWith(5, 'vercel-publish-scheduler');
+    expect(processDueJobs).toHaveBeenCalledWith('vercel-publish-scheduler');
     // The verdict is logged before the worker runs.
     expect(info.mock.invocationCallOrder[0]).toBeLessThan(processDueJobs.mock.invocationCallOrder[0]);
   });
@@ -208,7 +210,7 @@ describe('publish-queue caller check, report-only (step 1, and the rollback)', (
 
     expect(response.status).toBe(200);
     expect(loggedVerdicts(info, 'accepted')).toContainEqual(expect.objectContaining({ keyKind: 'legacy_service_role', matchedHeader: 'both' }));
-    expect(processDueJobs).toHaveBeenCalledWith(5, 'tournament-publish-now');
+    expect(processDueJobs).toHaveBeenCalledWith('tournament-publish-now');
   });
 
   it('accepts the same app request once the service client holds a secret key (step 9)', async () => {
@@ -228,11 +230,11 @@ describe('publish-queue caller check, report-only (step 1, and the rollback)', (
       const response = await handler(post(headers, { leadWindowMinutes: 5, source: 'someone' }));
 
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ ok: true, processed: 0 });
+      expect(await response.json()).toEqual({ ok: true, version: PUBLISH_QUEUE_VERSION, processed: 0 });
     }
 
     expect(processDueJobs).toHaveBeenCalledTimes(refused.length);
-    expect(processDueJobs.mock.calls.every((call) => call[0] === 5 && call[1] === 'someone')).toBe(true);
+    expect(processDueJobs.mock.calls.every((call) => call[0] === 'someone')).toBe(true);
     const logged = loggedVerdicts(warn, 'refused');
     expect(logged).toHaveLength(refused.length);
     expect(logged.every((verdict) => verdict.keyKind === 'none' && verdict.enforced === false)).toBe(true);
@@ -324,10 +326,30 @@ describe('publish-queue caller check, step 2 (enforced, as shipped)', () => {
     const response = await handler(await requestFromServiceClient(LEGACY, 'vercel-publish-scheduler'));
 
     expect(response.status).toBe(200);
-    expect(processDueJobs).toHaveBeenCalledWith(5, 'vercel-publish-scheduler');
+    expect(processDueJobs).toHaveBeenCalledWith('vercel-publish-scheduler');
     expect(loggedVerdicts(info, 'accepted')).toContainEqual(expect.objectContaining({ enforced: true }));
 
     const get = await handler(new Request(FUNCTION_URL, { method: 'GET', headers: both(LEGACY) }));
     expect(get.status).toBe(405);
+  });
+});
+
+describe('publish-queue reports how the run went', () => {
+  const run = async (): Promise<Response> => (await loadFunction(LIVE_TODAY))(post(both(LEGACY)));
+
+  it('answers 500 when the due jobs could not be read', async () => {
+    processDueJobs.mockResolvedValue({ processed: 0, error: { message: 'connection reset' } });
+    const response = await run();
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({ ok: false, version: PUBLISH_QUEUE_VERSION });
+  });
+
+  it('says ok: false, still with 200, when a smaller step failed', async () => {
+    processDueJobs.mockResolvedValue({ processed: 1, warnings: ['Could not recover stuck jobs'] });
+    const response = await run();
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: false, processed: 1 });
   });
 });

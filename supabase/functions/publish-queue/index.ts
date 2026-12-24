@@ -3,6 +3,7 @@
 
 import { CALLER_CHECK_ENFORCED, checkCaller, logCallerVerdict } from "./caller-auth.ts";
 import { readPublishQueueRequest } from "./request-options.ts";
+import { PUBLISH_QUEUE_VERSION } from "./version.ts";
 import { PublishQueueWorker, createDefaultConfig } from "./worker.ts";
 
 const config = createDefaultConfig();
@@ -29,12 +30,14 @@ Deno.serve(async (request: Request) => {
     console.warn("[publish-queue] received non-JSON payload", error);
   }
 
-  // The lead window is fixed (request-options.ts): a caller can no longer widen it.
-  const { leadWindowMinutes, source, ignoredLeadWindow } = readPublishQueueRequest(payload);
-  if (ignoredLeadWindow !== undefined) {
-    console.warn("[publish-queue] ignored a caller's lead window", { requested: ignoredLeadWindow, source });
-  }
-  const result = await worker.processDueJobs(leadWindowMinutes, source);
+  const { source } = readPublishQueueRequest(payload);
+  const result = await worker.processDueJobs(source);
 
-  return Response.json({ ok: true, ...result });
+  // A run that could not read what is due is a failure the caller must see. A smaller step
+  // failing still sends what it can, and is reported through `ok: false` and `warnings`.
+  const failed = "error" in result;
+  return Response.json(
+    { ok: !failed && !("warnings" in result), version: PUBLISH_QUEUE_VERSION, ...result },
+    { status: failed ? 500 : 200 },
+  );
 });
