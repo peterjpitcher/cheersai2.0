@@ -4,7 +4,8 @@
  * per failure. Server only; service-role client.
  *
  * The senders record the state (and most raise the notice themselves); this
- * reads the failed rows, adds the notice where there is none, and emails once.
+ * reads the failed rows and adds the notice where there is none. `tell-owners`
+ * sends the email.
  * A post that will be retried is not in a failed state, so nobody is emailed.
  */
 
@@ -12,18 +13,12 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { env } from '@/env';
 import { sendEmail } from '@/lib/email/resend';
-import {
-  emailOnce,
-  type EmailOnceResult,
-  escapeHtml,
-  loadRecipient,
-  markEmailOff,
-  NOTICE_COLUMNS,
-  type NoticeRow,
-} from '@/lib/notifications/email-once';
+import { GOOGLE_PROBLEM_STATES, googleProblem } from '@/lib/google-posts/failed';
+import { emailOnce, type EmailOnceResult, escapeHtml, NOTICE_COLUMNS, type NoticeRow } from '@/lib/notifications/email-once';
 import { classifyUrgency } from '@/lib/notifications/routing';
 import { PLATFORM_SEND_REASONS } from '@/lib/platform-send/model';
 import { describePublishFailure, type PublishFailureKind } from '@/lib/publishing/failure-messages';
+import { readAll, readChunked } from '@/lib/supabase/paged';
 
 import { TOO_LATE_MESSAGE } from '../../../supabase/functions/publish-queue/limits';
 import { isUnconfirmedJob } from '../../../supabase/functions/_shared/publish-unconfirmed';
@@ -68,7 +63,7 @@ export interface PostFailure {
   mayRaiseNotice: boolean;
 }
 
-const NAMES: Record<FailedPlatform, string> = {
+export const NAMES: Record<FailedPlatform, string> = {
   facebook: 'Facebook',
   instagram: 'Instagram',
   linkedin: 'LinkedIn',
@@ -128,13 +123,11 @@ ${failure.reason ? `<p>${escapeHtml(failure.reason)}</p>` : ''}
 type ContentRow = { id: string; account_id: string; platform: string | null; placement: string | null; deleted_at: string | null };
 
 async function loadContent(db: SupabaseClient, ids: string[]): Promise<Map<string, ContentRow>> {
-  if (!ids.length) return new Map();
-  const { data, error } = await db
-    .from('content_items')
-    .select('id, account_id, platform, placement, deleted_at')
-    .in('id', ids);
+  const { data, error } = await readChunked<ContentRow>(ids, (chunk, from, to) =>
+    db.from('content_items').select('id, account_id, platform, placement, deleted_at').in('id', chunk).order('id').range(from, to),
+  );
   if (error) throw new Error(`Posts could not be read: ${error.message}`);
-  return new Map(((data ?? []) as ContentRow[]).map((row) => [row.id, row]));
+  return new Map(data.map((row) => [row.id, row]));
 }
 
 type MetaJob = {
@@ -144,7 +137,7 @@ type MetaJob = {
   last_error: string | null;
   error_message: string | null;
   error_code: string | null;
-  updated_at: string;
+  completed_at: string | null;
 };
 type SendJob = {
   id: string;
@@ -170,38 +163,50 @@ type GoogleRow = {
 export async function loadRecentFailures(db: SupabaseClient, now: Date = new Date()): Promise<PostFailure[]> {
   const cutoff = new Date(now.getTime() - FAILURE_LOOKBACK_MS).toISOString();
 
-  const meta = await db
-    .from('publish_jobs')
-    .select('id, content_item_id, status, last_error, error_message, error_code, updated_at')
-    .in('status', ['failed', 'uncertain'])
-    // An archived or auto-resolved failure needs nobody.
-    .is('resolved_at', null)
-    .gt('updated_at', cutoff);
-  if (meta.error) throw new Error(`Publish jobs could not be read: ${meta.error.message}`);
+  // `completed_at` is when the sender failed the job. A later edit of the row
+  // moves `updated_at` but not this, so it is not a new failure.
+  const metaRead = (timed: boolean) =>
+    readAll<MetaJob>((from, to) => {
+      const query = db
+        .from('publish_jobs')
+        .select('id, content_item_id, status, last_error, error_message, error_code, completed_at')
+        .in('status', ['failed', 'uncertain'])
+        // An archived or auto-resolved failure needs nobody.
+        .is('resolved_at', null);
+      return (timed ? query.gt('completed_at', cutoff) : query.is('completed_at', null).gt('updated_at', cutoff))
+        .order('id')
+        .range(from, to);
+    });
+  const timed = await metaRead(true);
+  if (timed.error) throw new Error(`Publish jobs could not be read: ${timed.error.message}`);
+  const untimed = await metaRead(false);
+  if (untimed.error) throw new Error(`Publish jobs could not be read: ${untimed.error.message}`);
 
-  const sends = await db
-    .from('platform_send_jobs')
-    .select('id, content_item_id, state, error_code, last_error, updated_at')
-    .in('state', ['failed', 'uncertain'])
-    .gt('updated_at', cutoff);
+  const sends = await readAll<SendJob>((from, to) =>
+    db
+      .from('platform_send_jobs')
+      .select('id, content_item_id, state, error_code, last_error, updated_at')
+      .in('state', ['failed', 'uncertain'])
+      .gt('updated_at', cutoff)
+      .order('id')
+      .range(from, to),
+  );
   if (sends.error) throw new Error(`Send jobs could not be read: ${sends.error.message}`);
 
-  const google = await db
-    .from('gbp_posts')
-    .select('id, content_item_id, state, google_state, hold_reason, last_error, claimed_at, sent_at, updated_at')
-    .in('state', ['failed', 'uncertain', 'skipped', 'sent'])
-    .gt('updated_at', cutoff);
+  const google = await readAll<GoogleRow>((from, to) =>
+    db
+      .from('gbp_posts')
+      .select('id, content_item_id, state, google_state, hold_reason, last_error, claimed_at, sent_at, updated_at')
+      .in('state', [...GOOGLE_PROBLEM_STATES])
+      .gt('updated_at', cutoff)
+      .order('id')
+      .range(from, to),
+  );
   if (google.error) throw new Error(`Google posts could not be read: ${google.error.message}`);
 
-  const metaJobs = (meta.data ?? []) as MetaJob[];
-  const sendJobs = (sends.data ?? []) as SendJob[];
-  const googleRows = ((google.data ?? []) as GoogleRow[]).filter(
-    (row) =>
-      row.state === 'failed' ||
-      row.state === 'uncertain' ||
-      (row.state === 'skipped' && row.hold_reason === 'too_late') ||
-      (row.state === 'sent' && row.google_state === 'REJECTED'),
-  );
+  const metaJobs = [...timed.data, ...untimed.data];
+  const sendJobs = sends.data;
+  const googleRows = google.data.filter((row) => googleProblem(row) !== null);
   const content = await loadContent(db, [...new Set([...metaJobs, ...sendJobs, ...googleRows].map((row) => row.content_item_id))]);
 
   const failures: PostFailure[] = [];
@@ -226,9 +231,10 @@ export async function loadRecentFailures(db: SupabaseClient, now: Date = new Dat
         platform: item.platform === 'instagram' ? 'instagram' : 'facebook',
         outcome: unconfirmed ? 'unconfirmed' : 'failed',
         reason: described?.message ?? null,
-        since: job.updated_at,
+        // With no failure time, only a recent notice still waiting for its email is sent.
+        since: job.completed_at ?? cutoff,
         ownerCanFix: unconfirmed || (stored !== TOO_LATE_MESSAGE && !(described && NOT_THE_OWNERS_KINDS.has(described.kind))),
-        mayRaiseNotice: true,
+        mayRaiseNotice: job.completed_at !== null && job.completed_at !== undefined,
       };
     });
   }
@@ -249,7 +255,7 @@ export async function loadRecentFailures(db: SupabaseClient, now: Date = new Dat
     add(row.content_item_id, () => ({
       jobId: row.id,
       platform: 'google',
-      outcome: row.state === 'uncertain' ? 'unconfirmed' : row.state === 'sent' ? 'rejected' : 'failed',
+      outcome: googleProblem(row)!,
       reason: row.state === 'sent' ? 'It will not be sent again automatically.' : row.last_error,
       since: (row.state === 'sent' ? row.sent_at : row.claimed_at) ?? row.updated_at,
       ownerCanFix: !NOT_THE_OWNERS_CODES.has(row.hold_reason ?? ''),
@@ -266,14 +272,19 @@ function isAbout(notice: NoticeRow, jobId: string): boolean {
 }
 
 async function findNotices(db: SupabaseClient, failure: PostFailure): Promise<NoticeRow[] | null> {
-  const { data, error } = await db
-    .from('notifications')
-    .select(NOTICE_COLUMNS)
-    .eq('account_id', failure.accountId)
-    .in('category', [...NOTICE_CATEGORIES, ...EMAILED_CATEGORIES])
-    .gte('created_at', new Date(Date.parse(failure.since) - CLOCK_SLACK_MS).toISOString());
+  const { data, error } = await readAll<NoticeRow>((from, to) =>
+    db
+      .from('notifications')
+      .select(NOTICE_COLUMNS)
+      .eq('account_id', failure.accountId)
+      .in('category', [...NOTICE_CATEGORIES, ...EMAILED_CATEGORIES])
+      .gte('created_at', new Date(Date.parse(failure.since) - CLOCK_SLACK_MS).toISOString())
+      .order('created_at', { ascending: true })
+      .order('id')
+      .range(from, to),
+  );
   if (error) return null;
-  return ((data ?? []) as NoticeRow[]).filter((notice) => isAbout(notice, failure.jobId));
+  return data.filter((notice) => isAbout(notice, failure.jobId));
 }
 
 async function raiseNotice(db: SupabaseClient, failure: PostFailure): Promise<boolean> {
@@ -303,7 +314,7 @@ async function copyOperator(db: SupabaseClient, failure: PostFailure, notice: No
     db,
     failure.accountId,
     notice,
-    () =>
+    (idempotencyKey) =>
       sendEmail({
         to: operator,
         subject: `[Cheers operator] ${NAMES[failure.platform]} post not published`,
@@ -311,65 +322,36 @@ async function copyOperator(db: SupabaseClient, failure: PostFailure, notice: No
 <p>Brand id: ${escapeHtml(failure.accountId)}<br>Post id: ${escapeHtml(failure.contentId)}<br>Job id: ${escapeHtml(failure.jobId)}</p>
 <p>${escapeHtml(failure.reason ?? 'No reason was recorded.')}</p>`,
         required: true,
+        idempotencyKey,
       }),
     { key: 'operatorEmail' },
   );
 }
 
-export type TellOwnerResult = 'emailed' | 'already' | 'no_email' | 'waiting' | 'failed';
+export interface PreparedFailure {
+  /** The notice whose owner email is still to go, or null when there is nothing to send. */
+  notice: NoticeRow | null;
+  failed: boolean;
+}
 
-/** The one place an owner is told about a failed post. Safe to call any number of times. */
-export async function tellOwnerPostFailed(db: SupabaseClient, failure: PostFailure): Promise<TellOwnerResult> {
+/** Makes sure the failure has a notice and the operator has any copy due. */
+export async function prepareFailure(db: SupabaseClient, failure: PostFailure): Promise<PreparedFailure> {
+  const nothing = { notice: null, failed: false };
+  const failed = { notice: null, failed: true };
   let notices = await findNotices(db, failure);
-  if (!notices) return 'failed';
-  if (notices.some((notice) => (EMAILED_CATEGORIES as readonly string[]).includes(notice.category ?? ''))) return 'already';
+  if (!notices) return failed;
+  if (notices.some((notice) => (EMAILED_CATEGORIES as readonly string[]).includes(notice.category ?? ''))) return nothing;
   if (!notices.length) {
-    if (!failure.mayRaiseNotice) return 'waiting';
+    if (!failure.mayRaiseNotice) return nothing;
     // A notice that cannot be stored is logged and tried again on the next run.
-    if (!(await raiseNotice(db, failure))) return 'failed';
+    if (!(await raiseNotice(db, failure))) return failed;
     notices = await findNotices(db, failure);
-    if (!notices?.length) return 'failed';
+    if (!notices?.length) return failed;
   }
 
   // Older notices for the same job may exist: one already dealt with settles it.
   const notice = notices.find((row) => row.metadata?.email) ?? notices[0]!;
   const operatorFailed = (await copyOperator(db, failure, notice)) === 'failed';
-  if (notice.metadata?.email === 'sent') return operatorFailed ? 'failed' : 'already';
-
-  const recipient = await loadRecipient(db, failure.accountId, 'emailFailures');
-  if (!recipient) return 'failed';
-  const { email } = recipient;
-  if (!email || !recipient.wantsEmail) {
-    await markEmailOff(db, failure.accountId, notice);
-    return operatorFailed ? 'failed' : 'no_email';
-  }
-  const result = await emailOnce(db, failure.accountId, notice, () =>
-    sendEmail({ to: email, ...failureEmail(failure, recipient.displayName), required: true }),
-  );
-  if (operatorFailed) return 'failed';
-  return result === 'sent' ? 'emailed' : result;
-}
-
-export interface FailureSweep {
-  processed: number;
-  emailed: number;
-  skipped: number;
-  errors: number;
-}
-
-export async function tellOwnersOfFailures(db: SupabaseClient, now: Date = new Date()): Promise<FailureSweep> {
-  const failures = await loadRecentFailures(db, now);
-  const sweep: FailureSweep = { processed: failures.length, emailed: 0, skipped: 0, errors: 0 };
-  for (const failure of failures) {
-    try {
-      const result = await tellOwnerPostFailed(db, failure);
-      if (result === 'emailed') sweep.emailed += 1;
-      else if (result === 'failed') sweep.errors += 1;
-      else sweep.skipped += 1;
-    } catch (error) {
-      sweep.errors += 1;
-      console.error(`[notifications] could not tell the owner about job ${failure.jobId}`, error instanceof Error ? error.message : error);
-    }
-  }
-  return sweep;
+  const state = notice.metadata?.email;
+  return { notice: state && state !== 'sending' ? null : notice, failed: operatorFailed };
 }

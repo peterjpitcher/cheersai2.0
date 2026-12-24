@@ -31,6 +31,11 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: 
 import { AttentionNeededBanner } from '@/features/planner/attention-needed-banner';
 
 describe('AttentionNeededBanner', () => {
+  it('says it could not check rather than showing nothing', () => {
+    render(<AttentionNeededBanner accountId="acc-1" initialCount={null} />);
+    expect(screen.getByText('We could not check for failed posts')).toBeTruthy();
+  });
+
   afterEach(() => {
     cleanup();
   });

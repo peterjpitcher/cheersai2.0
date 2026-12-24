@@ -192,7 +192,7 @@ describe('an answer from Meta that leaves the post in doubt', () => {
     await run(db);
 
     expect(publishToFacebook).toHaveBeenCalledTimes(1);
-    expect(jobOf(db)).toMatchObject({ status: 'failed', error_code: 'SEND_UNCONFIRMED' });
+    expect(jobOf(db)).toMatchObject({ status: 'failed', error_code: 'SEND_UNCONFIRMED', completed_at: expect.any(String) });
     expect(postOf(db).status).toBe('publishing');
     expect(db.tables.publish_jobs).toHaveLength(1);
   });
@@ -260,6 +260,7 @@ describe('a job a run left behind', () => {
 
     expect(publishToFacebook).not.toHaveBeenCalled();
     expect(jobOf(db).status).toBe('failed');
+    expect(jobOf(db).completed_at).toBeTruthy();
     expect(postOf(db).status).toBe('failed');
     expect(notices(db)).toEqual(['publish_failed']);
   });
@@ -273,6 +274,7 @@ describe('a job a run left behind', () => {
 
       expect(publishToFacebook).not.toHaveBeenCalled();
       expect(jobOf(db).status).toBe('uncertain');
+      expect(jobOf(db).completed_at).toBeTruthy();
       expect(notices(db)).toEqual(['publish_unconfirmed']);
     },
   );
@@ -301,6 +303,7 @@ describe('a database read that fails while a post is prepared', () => {
     await workerFor(db).handleJob({ ...jobOf(db) } as never);
 
     expect(jobOf(db).status).toBe('failed');
+    expect(jobOf(db).completed_at).toBeTruthy();
     expect(postOf(db).status).toBe('failed');
   });
 });

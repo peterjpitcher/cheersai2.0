@@ -4,6 +4,7 @@ import { createGraphGet, loadConnectedAccounts, syncAccountPostResults } from "@
 import { tokenForPlatform } from "@/lib/analytics/post-results-token";
 import { createLogger } from "@/lib/logging";
 import { insertNotification } from "@/lib/notifications/insert";
+import { clearPostResultsNotices } from "@/lib/notifications/resolve";
 import { getMetaGraphApiBase } from "@/lib/meta/graph";
 import { verifyCronAuth } from "@/lib/security/cron-auth";
 import { tryCreateServiceSupabaseClient } from "@/lib/supabase/service";
@@ -55,6 +56,21 @@ async function syncPostResults(): Promise<{ status: number; body: Record<string,
       totals.posts += summary.posts;
       totals.written += summary.written;
       totals.skipped += summary.skipped;
+      // The brand's connection for a platform: its warning is kept, and cleared, by that id.
+      const connectionFor = async (platform: string): Promise<string> => {
+        const { data, error } = await db
+          .from("social_connections")
+          .select("id")
+          .eq("account_id", accountId)
+          .eq("provider", platform)
+          .maybeSingle<{ id: string }>();
+        if (error || !data) throw new Error(`the ${platform} connection could not be read`);
+        return data.id;
+      };
+      for (const platform of summary.readPlatforms ?? []) {
+        if (summary.deadTokens?.includes(platform)) continue;
+        await clearPostResultsNotices(db, accountId, await connectionFor(platform));
+      }
       for (const platform of summary.deadTokens ?? []) {
         // Said in the app and in the run. The connection itself is left alone:
         // publishing may hold a different token, and it must not be stopped.
@@ -67,8 +83,8 @@ async function syncPostResults(): Promise<{ status: number; body: Record<string,
           category: "post_results_stopped",
           title: `Post results have stopped for ${name}`,
           body: "Reconnect it on the Connections page to see results again.",
-          resourceType: "account",
-          resourceId: accountId,
+          resourceType: "connection",
+          resourceId: await connectionFor(platform),
         });
         if (notice.status === "failed") logger.error("a notice could not be stored", new Error(notice.error), { accountId, platform });
       }

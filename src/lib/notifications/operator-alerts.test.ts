@@ -28,7 +28,8 @@ function mockService(tables: Record<string, Result>) {
     from: vi.fn((table: string) => {
       const result = tables[table] ?? { data: null, error: null };
       const chain: Record<string, unknown> = {};
-      for (const method of ['select', 'eq', 'gt', 'in', 'limit']) chain[method] = vi.fn(() => chain);
+      for (const method of ['select', 'eq', 'gt', 'in', 'limit', 'order', 'range']) chain[method] = vi.fn(() => chain);
+      chain.then = (resolve: (value: Result) => unknown) => Promise.resolve(result).then(resolve);
       chain.returns = vi.fn().mockResolvedValue(result);
       chain.maybeSingle = vi.fn().mockResolvedValue(result);
       return chain;
@@ -69,6 +70,8 @@ describe('alertRepeatedPublishFailures', () => {
     const email = mockSendEmail.mock.calls[0][0] as { to: string; subject: string; html: string; required: boolean };
     expect(email.to).toBe('ops@test.example');
     expect(email.required).toBe(true);
+    // One key for the brand and the London day, so a run that could not record it cannot send it twice.
+    expect((email as { idempotencyKey?: string }).idempotencyKey).toBe('operator-repeated-failures/brand-a/2026-09-24');
     expect(email.subject).toBe('[Cheers operator] The New Venue: 3 failed posts in 24 hours');
     for (const bad of ['undefined', 'NaN', 'null']) expect(email.html).not.toContain(bad);
     expect(mockLogAdminEvent).toHaveBeenCalledWith(

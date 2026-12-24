@@ -664,6 +664,22 @@ describe('finding out what happened to an uncertain send', () => {
     expect(alerts().filter((row) => row.category === 'google_post_unconfirmed')).toHaveLength(1);
   });
 
+  it.each([
+    ['Google does not have it', () => listed([])],
+    ['it is still unclear', () => { throw new Error('socket hang up'); }],
+  ])('leaves a dismissed post alone when %s', async (_case, lookup) => {
+    const versionId = await uncertain();
+    version(versionId).hold_reason = 'skipped_by_person';
+    world.setGoogle(({ method }) => (method === 'GET' ? lookup() : json({ name: POST_NAME, state: 'PROCESSING' })));
+    world.clock.set('2026-11-17T12:11:00.000Z');
+
+    await send();
+
+    expect(creates()).toHaveLength(1);
+    expect(version(versionId)).toMatchObject({ state: 'uncertain', resend_count: 0 });
+    expect(alerts().filter((row) => row.category === 'google_post_unconfirmed')).toHaveLength(0);
+  });
+
   it('treats a claim a crashed run left behind as uncertain, never re-sending it', async () => {
     const { versionId } = await prepare();
     Object.assign(version(versionId), { state: 'claimed', claimed_at: '2026-11-16T12:00:30.000Z', attempts: 1 });

@@ -46,7 +46,7 @@ beforeEach(() => {
 describe.each(['uncertain', 'failed'])('an unconfirmed send stored as %s', (status) => {
   it('emails the owner the question once, not a failure notice', async () => {
     const db = filteringDb({
-      publish_jobs: [{ ...unconfirmedJob(status), updated_at: new Date().toISOString() }],
+      publish_jobs: [{ ...unconfirmedJob(status), updated_at: new Date().toISOString(), completed_at: new Date().toISOString() }],
       content_items: [{ id: 'content-1', account_id: 'acc-1', platform: 'facebook', placement: 'feed' }],
       accounts: [{ id: 'acc-1', email: 'owner@pub.test', display_name: 'Sam' }],
     });

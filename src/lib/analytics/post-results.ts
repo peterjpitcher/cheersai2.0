@@ -15,6 +15,7 @@ import { DateTime } from 'luxon';
 
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import type { MetaPlatform } from '@/lib/platforms/registry';
+import { readAll } from '@/lib/supabase/paged';
 
 /** How far back posts are read: Meta's numbers settle within a few weeks. */
 export const RESULTS_WINDOW_DAYS = 28;
@@ -173,17 +174,21 @@ export function publishedLondonDate(publishedAt: string): string {
 export async function loadPublishedPosts(db: SupabaseClient, accountId: string, now: Date): Promise<PublishedPost[]> {
   // In UTC, so the window is the same length whichever zone the server runs in.
   const since = DateTime.fromJSDate(now, { zone: 'utc' }).minus({ days: RESULTS_WINDOW_DAYS }).toISO();
-  const { data, error } = await db
-    .from('publish_jobs')
-    .select('id, placement, provider_response, updated_at, content_items(platform, placement)')
-    .eq('account_id', accountId)
-    .eq('status', 'succeeded')
-    .gte('updated_at', since)
-    .returns<Array<{ id: string; placement: string | null; provider_response: unknown; updated_at: string; content_items: unknown }>>();
+  const { data, error } = await readAll<{ id: string; placement: string | null; provider_response: unknown; updated_at: string; content_items: unknown }>(
+    (from, to) =>
+      db
+        .from('publish_jobs')
+        .select('id, placement, provider_response, updated_at, content_items(platform, placement)')
+        .eq('account_id', accountId)
+        .eq('status', 'succeeded')
+        .gte('updated_at', since)
+        .order('id')
+        .range(from, to),
+  );
   if (error) throw new Error(`published posts could not be read: ${error.message}`);
 
   const posts: PublishedPost[] = [];
-  for (const job of data ?? []) {
+  for (const job of data) {
     const item = asRecord(Array.isArray(job.content_items) ? job.content_items[0] : job.content_items);
     const placement = job.placement ?? (typeof item?.placement === 'string' ? item.placement : null);
     const platform = item?.platform;
@@ -205,6 +210,8 @@ export interface AccountResultsSummary {
   refused: Record<string, number>;
   /** Platforms whose access token Meta no longer accepts. */
   deadTokens?: ResultsPlatform[];
+  /** Platforms that answered for at least one post. */
+  readPlatforms?: ResultsPlatform[];
 }
 
 /**
@@ -246,6 +253,7 @@ export async function syncAccountPostResults(
       }
       continue;
     }
+    if (!summary.readPlatforms?.includes(post.platform)) summary.readPlatforms = [...(summary.readPlatforms ?? []), post.platform];
     for (const metric of Object.keys(results.refused)) summary.refused[metric] = (summary.refused[metric] ?? 0) + 1;
 
     const { error } = await db.from('analytics_snapshots').upsert(
@@ -302,11 +310,9 @@ export function createGraphGet(baseUrl: string, fetchImpl: typeof fetch = fetch)
 
 /** The brands that have a Facebook or Instagram connection. */
 export async function loadConnectedAccounts(db: SupabaseClient): Promise<string[]> {
-  const { data, error } = await db
-    .from('social_connections')
-    .select('account_id')
-    .in('provider', ['facebook', 'instagram'])
-    .returns<Array<{ account_id: string }>>();
+  const { data, error } = await readAll<{ account_id: string }>((from, to) =>
+    db.from('social_connections').select('account_id').in('provider', ['facebook', 'instagram']).order('id').range(from, to),
+  );
   if (error) throw new Error(`connections could not be read: ${error.message}`);
-  return [...new Set((data ?? []).map((row) => row.account_id))];
+  return [...new Set(data.map((row) => row.account_id))];
 }

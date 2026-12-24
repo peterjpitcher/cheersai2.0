@@ -284,7 +284,8 @@ describe('a story that hits a passing error', () => {
 
     await run(db);
 
-    expect(jobOf(db, 's')).toMatchObject({ status: 'failed', last_error: 'Meta had a problem' });
+    // The ordinary final failure records when it happened.
+    expect(jobOf(db, 's')).toMatchObject({ status: 'failed', last_error: 'Meta had a problem', completed_at: expect.any(String) });
   });
 
   it('is never sent again when the publishing call itself gave no clear answer', async () => {

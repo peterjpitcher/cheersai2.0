@@ -6,10 +6,9 @@
 
 import { NextResponse } from "next/server";
 
-import { tellOwnersOfBrokenConnections } from "@/lib/notifications/connection-alerts";
 import { alertRepeatedPublishFailures } from "@/lib/notifications/operator-alerts";
-import { tellOwnersOfFailures } from "@/lib/notifications/post-failures";
 import { clearResolvedNotices } from "@/lib/notifications/resolve";
+import { tellOwners } from "@/lib/notifications/tell-owners";
 import { tryCreateServiceSupabaseClient } from "@/lib/supabase/service";
 import { verifyCronAuth } from "@/lib/security/cron-auth";
 
@@ -40,12 +39,13 @@ async function handle(request: Request): Promise<NextResponse> {
     }
   };
 
-  const posts = await part("Post failures", () => tellOwnersOfFailures(service));
-  const connections = await part("Connections", () => tellOwnersOfBrokenConnections(service));
+  const told = await part("Owner emails", () => tellOwners(service));
+  const posts = "error" in told ? told : told.posts;
+  const connections = "error" in told ? told : told.connections;
   const notices = await part("Clearing notices", () => clearResolvedNotices(service));
   const operatorAlert = await part("Operator alert", () => alertRepeatedPublishFailures(service));
   for (const summary of [posts, connections]) {
-    if ("errors" in summary && summary.errors > 0) failed = true;
+    if ("error" in summary || summary.errors > 0) failed = true;
   }
   return NextResponse.json({ ...posts, connections, notices, operatorAlert }, { status: failed ? 500 : 200 });
 }

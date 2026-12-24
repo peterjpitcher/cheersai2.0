@@ -22,7 +22,7 @@ export async function SendStatusNotice({ contentId, platform, placement, lastErr
   const { accountId } = await requireAuthContext();
   const service = createServiceSupabaseClient();
   const appSent = platform === 'linkedin' || platform === 'pinterest';
-  const { data } = appSent
+  const { data, error } = appSent
     ? await service
         .from('platform_send_jobs')
         .select('state, next_attempt_at')
@@ -37,11 +37,15 @@ export async function SendStatusNotice({ contentId, platform, placement, lastErr
         .in('status', ['queued', 'held', 'in_progress'])
         .limit(1);
 
+  if (error) console.error('[planner] the send state could not be read', error.message);
+
   const job = data?.[0] as { state?: string; status?: string; next_attempt_at: string | null } | undefined;
   const held = (job?.state ?? job?.status) === 'held';
-  if (!held && !lastError) return null;
+  if (!error && !held && !lastError) return null;
 
-  const title = held
+  const title = error
+    ? 'We could not check whether this post is on hold or being retried.'
+    : held
     ? 'This post is on hold.'
     : job?.next_attempt_at
       ? `Retrying at ${formatUkDateTime(job.next_attempt_at)}`

@@ -5,6 +5,8 @@ import { createLogger } from '@/lib/logging';
 
 const logger = createLogger('sendEmail');
 
+const SEND_TIMEOUT_MS = 8_000;
+
 /**
  * Send a transactional email via Resend.
  *
@@ -21,6 +23,8 @@ export async function sendEmail(options: {
   subject: string;
   html: string;
   required?: boolean;
+  /** Makes a repeat of the same send harmless for a day. */
+  idempotencyKey?: string;
 }): Promise<void> {
   const apiKey = env.server.RESEND_API_KEY;
   const from = env.server.RESEND_FROM;
@@ -35,14 +39,25 @@ export async function sendEmail(options: {
 
   const resend = new Resend(apiKey);
 
-  const { error } = await resend.emails.send({
-    from,
-    to: options.to,
-    subject: options.subject,
-    html: options.html,
-  });
+  const { error } = await resend.emails.send(
+    {
+      from,
+      to: options.to,
+      subject: options.subject,
+      html: options.html,
+    },
+    {
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+      ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
+    },
+  );
 
   if (error) {
+    // The key was used already, for wording that has since changed: it has been sent.
+    if (options.idempotencyKey && error.name === "invalid_idempotent_request") {
+      console.warn("[sendEmail] Already sent under this idempotency key.");
+      return;
+    }
     throw new Error(`Resend API error: ${error.message}`);
   }
 }

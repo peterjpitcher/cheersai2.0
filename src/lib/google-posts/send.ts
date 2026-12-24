@@ -416,6 +416,8 @@ async function reconcileUncertain(ctx: RunContext): Promise<void> {
     .select(GOOGLE_VERSION_COLUMNS)
     .eq("account_id", ctx.brand.accountId)
     .eq("state", "uncertain")
+    // One a person has dismissed is neither checked nor sent again.
+    .is("hold_reason", null)
     .lte("next_attempt_at", nowIso)
     .order("next_attempt_at", { ascending: true })
     .limit(3);
@@ -439,12 +441,14 @@ async function reconcileUncertain(ctx: RunContext): Promise<void> {
 
     if (found.ok && row.resend_count < 1) {
       // Nothing on Google after the grace period: exactly one more send is allowed.
-      const done = await transition(ctx, row, "uncertain", {
-        state: "pending",
-        resend_count: row.resend_count + 1,
-        next_attempt_at: null,
-        last_error: null,
-      });
+      const done = await transition(
+        ctx,
+        row,
+        "uncertain",
+        { state: "pending", resend_count: row.resend_count + 1, next_attempt_at: null, last_error: null },
+        // A dismissal saved while Google was being asked must stop the second send.
+        { unchangedSince: row.updated_at },
+      );
       if (done) ctx.summary.resent += 1;
       continue;
     }

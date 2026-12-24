@@ -671,6 +671,7 @@ export class PublishQueueWorker {
                 last_error: message,
                 next_attempt_at: spent ? null : nowIso,
                 updated_at: nowIso,
+                ...(spent ? { completed_at: nowIso } : {}),
             })
             .eq("id", job.id)
             .eq("status", "in_progress")
@@ -803,6 +804,7 @@ export class PublishQueueWorker {
                     error_message: UNCONFIRMED_MESSAGE,
                     last_error: null,
                     next_attempt_at: null,
+                    completed_at: nowIso,
                     provider_response: { send: { ...reference, stage: "unconfirmed" } },
                     updated_at: nowIso,
                 })
@@ -1134,6 +1136,7 @@ export class PublishQueueWorker {
                         ? this.shortRetryDelayMs()
                         : this.getBackoffMinutes(attempt) * 60 * 1000)).toISOString(),
                 updated_at: nowIso,
+                ...(spent ? { completed_at: nowIso } : {}),
             })
             .eq("id", job.id)
             .eq("status", "in_progress");
@@ -2376,6 +2379,7 @@ export class PublishQueueWorker {
                 status: "failed",
                 last_error: message,
                 next_attempt_at: null,
+                completed_at: nowIso,
                 updated_at: nowIso,
             })
             .eq("id", jobId);
@@ -2589,6 +2593,7 @@ export class PublishQueueWorker {
                 error_message: message,
                 error_code: CONTENT_NOT_PUBLISHABLE_CODE,
                 next_attempt_at: null,
+                completed_at: nowIso,
                 updated_at: nowIso,
             })
             .eq("id", job.id);
@@ -2605,6 +2610,7 @@ export class PublishQueueWorker {
                 status: "failed",
                 last_error: "Content item missing",
                 next_attempt_at: null,
+                completed_at: nowIso,
                 updated_at: nowIso,
             })
             .eq("id", jobId);

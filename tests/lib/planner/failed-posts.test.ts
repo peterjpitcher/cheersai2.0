@@ -54,6 +54,45 @@ describe('failed posts', () => {
     expect(await getFailedPublishCount()).toBe(0);
   });
 
+  it('counts Google posts that need the owner, and drops them once dealt with', async () => {
+    const google = (id: string, extra: Row): Row => ({
+      content_item_id: id, account_id: 'acc-1', google_state: null, hold_reason: null, last_error: null, ...extra,
+    });
+    world({
+      content_items: ['lost', 'late', 'rejected', 'dismissed', 'dismissed-rejected', 'live'].map((id) => post(id, 'facebook', { status: 'posted' })),
+      gbp_posts: [
+        google('lost', { state: 'uncertain' }),
+        google('late', { state: 'skipped', hold_reason: 'too_late' }),
+        google('rejected', { state: 'sent', google_state: 'REJECTED' }),
+        google('dismissed', { state: 'skipped', hold_reason: 'skipped_by_person' }),
+        google('dismissed-rejected', { state: 'sent', google_state: 'REJECTED', hold_reason: 'skipped_by_person' }),
+        google('live', { state: 'sent', google_state: 'LIVE' }),
+      ],
+    });
+
+    expect((await listActiveFailedPosts()).map((item) => item.id).sort()).toEqual(['late', 'lost', 'rejected']);
+  });
+
+  it('counts past the first thousand rows', async () => {
+    const ids = Array.from({ length: 1200 }, (_, index) => `p-${String(index).padStart(4, '0')}`);
+    world({
+      content_items: ids.map((id) => post(id, 'facebook')),
+      publish_jobs: ids.map((id) => ({ content_item_id: id, account_id: 'acc-1', status: 'failed', resolved_at: null })),
+    });
+
+    expect((await listActiveFailedPosts(2000)).length).toBe(1200);
+  });
+
+  it('says it could not check when a table or column is missing', async () => {
+    const db = world({ content_items: [post('fb', 'facebook')] });
+    db.fail({ table: 'gbp_posts', operation: 'select', code: '42703' });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(listActiveFailedPosts()).rejects.toThrow('Failed posts could not be read');
+    expect(logged).toHaveBeenCalled();
+    logged.mockRestore();
+  });
+
   it('says so rather than showing none when a read fails', async () => {
     const db = world({ content_items: [post('fb', 'facebook')] });
     db.fail({ table: 'gbp_posts', operation: 'select' });

@@ -3,6 +3,8 @@
  * metadata carries the claim, so two runs that overlap cannot both send.
  */
 
+import { createHash } from 'node:crypto';
+
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 /** A claim older than this belongs to a run that died, and may be taken over. */
@@ -19,19 +21,32 @@ export interface NoticeRow {
 
 export const NOTICE_COLUMNS = 'id, category, metadata, resource_id, created_at, dismissed_at';
 
-export type EmailOnceResult = 'sent' | 'already' | 'failed';
+/** One email is tried this many times, a run apart, and then given up. */
+export const MAX_EMAIL_TRIES = 12;
 
-/**
- * `send` must throw when the email did not go, so the claim is given back.
- * `key` names which email: the owner's, or the operator's copy.
- */
-export async function emailOnce(
+export type EmailOnceResult = 'sent' | 'already' | 'failed';
+export type ClaimResult = 'claimed' | 'already' | 'failed';
+/** `email` is the owner's, `operatorEmail` the operator's copy. */
+export type EmailKey = 'email' | 'operatorEmail';
+
+/** The same for every try at the same notices, so the email service sends it once. */
+export function emailIdempotencyKey(noticeIds: readonly string[], key: EmailKey = 'email'): string {
+  return `notices/${createHash('sha256').update([...noticeIds].sort().join(',')).digest('hex')}/${key}`;
+}
+
+async function write(db: SupabaseClient, accountId: string, notice: NoticeRow, metadata: Record<string, unknown>): Promise<void> {
+  notice.metadata = metadata;
+  const { error } = await db.from('notifications').update({ metadata }).eq('id', notice.id).eq('account_id', accountId);
+  if (error) console.error('[notifications] could not record the state of an email', error.message);
+}
+
+/** Takes the right to send this notice's email. Only one of two overlapping runs gets it. */
+export async function claimEmail(
   db: SupabaseClient,
   accountId: string,
   notice: NoticeRow,
-  send: () => Promise<void>,
-  { key = 'email', now = new Date() }: { key?: 'email' | 'operatorEmail'; now?: Date } = {},
-): Promise<EmailOnceResult> {
+  { key = 'email', now = new Date() }: { key?: EmailKey; now?: Date } = {},
+): Promise<ClaimResult> {
   const metadata = notice.metadata ?? {};
   const state = metadata[key];
   const atKey = `${key}At`;
@@ -39,33 +54,62 @@ export async function emailOnce(
   const stale = state === 'sending' && claimedAt !== null && now.getTime() - Date.parse(claimedAt) > STALE_CLAIM_MS;
   if (state && !stale) return 'already';
 
-  const claim = db
-    .from('notifications')
-    .update({ metadata: { ...metadata, [key]: 'sending', [atKey]: now.toISOString() } })
-    .eq('id', notice.id)
-    .eq('account_id', accountId);
+  const tries = Number(metadata[`${key}Tries`] ?? 0);
+  if (tries >= MAX_EMAIL_TRIES) {
+    await write(db, accountId, notice, { ...metadata, [key]: 'gave_up' });
+    return 'already';
+  }
+
+  const claimed = { ...metadata, [key]: 'sending', [atKey]: now.toISOString(), [`${key}Tries`]: tries + 1 };
+  const claim = db.from('notifications').update({ metadata: claimed }).eq('id', notice.id).eq('account_id', accountId);
   const guarded = stale ? claim.eq(`metadata->>${atKey}`, claimedAt) : claim.is(`metadata->>${key}`, null);
   const { data, error } = await guarded.select('id');
   if (error) return 'failed';
   if (!data?.length) return 'already';
+  notice.metadata = claimed;
+  return 'claimed';
+}
 
+/** Records how a claimed send went: sent, to be tried again, or given up. */
+export async function settleEmail(
+  db: SupabaseClient,
+  accountId: string,
+  notice: NoticeRow,
+  sent: boolean,
+  { key = 'email', now = new Date() }: { key?: EmailKey; now?: Date } = {},
+): Promise<void> {
+  const metadata: Record<string, unknown> = { ...(notice.metadata ?? {}) };
+  if (sent) {
+    metadata[key] = 'sent';
+    metadata[`${key}At`] = now.toISOString();
+  } else if (Number(metadata[`${key}Tries`] ?? 0) >= MAX_EMAIL_TRIES) {
+    metadata[key] = 'gave_up';
+    console.error(`[notifications] giving up on an email after ${MAX_EMAIL_TRIES} tries`, { accountId, noticeId: notice.id, key });
+  } else {
+    delete metadata[key];
+    delete metadata[`${key}At`];
+  }
+  await write(db, accountId, notice, metadata);
+}
+
+/** `send` must throw when the email did not go. */
+export async function emailOnce(
+  db: SupabaseClient,
+  accountId: string,
+  notice: NoticeRow,
+  send: (idempotencyKey: string) => Promise<void>,
+  options: { key?: EmailKey; now?: Date } = {},
+): Promise<EmailOnceResult> {
+  const claim = await claimEmail(db, accountId, notice, options);
+  if (claim !== 'claimed') return claim;
   try {
-    await send();
-  } catch (sendError) {
-    console.error('[notifications] could not send an owner email', sendError instanceof Error ? sendError.message : sendError);
-    const { error: releaseError } = await db.from('notifications').update({ metadata }).eq('id', notice.id).eq('account_id', accountId);
-    if (releaseError) console.error('[notifications] could not release an email claim', releaseError.message);
+    await send(emailIdempotencyKey([notice.id], options.key));
+  } catch (error) {
+    console.error('[notifications] could not send an email', error instanceof Error ? error.message : error);
+    await settleEmail(db, accountId, notice, false, options);
     return 'failed';
   }
-
-  // Kept on the row in hand too, so a second email on this notice builds on it.
-  notice.metadata = { ...metadata, [key]: 'sent', [atKey]: now.toISOString() };
-  const { error: recordError } = await db
-    .from('notifications')
-    .update({ metadata: notice.metadata })
-    .eq('id', notice.id)
-    .eq('account_id', accountId);
-  if (recordError) console.error('[notifications] could not record a sent email', recordError.message);
+  await settleEmail(db, accountId, notice, true, options);
   return 'sent';
 }
 

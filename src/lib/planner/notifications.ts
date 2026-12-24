@@ -1,5 +1,7 @@
 import { requireAuthContext } from "@/lib/auth/server";
+import { googleProblem, type GoogleProblemRow } from "@/lib/google-posts/failed";
 import { isSchemaMissingError } from "@/lib/supabase/errors";
+import { readAll, readChunked, type Read } from "@/lib/supabase/paged";
 import { createServiceSupabaseClient } from "@/lib/supabase/service";
 import { isUnconfirmedJob, UNCONFIRMED_MESSAGE } from "../../../supabase/functions/_shared/publish-unconfirmed";
 
@@ -167,64 +169,86 @@ export async function listActiveFailedPosts(limit = 100): Promise<ActiveFailedPo
   // Send and Google jobs are not readable by a signed-in user: read for this brand only.
   const service = createServiceSupabaseClient();
 
-  const must = <T>({ data, error }: { data: T | null; error: { message: string; code?: string } | null }): T | null => {
-    if (error && !isSchemaMissingError(error)) throw new Error(`Failed posts could not be read: ${error.message}`);
-    return data;
+  // Any error means the check did not happen, a missing table or column included.
+  const must = <T>({ data, error }: Read<T>): T[] => {
+    if (!error) return data;
+    console.error("[planner] failed posts could not be checked", error.message);
+    throw new Error(`Failed posts could not be read: ${error.message}`);
   };
 
-  const failed = (must(
-    await supabase
-      .from("content_items")
-      .select("id, platform, placement, scheduled_for, updated_at")
-      .eq("account_id", accountId)
-      .eq("status", "failed")
-      .is("deleted_at", null)
-      .order("updated_at", { ascending: false })
-      .limit(limit),
-  ) ?? []) as FailedContentRow[];
+  const failed = must(
+    await readAll<FailedContentRow>((from, to) =>
+      supabase
+        .from("content_items")
+        .select("id, platform, placement, scheduled_for, updated_at")
+        .eq("account_id", accountId)
+        .eq("status", "failed")
+        .is("deleted_at", null)
+        .order("updated_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
+  );
 
-  const open = (must(
-    await supabase
-      .from("publish_jobs")
-      .select("content_item_id, status, error_code, last_error, error_message, resolved_at, updated_at")
-      .eq("account_id", accountId)
-      .in("status", ["failed", "uncertain"])
-      .order("updated_at", { ascending: false })
-      .limit(500),
-  ) ?? []) as JobRow[];
+  const open = must(
+    await readAll<JobRow>((from, to) =>
+      supabase
+        .from("publish_jobs")
+        .select("content_item_id, status, error_code, last_error, error_message, resolved_at, updated_at")
+        .eq("account_id", accountId)
+        .in("status", ["failed", "uncertain"])
+        .order("updated_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
+  );
 
-  const sends = (must(
-    await service
-      .from("platform_send_jobs")
-      .select("content_item_id, state, last_error, updated_at")
-      .eq("account_id", accountId)
-      .in("state", ["failed", "uncertain"])
-      .limit(500),
-  ) ?? []) as Array<{ content_item_id: string; state: string; last_error: string | null; updated_at: string | null }>;
+  const sends = must(
+    await readAll<{ content_item_id: string; state: string; last_error: string | null; updated_at: string | null }>((from, to) =>
+      service
+        .from("platform_send_jobs")
+        .select("content_item_id, state, last_error, updated_at")
+        .eq("account_id", accountId)
+        .in("state", ["failed", "uncertain"])
+        .order("id")
+        .range(from, to),
+    ),
+  );
 
-  const google = (must(
-    await service
-      .from("gbp_posts")
-      .select("content_item_id, last_error, updated_at")
-      .eq("account_id", accountId)
-      .eq("state", "failed")
-      .limit(500),
-  ) ?? []) as Array<{ content_item_id: string; last_error: string | null; updated_at: string | null }>;
+  // Sent and skipped posts are read only where they are a problem: most are not.
+  const googleRead = <T,>(state: string, column?: string, value?: string) =>
+    readAll<T>((from, to) => {
+      const query = service
+        .from("gbp_posts")
+        .select("content_item_id, state, google_state, hold_reason, last_error, updated_at")
+        .eq("account_id", accountId)
+        .eq("state", state);
+      return (column ? query.eq(column, value!) : query).order("id").range(from, to);
+    });
+  type GoogleFailedRow = GoogleProblemRow & { content_item_id: string; last_error: string | null; updated_at: string | null };
+  const google = [
+    ...must(await googleRead<GoogleFailedRow>("failed")),
+    ...must(await googleRead<GoogleFailedRow>("uncertain")),
+    ...must(await googleRead<GoogleFailedRow>("skipped", "hold_reason", "too_late")),
+    ...must(await googleRead<GoogleFailedRow>("sent", "google_state", "REJECTED")),
+  ].filter((row) => googleProblem(row) !== null);
 
   // The posts those jobs belong to, when not already listed.
   const wanted = [...open, ...sends, ...google].map((row) => row.content_item_id);
   const listed = new Set(failed.map((row) => row.id));
   const missing = [...new Set(wanted.filter((id) => !listed.has(id)))];
-  const others = missing.length
-    ? ((must(
-        await supabase
-          .from("content_items")
-          .select("id, platform, placement, scheduled_for, updated_at, status")
-          .eq("account_id", accountId)
-          .is("deleted_at", null)
-          .in("id", missing),
-      ) ?? []) as Array<FailedContentRow & { status: string }>)
-    : [];
+  const others = must(
+    await readChunked<FailedContentRow & { status: string }>(missing, (chunk, from, to) =>
+      supabase
+        .from("content_items")
+        .select("id, platform, placement, scheduled_for, updated_at, status")
+        .eq("account_id", accountId)
+        .is("deleted_at", null)
+        .in("id", chunk)
+        .order("id")
+        .range(from, to),
+    ),
+  );
   const byId = new Map([...failed, ...others].map((row) => [row.id, row]));
 
   const posts = new Map<string, ActiveFailedPost>();
@@ -264,7 +288,7 @@ export async function listActiveFailedPosts(limit = 100): Promise<ActiveFailedPo
 
 /** The number of posts in the failed list: the banner and the list cannot disagree. */
 export async function getFailedPublishCount(): Promise<number> {
-  return (await listActiveFailedPosts(500)).length;
+  return (await listActiveFailedPosts(Number.MAX_SAFE_INTEGER)).length;
 }
 
 /**
