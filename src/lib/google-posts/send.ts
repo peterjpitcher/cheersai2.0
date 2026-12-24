@@ -781,7 +781,11 @@ async function sendOne(ctx: RunContext, due: DueVersion): Promise<SendOutcome> {
   return "done";
 }
 
-/** True when the brand must not publish, or when that cannot be checked (nothing is sent). */
+/**
+ * True when the brand must not publish. When that cannot be checked, the error
+ * is counted and the post goes, as the publish worker does: a billing control
+ * must not stop paying brands over a failed read.
+ */
 async function isHeldForBilling(ctx: RunContext): Promise<boolean> {
   const { db } = ctx.deps;
   const { accountId } = ctx.brand;
@@ -793,10 +797,10 @@ async function isHeldForBilling(ctx: RunContext): Promise<boolean> {
     return true;
   } catch (error) {
     ctx.summary.errors += 1;
-    logger.error("Google posts not sent: billing could not be checked", error instanceof Error ? new Error(error.message) : new Error("unknown"), {
+    logger.error("billing could not be checked, so Google posts are being sent", error instanceof Error ? new Error(error.message) : new Error("unknown"), {
       accountId,
     });
-    return true;
+    return false;
   }
 }
 

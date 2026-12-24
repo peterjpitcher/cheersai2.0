@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -11,6 +12,7 @@ import {
   STALE_BRAND,
   STALE_BRAND_COOKIE,
 } from "@/lib/auth/action-signal";
+import { forgetAskedPath, rememberAskedPath } from "@/lib/auth/asked-path";
 import { ENTITLEMENT_MESSAGES } from "@/lib/billing/messages";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +26,7 @@ import { cn } from "@/lib/utils";
 let pageBrand: string | null = null;
 let outOfDate = false;
 let held: string | null = null;
+let actionsInFlight = 0;
 const listeners = new Set<() => void>();
 
 function tell(): void {
@@ -39,25 +42,59 @@ export function resetBrandGuard(): void {
   pageBrand = null;
   outOfDate = false;
   held = null;
+  actionsInFlight = 0;
 }
 
 export function brandGuardState(): { outOfDate: boolean; held: string | null } {
   return { outOfDate, held };
 }
 
-/** The value of a signal cookie, clearing it so it is read once. */
-function takeCookie(name: string): string | null {
+function readCookie(name: string): string | null {
   const match = document.cookie.split("; ").find((part) => part.startsWith(`${name}=`));
-  if (!match) return null;
-  document.cookie = `${name}=; Max-Age=0; Path=/`;
-  return decodeURIComponent(match.slice(name.length + 1));
+  return match ? decodeURIComponent(match.slice(name.length + 1)) : null;
 }
 
-function needsBrand(input: RequestInfo | URL, headers: Headers): boolean {
-  if (headers.has("next-action")) return true;
+function clearCookie(name: string): void {
+  document.cookie = `${name}=; Max-Age=0; Path=/`;
+}
+
+function addressOf(input: RequestInfo | URL): URL {
   const address = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-  const url = new URL(address, window.location.origin);
-  return url.origin === window.location.origin && url.pathname.startsWith("/api/create/");
+  return new URL(address, window.location.origin);
+}
+
+/** The routes a screen posts to directly, besides server actions. */
+const BRAND_ROUTES = ["/api/create/", "/api/tournaments/base-image"];
+
+function needsBrand(url: URL, headers: Headers): boolean {
+  if (headers.has("next-action")) return true;
+  return url.origin === window.location.origin && BRAND_ROUTES.some((route) => url.pathname.startsWith(route));
+}
+
+/** A page being moved to, as opposed to one fetched ahead of time. */
+function isMove(headers: Headers): boolean {
+  return headers.has("rsc") && !headers.has("next-router-prefetch") && !headers.has("next-router-segment-prefetch");
+}
+
+/**
+ * Asks which brand is active now. Only a clear answer naming another brand, for
+ * a screen that has not changed meanwhile and with no action under way (a brand
+ * switch is one), marks the page out of date.
+ */
+async function checkShownBrand(): Promise<void> {
+  const shown = pageBrand;
+  if (!shown || outOfDate || actionsInFlight > 0) return;
+  try {
+    const response = await window.fetch("/api/brand/active", { cache: "no-store", credentials: "same-origin" });
+    if (!response.ok) return;
+    const { accountId } = (await response.json()) as { accountId?: unknown };
+    if (typeof accountId === "string" && accountId !== shown && pageBrand === shown && actionsInFlight === 0) {
+      outOfDate = true;
+      tell();
+    }
+  } catch {
+    // Not knowing changes nothing: every action is still checked by the server.
+  }
 }
 
 type GuardedFetch = typeof fetch & { cheersBrandGuard?: true };
@@ -67,17 +104,34 @@ export function installBrandGuard(): void {
   const original = window.fetch;
   const guarded: GuardedFetch = async (input, init) => {
     const headers = new Headers(init?.headers);
-    if (!pageBrand || !needsBrand(input, headers)) return original.call(window, input, init);
+    const url = addressOf(input);
+    const isAction = headers.has("next-action");
+    if (isAction) forgetAskedPath();
+    else if (isMove(headers) && url.origin === window.location.origin) rememberAskedPath(url);
+    const shown = pageBrand;
+    if (!shown || !needsBrand(url, headers)) return original.call(window, input, init);
 
-    headers.set(BRAND_HEADER, outOfDate ? STALE_BRAND : pageBrand);
-    const response = await original.call(window, input, { ...init, headers });
-    if (takeCookie(STALE_BRAND_COOKIE) !== null) {
+    const sent = outOfDate ? STALE_BRAND : shown;
+    headers.set(BRAND_HEADER, sent);
+    if (isAction) actionsInFlight += 1;
+    let response: Response;
+    try {
+      response = await original.call(window, input, { ...init, headers });
+    } finally {
+      if (isAction) actionsInFlight -= 1;
+    }
+    // The cookie is shared by every tab, so only the refusal of what this
+    // request sent is this tab's news. An empty one belongs to nobody.
+    const refused = readCookie(STALE_BRAND_COOKIE);
+    if (refused === sent || refused === "") clearCookie(STALE_BRAND_COOKIE);
+    if (refused === sent && pageBrand === shown) {
       // From here nothing this tab sends can be accepted, until it is reloaded.
       outOfDate = true;
       tell();
     }
-    const state = takeCookie(HELD_COOKIE);
+    const state = readCookie(HELD_COOKIE);
     if (state !== null) {
+      clearCookie(HELD_COOKIE);
       held = state;
       tell();
     }
@@ -99,6 +153,28 @@ export function BrandGuard({ accountId }: { accountId: string | null }) {
     installBrandGuard();
     setPageBrand(accountId);
   }, [accountId]);
+
+  // Coming back to the tab, or moving to another page, can show another
+  // brand's content under this one's name.
+  const pathname = usePathname();
+  const lastPath = useRef(pathname);
+  useEffect(() => {
+    if (lastPath.current === pathname) return;
+    lastPath.current = pathname;
+    void checkShownBrand();
+  }, [pathname]);
+
+  useEffect(() => {
+    const returned = () => {
+      if (document.visibilityState !== "hidden") void checkShownBrand();
+    };
+    window.addEventListener("focus", returned);
+    document.addEventListener("visibilitychange", returned);
+    return () => {
+      window.removeEventListener("focus", returned);
+      document.removeEventListener("visibilitychange", returned);
+    };
+  }, []);
 
   useEffect(() => {
     const listener = () => setVersion((version) => version + 1);

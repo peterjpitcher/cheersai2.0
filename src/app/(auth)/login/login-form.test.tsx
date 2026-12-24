@@ -7,9 +7,11 @@ vi.mock("next/navigation", () => ({ useSearchParams: () => params.current }));
 const sendMagicLink = vi.fn();
 vi.mock("@/lib/auth/actions", () => ({
   sendMagicLink: (...args: unknown[]) => sendMagicLink(...args),
-  signInWithPassword: vi.fn(),
+  signInWithPassword: (...args: unknown[]) => signInWithPassword(...args),
 }));
 
+const signInWithPassword = vi.hoisted(() => vi.fn());
+import { rememberAskedPath } from "@/lib/auth/asked-path";
 import { LoginForm } from "./login-form";
 
 beforeEach(() => {
@@ -45,5 +47,30 @@ describe("the magic link screen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Use a different email" }));
 
     await waitFor(() => expect(screen.getByLabelText("Email")).toBeTruthy());
+  });
+});
+
+describe("a session that ended while moving round the app", () => {
+  it("goes back to the page that was asked for", async () => {
+    const original = window.location;
+    const went: string[] = [];
+    const location = {
+      get href() {
+        return original.href;
+      },
+      set href(value: string) {
+        went.push(value);
+      },
+      origin: original.origin,
+    };
+    Object.defineProperty(window, "location", { configurable: true, value: location });
+    signInWithPassword.mockResolvedValue({ success: true });
+    rememberAskedPath(new URL("https://x/library?tag=food"));
+    render(<LoginForm aside={null} noAccount={null} />);
+
+    fireEvent.submit(screen.getByLabelText("Password").closest("form") as HTMLFormElement);
+
+    await waitFor(() => expect(went).toEqual(["/library?tag=food"]));
+    Object.defineProperty(window, "location", { configurable: true, value: original });
   });
 });

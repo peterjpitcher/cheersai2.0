@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { sendMagicLink, signInWithPassword } from '@/lib/auth/actions';
+import { askedPath } from '@/lib/auth/asked-path';
 import { DEFAULT_SIGNED_IN_PATH, safeNextPath } from '@/lib/auth/email-links';
 import { CONTACT } from '@/lib/legal/company';
 
@@ -52,7 +53,7 @@ function ExpiredLink({ type }: { type: string | null }): React.JSX.Element {
 export function LoginForm({ aside, noAccount }: LoginFormProps): React.JSX.Element {
   const searchParams = useSearchParams();
   // Same-origin paths only: `?next=` is attacker-controlled (open redirect, `javascript:`).
-  const nextUrl = safeNextPath(searchParams.get('next'), DEFAULT_SIGNED_IN_PATH);
+  const nextUrl = safeNextPath(searchParams.get('next') ?? askedPath(), DEFAULT_SIGNED_IN_PATH);
   const linkError = LINK_ERRORS.has(searchParams.get('error') ?? '');
   const linkUnavailable = searchParams.get('error') === LINK_UNAVAILABLE;
 

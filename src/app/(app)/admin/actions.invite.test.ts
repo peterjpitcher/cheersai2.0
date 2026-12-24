@@ -11,12 +11,16 @@ const BRAND_ID = '3c5e7a91-2d4f-4a6b-9c8d-0e1f2a3b4c5d';
 const mockGenerateLink = vi.fn();
 const mockGetUserById = vi.fn();
 const mockUpsert = vi.fn();
+const mockOwners = vi.fn();
 const mockAccountsIn = vi.fn();
 
 const supabase = {
   auth: { admin: { generateLink: mockGenerateLink, getUserById: mockGetUserById } },
   from: vi.fn((table: string) => {
-    if (table === 'account_members') return { upsert: mockUpsert };
+    if (table === 'account_members') {
+      const owners = { eq: () => owners, limit: () => mockOwners() };
+      return { upsert: (...args: unknown[]) => ({ select: () => mockUpsert(...args) }), select: () => owners };
+    }
     if (table === 'accounts') return { select: () => ({ in: mockAccountsIn }) };
     throw new Error(`unexpected table ${table}`);
   }),
@@ -51,7 +55,8 @@ beforeEach(() => {
     data: { user: { id: NEW_USER_ID }, properties: { hashed_token: 'invite-token' } },
     error: null,
   });
-  mockUpsert.mockResolvedValue({ error: null });
+  mockUpsert.mockResolvedValue({ data: [{ account_id: BRAND_ID }], error: null });
+  mockOwners.mockResolvedValue({ data: [{ user_id: 'o1' }], error: null });
   mockAccountsIn.mockResolvedValue({ data: [{ business_name: 'The New Venue' }], error: null });
   mockSendEmail.mockResolvedValue(undefined);
 });
@@ -66,7 +71,7 @@ describe('inviteUser', () => {
     expect(mockGenerateLink).toHaveBeenCalledWith({ type: 'invite', email: INVITE.email });
     expect(mockUpsert).toHaveBeenCalledWith(
       [{ account_id: BRAND_ID, user_id: NEW_USER_ID, role: 'member', created_by: ADMIN_ID }],
-      { onConflict: 'account_id,user_id' },
+      { onConflict: 'account_id,user_id', ignoreDuplicates: true },
     );
 
     const sent = mockSendEmail.mock.calls[0]?.[0] as { to: string; html: string; required: boolean };
@@ -83,6 +88,25 @@ describe('inviteUser', () => {
 
     expect(mockUpsert.mock.calls[0]?.[0]).toEqual([expect.objectContaining({ role: 'owner' })]);
     expect(JSON.stringify(mockLogAdminEvent.mock.calls)).not.toContain(INVITE.email);
+  });
+
+  it('says when someone keeps the role they had, and records no role for them', async () => {
+    mockUpsert.mockResolvedValue({ data: [], error: null });
+    mockAccountsIn.mockResolvedValue({ data: [{ id: BRAND_ID, business_name: 'The New Venue' }], error: null });
+
+    const result = await inviteUser(INVITE);
+
+    expect(result).toEqual({ success: true, notice: 'They already had access to The New Venue, so they keep the role they had there.' });
+    expect(mockLogAdminEvent.mock.calls.at(-1)?.[0]).toMatchObject({ detail: { unchanged: [BRAND_ID] } });
+    expect(mockLogAdminEvent.mock.calls.at(-1)?.[0]).not.toHaveProperty('detail.role');
+  });
+
+  it('warns when the brand they join as a member has no owner', async () => {
+    mockOwners.mockResolvedValue({ data: [], error: null });
+
+    const result = await inviteUser(INVITE);
+
+    expect(result).toEqual({ success: true, notice: expect.stringContaining('has no owner') });
   });
 
   it('sends nothing and tells the admin when brand access cannot be saved', async () => {

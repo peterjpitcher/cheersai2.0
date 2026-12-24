@@ -53,3 +53,18 @@ describe('daily billing reconcile', () => {
     expect(reconcile).not.toHaveBeenCalled();
   });
 });
+
+describe('the time budget', () => {
+  it('starts no further brand after 220 seconds', async () => {
+    let clock = 0;
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    reconcile.mockImplementation(async () => {
+      clock += 225_000;
+    });
+
+    const response = await call();
+
+    await expect(response.json()).resolves.toMatchObject({ checked: 1, notReached: 1 });
+    now.mockRestore();
+  });
+});

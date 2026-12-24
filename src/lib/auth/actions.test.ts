@@ -50,6 +50,12 @@ vi.mock('@/lib/supabase/service', () => ({
 }));
 
 const mockSendEmail = vi.fn();
+const mockMayChoose = vi.fn(async () => true);
+const mockEndSetting = vi.fn();
+vi.mock('@/lib/auth/password-link', () => ({
+  mayChoosePassword: () => mockMayChoose(),
+  endPasswordSetting: () => mockEndSetting(),
+}));
 vi.mock('@/lib/email/resend', () => ({ sendEmail: (...args: unknown[]) => mockSendEmail(...args) }));
 
 type Decision = { status: 'allowed' } | { status: 'limited'; retryAfterSeconds: number } | { status: 'unavailable' };
@@ -440,6 +446,21 @@ describe('signInWithPassword', () => {
 });
 
 describe('setPassword', () => {
+  it('saves nothing for a session that did not just come from an email link', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'u1' } } });
+    mockMayChoose.mockResolvedValueOnce(false);
+    const result = await setPassword(form({ password: 'a-long-password-1', confirm: 'a-long-password-1' }));
+    expect(result.error).toMatch(/Settings/);
+    expect(mockUpdateUser).not.toHaveBeenCalled();
+  });
+
+  it('ends the link marker once the password is saved', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'u1' } } });
+    mockUpdateUser.mockResolvedValue({ error: null });
+    await setPassword(form({ password: 'a-long-password-1', confirm: 'a-long-password-1' }));
+    expect(mockEndSetting).toHaveBeenCalled();
+  });
+
   it('rejects short passwords without calling Supabase', async () => {
     const result = await setPassword(form({ password: 'short', confirm: 'short' }));
     expect(result.error).toMatch(/12 characters/);

@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 
 import { reportAuthFailure } from '@/lib/auth/alerts';
 import { parseConfirmLinkParams, SUPABASE_OTP_TYPE } from '@/lib/auth/confirm-link';
+import { allowPasswordSetting } from '@/lib/auth/password-link';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createLogger } from '@/lib/logging';
 import { toLoggableError } from '@/lib/logging/to-error';
@@ -36,13 +37,16 @@ export async function confirmEmailLink(formData: FormData): Promise<void> {
   let outcome: 'ok' | 'link_problem' | 'unavailable' = 'ok';
   try {
     const supabase = await createServerSupabaseClient();
-    const { error } = await supabase.auth.verifyOtp({ token_hash: params.tokenHash, type: SUPABASE_OTP_TYPE[params.type] });
+    const { data, error } = await supabase.auth.verifyOtp({ token_hash: params.tokenHash, type: SUPABASE_OTP_TYPE[params.type] });
     if (error && isLinkProblem(error)) {
       logger.error('confirm link refused', toLoggableError(error.message), { detail: error.status });
       outcome = 'link_problem';
     } else if (error) {
       await reportAuthFailure('email_link', new Error(`verifyOtp: ${error.code ?? error.status ?? ''} ${error.message}`));
       outcome = 'unavailable';
+    } else if (params.type !== 'magiclink' && data?.user) {
+      // They are signed in either way; without the marker they are sent to Settings.
+      await allowPasswordSetting(data.user.id).catch((error: unknown) => reportAuthFailure('email_link', error));
     }
   } catch (error) {
     await reportAuthFailure('email_link', error);

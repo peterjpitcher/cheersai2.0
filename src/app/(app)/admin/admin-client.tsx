@@ -145,7 +145,7 @@ function InviteForm({ brands }: { brands: AdminBrand[] }) {
             const r = await inviteUser({ email, accountIds: [...selected], role });
             if (r.success) {
               setEmail(''); setSelected(new Set()); setRole('member');
-              setMsg({ ok: 'Invite sent.' });
+              setMsg({ ok: r.notice ? `Invite sent. ${r.notice}` : 'Invite sent.' });
               router.refresh();
             } else setMsg({ error: r.error });
           })
@@ -594,12 +594,14 @@ function UserRow({ user, brands }: { user: AdminUser; brands: AdminBrand[] }) {
   const brandName = (id: string) => brands.find((b) => b.accountId === id)?.name ?? id;
   const unassigned = brands.filter((b) => !b.archivedAt && !user.brandIds.includes(b.accountId));
 
-  function run(fn: () => Promise<{ success?: boolean; error?: string }>) {
+  function run(fn: () => Promise<{ success?: boolean; error?: string; notice?: string }>) {
     start(async () => {
       setLinkMsg({});
       const r = await fn();
-      if (r.success) router.refresh();
-      else setLinkMsg({ error: r.error ?? 'That change could not be saved. Please try again.' });
+      if (r.success) {
+        if (r.notice) setLinkMsg({ ok: r.notice });
+        router.refresh();
+      } else setLinkMsg({ error: r.error ?? 'That change could not be saved. Please try again.' });
     });
   }
 

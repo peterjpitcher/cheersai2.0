@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -59,6 +60,12 @@ export function PasswordForm() {
       <Button type="submit" variant="secondary" disabled={isPending} className="max-md:min-h-11">
         {isPending ? "Saving..." : "Change password"}
       </Button>
+      <p className="text-sm" style={{ color: "var(--c-ink)" }}>
+        Do not know your current password?{" "}
+        <Link href="/forgot-password" className="inline-flex min-h-11 items-center underline">
+          Get a reset link
+        </Link>
+      </p>
       {message.error ? (
         <p role="alert" className="text-sm" style={{ color: "var(--c-claret)" }}>
           {message.error}

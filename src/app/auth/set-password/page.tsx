@@ -1,6 +1,8 @@
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 import { AuthCard } from '@/components/auth/auth-card';
+import { mayChoosePassword } from '@/lib/auth/password-link';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 
 import { SetPasswordForm } from './set-password-form';
@@ -18,6 +20,13 @@ export default async function SetPasswordPage() {
 
   if (!user) {
     redirect('/login?error=link_expired');
+  }
+
+  // Everyone who did not just arrive from an email link changes their password
+  // in Settings. A redraw after an action is left alone: saving ends the marker,
+  // and the action checks it for itself.
+  if (!(await headers()).get('next-action') && !(await mayChoosePassword(user.id))) {
+    redirect('/settings');
   }
 
   return (

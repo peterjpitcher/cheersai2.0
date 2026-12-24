@@ -21,7 +21,7 @@ import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { generateIngestSecret, hashIngestSecret } from '@/lib/security/signing';
 import { toLoggableError } from '@/lib/logging/to-error';
 
-type ActionResult = { success?: boolean; error?: string };
+type ActionResult = { success?: boolean; error?: string; notice?: string };
 
 const logger = createLogger('admin');
 
@@ -94,6 +94,22 @@ export async function createBrand(input: { name: string; email: string }): Promi
 // assign / revoke membership
 // ---------------------------------------------------------------------------
 
+/** Says so when a brand someone has just joined as a member has no owner. */
+async function ownerlessNotice(
+  supabase: NonNullable<Awaited<ReturnType<typeof requireSuperAdmin>>>['supabase'],
+  accountId: string,
+  brand = 'This brand',
+): Promise<string | null> {
+  const { data, error } = await supabase
+    .from('account_members')
+    .select('user_id')
+    .eq('account_id', accountId)
+    .eq('role', 'owner')
+    .limit(1);
+  if (error) return `Could not check that ${brand} has an owner.`;
+  return data?.length ? null : `${brand} has no owner, so nobody can manage its billing or people. Add an owner.`;
+}
+
 /** A person added from Admin is a member unless the admin chooses otherwise. */
 const memberRoleSchema = z.enum(['owner', 'member']).default('member');
 
@@ -108,13 +124,15 @@ export async function assignMembership(userId: string, accountId: string, role?:
   if (!parsedRole.success) return { error: 'Choose owner or member.' };
 
   // Adds only: someone who already has access keeps the role they have.
-  const { error } = await ctx.supabase
+  const { data: added, error } = await ctx.supabase
     .from('account_members')
     .upsert(
       { account_id: accountId, user_id: userId, role: parsedRole.data, created_by: ctx.user.id },
       { onConflict: 'account_id,user_id', ignoreDuplicates: true },
-    );
+    )
+    .select('account_id');
   if (error) return { error: 'Could not grant access.' };
+  if (!added?.length) return { error: 'They already have access to this brand, so their role has not changed.' };
 
   await recordAdminEvent({
     actorUserId: ctx.user.id,
@@ -124,7 +142,8 @@ export async function assignMembership(userId: string, accountId: string, role?:
     detail: { role: parsedRole.data },
   });
   revalidatePath('/admin');
-  return { success: true };
+  const notice = parsedRole.data === 'member' ? await ownerlessNotice(ctx.supabase, accountId) : null;
+  return notice ? { success: true, notice } : { success: true };
 }
 
 export async function revokeMembership(userId: string, accountId: string): Promise<ActionResult> {
@@ -292,9 +311,11 @@ export async function inviteUser(input: {
     role: parsed.data.role,
     created_by: ctx.user.id,
   }));
-  const { error: memberError } = await ctx.supabase
+  // Adds only: a login invited before keeps the role it already has.
+  const { data: added, error: memberError } = await ctx.supabase
     .from('account_members')
-    .upsert(rows, { onConflict: 'account_id,user_id' });
+    .upsert(rows, { onConflict: 'account_id,user_id', ignoreDuplicates: true })
+    .select('account_id');
   if (memberError) {
     logger.error('invite_user membership write failed', undefined, { targetUserId: newUserId, reason: memberError.message });
     return {
@@ -305,7 +326,7 @@ export async function inviteUser(input: {
 
   const { data: brandRows, error: brandError } = await ctx.supabase
     .from('accounts')
-    .select('business_name')
+    .select('id, business_name')
     .in('id', parsed.data.accountIds);
   // The names only personalise the email, so the invite still goes without them.
   if (brandError) {
@@ -314,6 +335,17 @@ export async function inviteUser(input: {
   const brandNames = (brandRows ?? [])
     .map((row: { business_name: string | null }) => row.business_name ?? '')
     .filter(Boolean);
+  const nameOf = (id: string): string =>
+    (brandRows ?? []).find((row: { id: string; business_name: string | null }) => row.id === id)?.business_name ?? 'A chosen brand';
+
+  const addedIds = new Set((added ?? []).map((row: { account_id: string }) => row.account_id));
+  const unchanged = parsed.data.accountIds.filter((id) => !addedIds.has(id));
+  // A role is recorded only where one was given.
+  const detail = {
+    accountIds: parsed.data.accountIds,
+    ...(addedIds.size ? { role: parsed.data.role } : {}),
+    ...(unchanged.length ? { unchanged } : {}),
+  };
 
   const link = buildAuthConfirmUrl({ siteUrl: siteUrlOrThrow(), tokenHash, type: 'invite' });
   const email = renderInviteEmail({ link, brandNames });
@@ -325,7 +357,7 @@ export async function inviteUser(input: {
       actorUserId: ctx.user.id,
       action: 'invite_user',
       targetUserId: newUserId,
-      detail: { accountIds: parsed.data.accountIds, role: parsed.data.role },
+      detail,
       result: 'failure',
     });
     revalidatePath('/admin');
@@ -339,10 +371,19 @@ export async function inviteUser(input: {
     actorUserId: ctx.user.id,
     action: 'invite_user',
     targetUserId: newUserId,
-    detail: { accountIds: parsed.data.accountIds, role: parsed.data.role },
+    detail,
   });
   revalidatePath('/admin');
-  return { success: true };
+  const notices = unchanged.length
+    ? [`They already had access to ${unchanged.map(nameOf).join(', ')}, so they keep the role they had there.`]
+    : [];
+  if (parsed.data.role === 'member') {
+    for (const accountId of addedIds) {
+      const ownerless = await ownerlessNotice(ctx.supabase, accountId as string, nameOf(accountId as string));
+      if (ownerless) notices.push(ownerless);
+    }
+  }
+  return notices.length ? { success: true, notice: notices.join(' ') } : { success: true };
 }
 
 // ---------------------------------------------------------------------------

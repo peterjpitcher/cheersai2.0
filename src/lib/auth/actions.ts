@@ -18,6 +18,7 @@ import {
   renderPasswordResetEmail,
   safeNextPath,
 } from '@/lib/auth/email-links';
+import { endPasswordSetting, mayChoosePassword } from '@/lib/auth/password-link';
 import { destinationAfterPasswordSet } from '@/lib/billing/setup-redirect';
 import { sendEmail } from '@/lib/email/resend';
 import { CONTACT } from '@/lib/legal/company';
@@ -310,12 +311,16 @@ export async function setPassword(
     if (!user) {
       return { error: 'Your link has expired. Ask for a new one and try again.' };
     }
+    if (!(await mayChoosePassword(user.id))) {
+      return { error: 'To set a password here, open the link in your email again. Signed in already? Change your password in Settings.' };
+    }
 
     const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
     if (error) {
       logger.error('setPassword error', toLoggableError(error.message));
       return { error: 'Could not save your password. Please try again.' };
     }
+    await endPasswordSetting();
     // An invited owner whose brand has not set up billing goes to Billing next (spec §4.4).
     return { success: true, next: await destinationAfterPasswordSet() };
   } catch (error) {

@@ -20,7 +20,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
 /** Stop starting brands after this, leaving room to finish the one in hand. */
-const BUDGET_MS = 270_000;
+const BUDGET_MS = 220_000;
 
 const logger = createLogger('reconcile-billing');
 

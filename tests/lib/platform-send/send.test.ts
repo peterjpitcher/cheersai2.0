@@ -339,15 +339,27 @@ describe('the billing hold', () => {
     expect(world.send).toHaveBeenCalledTimes(1);
   });
 
-  it('sends nothing when the check fails, and reports it', async () => {
+  it('sends when the check fails, and reports it', async () => {
     const { world, post, run } = setup();
     world.db.fail('app_flags', 'select');
 
     const summary = await run();
 
-    expect(world.send).not.toHaveBeenCalled();
-    expect(world.job(post)).toMatchObject({ state: 'pending' });
+    expect(world.send).toHaveBeenCalledTimes(1);
+    expect(world.job(post)).toMatchObject({ state: 'sent' });
     expect(summary.send.errors).toBe(1);
+  });
+
+  it('leaves an already held post held while the check fails', async () => {
+    const { world, post, run } = held();
+    await run();
+    world.db.tables.content_items[0].scheduled_for = '2026-12-23T12:00:00.000Z';
+    world.db.fail('app_flags', 'select');
+
+    await run();
+
+    expect(world.job(post)).toMatchObject({ state: 'held' });
+    expect(world.send).not.toHaveBeenCalled();
   });
 });
 

@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // ---------------------------------------------------------------------------
 
 const mockVerifyOtp = vi.fn();
+const mockAllowPassword = vi.fn<(userId: string) => Promise<void>>(async () => {});
+vi.mock('@/lib/auth/password-link', () => ({ allowPasswordSetting: (userId: string) => mockAllowPassword(userId) }));
 const mockCreateServerClient = vi.fn(async () => ({ auth: { verifyOtp: mockVerifyOtp } }));
 vi.mock('@/lib/supabase/server', () => ({ createServerSupabaseClient: () => mockCreateServerClient() }));
 
@@ -153,6 +155,18 @@ describe('POST /auth/confirm (the button)', () => {
     mockVerifyOtp.mockResolvedValue({ error: { status: 403, code: 'otp_expired', message: 'Email link is invalid or has expired' } });
     expect(await redirectOf(confirmEmailLink(form(linkSearchParams('signup'))))).toBe('/login?error=confirmation_failed&type=signup');
     expect(mockReport).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['invite', ['u1']],
+    ['recovery', ['u1']],
+    ['signup', ['u1']],
+    ['magiclink', []],
+  ] as const)('lets a password be chosen after an invite, reset or sign-up link only: %s', async (type, ids) => {
+    mockAllowPassword.mockClear();
+    mockVerifyOtp.mockResolvedValue({ data: { user: { id: 'u1' } }, error: null });
+    await redirectOf(confirmEmailLink(form(linkSearchParams(type))));
+    expect(mockAllowPassword.mock.calls.map(([id]) => id)).toEqual(ids);
   });
 
   it('refuses to redirect off-site even if the form was tampered with', async () => {

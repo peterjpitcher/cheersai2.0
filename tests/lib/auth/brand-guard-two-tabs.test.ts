@@ -12,6 +12,7 @@ const BRAND_B = "33333333-3333-4333-8333-333333333333";
 const request = vi.hoisted(() => ({
   brand: null as string | null,
   action: true,
+  contentType: '',
   phase: "action" as string,
   cookie: "" as string,
   set: [] as Array<[string, string]>,
@@ -23,6 +24,7 @@ vi.mock("next/headers", () => ({
     const value = new Headers();
     if (request.brand) value.set("x-cheers-brand", request.brand);
     if (request.action) value.set("next-action", "abc");
+    if (request.contentType) value.set("content-type", request.contentType);
     return value;
   }),
   cookies: vi.fn(async () => ({
@@ -78,6 +80,7 @@ const voice = {
 beforeEach(() => {
   writes.length = 0;
   request.set.length = 0;
+  request.contentType = '';
   request.brand = BRAND_A;
   request.action = true;
   request.phase = "action";
@@ -158,5 +161,33 @@ describe("a tab left open on another brand", () => {
 
     await expect(requireAuthContext()).resolves.toMatchObject({ accountId: BRAND_B });
     expect(request.set).toEqual([]);
+  });
+});
+
+describe("a form post with no brand", () => {
+  it.each(["multipart/form-data; boundary=x", "application/x-www-form-urlencoded"])("is refused as %s", async (contentType) => {
+    const { assertPageBrand } = await import("@/lib/auth/brand-guard");
+    Object.assign(request, { brand: null, action: false, phase: "action", contentType });
+
+    await expect(assertPageBrand(BRAND_B)).rejects.toThrow("switched brand");
+  });
+
+  it("still passes a JSON request that names its own brand", async () => {
+    const { assertPageBrand } = await import("@/lib/auth/brand-guard");
+    Object.assign(request, { brand: null, action: false, phase: "action", contentType: "application/json" });
+
+    await expect(assertPageBrand(BRAND_B)).resolves.toBeUndefined();
+  });
+});
+
+describe("a picture upload that does not say which brand it is for", () => {
+  it("uploads nothing and says the brand was switched", async () => {
+    const { uploadTournamentBaseImage } = await import("@/app/actions/tournament-images");
+    Object.assign(request, { brand: null, action: false, phase: "action", contentType: "multipart/form-data; boundary=x", cookie: BRAND_B });
+
+    const result = await uploadTournamentBaseImage(new FormData());
+
+    expect(result).toEqual({ success: false, error: expect.stringContaining("switched brand") });
+    expect(writes).toEqual([]);
   });
 });

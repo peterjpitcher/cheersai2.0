@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 const live = vi.fn();
 vi.mock('@/lib/billing/reconcile', () => ({ hasLiveCheersSubscription: (...args: unknown[]) => live(...args) }));
+const missing = vi.fn((): string[] => []);
+vi.mock('@/lib/billing/stripe', () => ({ missingBillingEnv: () => missing() }));
 vi.mock('next/cache', () => ({ revalidateTag: vi.fn() }));
 
 const { offboardBrand } = await import('@/lib/admin/offboarding');
@@ -31,6 +33,18 @@ describe('offboarding asks Stripe, not only our rows', () => {
     live.mockRejectedValue(new Error('Stripe down'));
 
     await expect(offboardBrand(service as never, 'b1')).rejects.toThrow('Stripe down');
+    expect(writes).toEqual([]);
+  });
+});
+
+describe('offboarding where Stripe is not set up', () => {
+  it('refuses a brand with a Stripe customer, and says why', async () => {
+    live.mockResolvedValue(false);
+    missing.mockReturnValueOnce(['STRIPE_SECRET_KEY']);
+
+    const result = await offboardBrand(service as never, 'b1');
+
+    expect(result).toEqual({ error: expect.stringContaining('Stripe is not set up') });
     expect(writes).toEqual([]);
   });
 });

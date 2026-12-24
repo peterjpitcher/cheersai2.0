@@ -45,17 +45,18 @@ describe('Google sending and the billing hold', () => {
     expect(world.db.tables.gbp_posts[0]).toMatchObject({ state: 'pending' });
   });
 
-  it('sends nothing, and counts an error, when billing cannot be checked', async () => {
+  it('sends, and counts an error, when billing cannot be checked', async () => {
     billing.fails = true;
 
     const summary = await sendDue();
 
-    expect(creates()).toEqual([]);
+    expect(summary.sent).toBe(1);
     expect(summary.errors).toBe(1);
   });
 
   it.each([
     ['paid up', { state: 'active' }],
+    ['comped', { state: 'comped' }],
     ['with enforcement off', { enforced: false }],
   ])('sends for a brand that is %s', async (_name, change) => {
     Object.assign(billing, change);

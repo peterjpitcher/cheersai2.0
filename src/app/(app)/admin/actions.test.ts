@@ -48,6 +48,8 @@ const state = {
   brandLookup: { data: { business_name: 'The New Venue' } as { business_name: string } | null, error: null as unknown },
   appAdminsCount: { count: 2 as number | null, error: null as unknown },
   mutationError: null as unknown,
+  added: [{ account_id: 'a' }] as unknown[],
+  owners: [{ user_id: 'o' }] as unknown[],
 };
 
 const insertCalls: Array<{ table: string; row: unknown }> = [];
@@ -67,7 +69,7 @@ function buildSupabase() {
   };
   b.upsert = (row: unknown, options: unknown) => {
     upsertCalls.push({ row, options });
-    return Promise.resolve({ error: state.mutationError });
+    return { select: () => Promise.resolve({ data: state.added, error: state.mutationError }) };
   };
   b.select = (_cols?: string, opts?: { head?: boolean }) => {
     if (opts?.head) return Promise.resolve(state.appAdminsCount);
@@ -76,6 +78,7 @@ function buildSupabase() {
   b.single = () => Promise.resolve(state.accountsInsert);
   b.maybeSingle = () => Promise.resolve(state.brandLookup);
   b.delete = () => b;
+  b.limit = () => Promise.resolve({ data: state.owners, error: null });
   b.eq = () => b;
   b.then = (resolve: (v: unknown) => unknown) => resolve({ error: state.mutationError });
   return {
@@ -106,6 +109,8 @@ beforeEach(() => {
   state.brandLookup = { data: { business_name: 'The New Venue' }, error: null };
   state.appAdminsCount = { count: 2, error: null };
   state.mutationError = null;
+  state.added = [{ account_id: 'a' }];
+  state.owners = [{ user_id: 'o' }];
   mockRequireAuthContext.mockResolvedValue({ ...SUPER_ADMIN_CTX, supabase: buildSupabase() });
 });
 
@@ -531,6 +536,22 @@ describe('granting and removing brand access', () => {
         options: { onConflict: 'account_id,user_id', ignoreDuplicates: true },
       },
     ]);
+  });
+
+  it('does not report success, or record a role, for someone who already has access', async () => {
+    state.added = [];
+    mockLogAdminEvent.mockClear();
+    const { assignMembership } = await import('./actions');
+
+    expect(await assignMembership(A_USER, A_BRAND, 'owner')).toEqual({ error: expect.stringContaining('already have access') });
+    expect(mockLogAdminEvent).not.toHaveBeenCalled();
+  });
+
+  it('warns when the brand has no owner after adding a member', async () => {
+    state.owners = [];
+    const { assignMembership } = await import('./actions');
+
+    expect(await assignMembership(A_USER, A_BRAND)).toEqual({ success: true, notice: expect.stringContaining('has no owner') });
   });
 
   it('says why the only owner cannot be removed', async () => {
