@@ -110,6 +110,9 @@ async function runJob(content: Record<string, unknown>) {
 }
 
 beforeEach(() => {
+  // The post is due: a feed post a day past its time is not sent.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-10-15T11:00:30Z'));
   writes.length = 0;
   reads.length = 0;
   vi.spyOn(console, 'warn').mockImplementation(() => {}).mockClear();

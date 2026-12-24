@@ -11,7 +11,8 @@ import { sendEmail } from '@/lib/email/resend';
  * not completed a successful run for a while. It must be called from a cron
  * other than publish-scheduler, or it would stop along with what it watches.
  *
- * Deduplicated through admin_audit: at most one email an hour.
+ * Deduplicated through admin_audit: at most one heartbeat email an hour, and one
+ * email for each version mismatch.
  */
 const STALE_AFTER_MS = 10 * 60 * 1000;
 const ALERT_EVERY_MS = 60 * 60 * 1000;
@@ -31,11 +32,15 @@ interface VersionState {
 export type PublishQueueWatchResult = 'healthy' | 'alerted' | 'already_alerted';
 
 async function alertedWithinTheHour(service: SupabaseClient, action: string, now: Date): Promise<boolean> {
+  return alertedSince(service, action, now.getTime() - ALERT_EVERY_MS);
+}
+
+async function alertedSince(service: SupabaseClient, action: string, sinceMs: number): Promise<boolean> {
   const { data, error } = await service
     .from('admin_audit')
     .select('id')
     .eq('action', action)
-    .gt('created_at', new Date(now.getTime() - ALERT_EVERY_MS).toISOString())
+    .gt('created_at', new Date(sinceMs).toISOString())
     .limit(1)
     .maybeSingle();
   if (error) throw new Error(`admin_audit lookup failed: ${error.message}`);
@@ -73,7 +78,7 @@ export async function recordPublishQueueVersion(
   if (error) throw new Error(`worker_heartbeats write failed: ${error.message}`);
 }
 
-/** Emails the operator when the deployed function has been out of step for more than 15 minutes. */
+/** Emails the operator once when the deployed function has been out of step for more than 15 minutes. */
 export async function watchPublishQueueVersion(
   service: SupabaseClient,
   now: Date = new Date(),
@@ -81,7 +86,7 @@ export async function watchPublishQueueVersion(
   const state = await readVersionState(service);
   const sinceMs = Date.parse(state?.mismatchSince ?? '');
   if (!state || !Number.isFinite(sinceMs) || now.getTime() - sinceMs <= MISMATCH_AFTER_MS) return 'healthy';
-  if (await alertedWithinTheHour(service, VERSION_ALERT_ACTION, now)) return 'already_alerted';
+  if (await alertedSince(service, VERSION_ALERT_ACTION, sinceMs)) return 'already_alerted';
 
   const to = env.server.OPERATOR_ALERT_EMAIL;
   if (!to) throw new Error('OPERATOR_ALERT_EMAIL is not set; cannot send operator alert.');
@@ -92,7 +97,7 @@ export async function watchPublishQueueVersion(
     html: `
 <p>Since ${londonTime(sinceMs)} the publish-queue function has not matched the app. It reports ${escapeHtml(state.running)} and the app expects ${escapeHtml(state.expected)}.</p>
 <p>Deploy the publish-queue function from the main branch.</p>
-<p>While this carries on you will get at most one of these emails an hour.</p>
+<p>You will not be told again about this mismatch.</p>
 `.trim(),
     required: true,
   });

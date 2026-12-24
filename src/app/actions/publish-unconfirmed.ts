@@ -103,6 +103,8 @@ export async function answerUnconfirmedSend(input: unknown): Promise<{ success?:
         contentId,
         platform,
         placement: content.placement ?? 'feed',
+        // Approved before it was first sent: a claim in it was the owner's choice.
+        alreadyApproved: true,
       });
       if (issues.length) return { error: issues.map((issue) => issue.message).join(' ') };
     } catch (error) {

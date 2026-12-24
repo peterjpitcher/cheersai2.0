@@ -38,6 +38,7 @@ function mockSupabase(tables: Tables) {
       });
       c.order = vi.fn(chain);
       c.limit = vi.fn(chain);
+      c.range = vi.fn(chain);
       c.lte = vi.fn(chain);
       c.eq = vi.fn((column: string, value: unknown) => {
         filters.push([column, value]);

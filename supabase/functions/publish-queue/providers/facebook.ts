@@ -1,6 +1,7 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-nocheck
 import type { ProviderPublishRequest, ProviderPublishResult } from "./types.ts";
+import { MEDIA_FETCH_TIMEOUT_MS, META_CALL_TIMEOUT_MS, PUBLISH_CALL_TIMEOUT_MS, timedFetch } from "../limits.ts";
 import { MetaGraphApiError } from "./meta-error.ts";
 
 const GRAPH_VERSION = Deno.env.get("META_GRAPH_VERSION") ?? "v24.0";
@@ -47,7 +48,7 @@ export async function publishToFacebook({
     }
 
     // Fetch the story image bytes so we can upload via multipart/form-data
-    const mediaResponse = await fetch(media.url, { method: "GET" });
+    const mediaResponse = await timedFetch(media.url, { method: "GET" }, MEDIA_FETCH_TIMEOUT_MS);
     if (!mediaResponse.ok) {
       throw new Error(
         `[facebook_story_fetch] status=${mediaResponse.status} message=Unable to fetch media from storage`,
@@ -68,10 +69,10 @@ export async function publishToFacebook({
     uploadForm.set("source", file);
     uploadForm.set("access_token", auth.accessToken);
 
-    const uploadResponse = await fetch(uploadUrl, {
+    const uploadResponse = await timedFetch(uploadUrl, {
       method: "POST",
       body: uploadForm,
-    });
+    }, META_CALL_TIMEOUT_MS);
     const uploadTraceId = uploadResponse.headers.get("x-fb-trace-id") ?? null;
     const uploadText = await uploadResponse.text();
     console.info("[facebook] story upload payload", {
@@ -105,10 +106,10 @@ export async function publishToFacebook({
     publishForm.set("access_token", auth.accessToken);
 
     await beforePublish?.({ photoId });
-    const response = await fetch(publishUrl, {
+    const response = await timedFetch(publishUrl, {
       method: "POST",
       body: publishForm,
-    });
+    }, PUBLISH_CALL_TIMEOUT_MS);
     const traceId = response.headers.get("x-fb-trace-id") ?? null;
     const responseText = await response.text();
     console.info("[facebook] story publish payload", {
@@ -156,10 +157,10 @@ export async function publishToFacebook({
     });
 
     await beforePublish?.({});
-    const response = await fetch(publishUrl, {
+    const response = await timedFetch(publishUrl, {
       method: "POST",
       body: params,
-    });
+    }, PUBLISH_CALL_TIMEOUT_MS);
 
     rawResponse = await parseFacebookResponse(response);
     if (!response.ok) {
@@ -179,10 +180,10 @@ export async function publishToFacebook({
     });
 
     await beforePublish?.({});
-    const response = await fetch(feedUrl, {
+    const response = await timedFetch(feedUrl, {
       method: "POST",
       body: params,
-    });
+    }, PUBLISH_CALL_TIMEOUT_MS);
 
     rawResponse = await parseFacebookResponse(response);
     if (!response.ok) {

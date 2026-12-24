@@ -1,12 +1,13 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-nocheck
 import type { ProviderPublishRequest, ProviderPublishResult } from "./types.ts";
+import { CONTAINER_DELAY_MS, META_CALL_TIMEOUT_MS, PUBLISH_CALL_TIMEOUT_MS, PUBLISH_PAUSES_MS, timedFetch } from "../limits.ts";
 import { MetaGraphApiError } from "./meta-error.ts";
 
 const GRAPH_VERSION = Deno.env.get("META_GRAPH_VERSION") ?? "v24.0";
 const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
-const IMAGE_CONTAINER_PUBLISH_DELAY_MS = Number(Deno.env.get("INSTAGRAM_IMAGE_CONTAINER_PUBLISH_DELAY_MS") ?? 5000);
-const PUBLISH_RETRY_DELAY_MS = Number(Deno.env.get("INSTAGRAM_PUBLISH_RETRY_DELAY_MS") ?? 5000);
+const IMAGE_CONTAINER_PUBLISH_DELAY_MS = Number(Deno.env.get("INSTAGRAM_IMAGE_CONTAINER_PUBLISH_DELAY_MS") ?? CONTAINER_DELAY_MS);
+const PUBLISH_RETRY_DELAY_MS = Number(Deno.env.get("INSTAGRAM_PUBLISH_RETRY_DELAY_MS") ?? PUBLISH_PAUSES_MS / 2);
 const PUBLISH_MAX_ATTEMPTS = Number(Deno.env.get("INSTAGRAM_PUBLISH_MAX_ATTEMPTS") ?? 3);
 
 export async function publishToInstagram({
@@ -56,10 +57,10 @@ export async function publishToInstagram({
     createParams.set("location_id", locationId);
   }
 
-  let createResponse = await fetch(createUrl, {
+  let createResponse = await timedFetch(createUrl, {
     method: "POST",
     body: createParams,
-  });
+  }, META_CALL_TIMEOUT_MS);
 
   let createJson = await safeJson(createResponse);
   if (!createResponse.ok && locationId && isLocationRefused(createJson)) {
@@ -69,10 +70,10 @@ export async function publishToInstagram({
       ...graphErrorSummary(createJson),
     });
     createParams.delete("location_id");
-    createResponse = await fetch(createUrl, {
+    createResponse = await timedFetch(createUrl, {
       method: "POST",
       body: createParams,
-    });
+    }, META_CALL_TIMEOUT_MS);
     createJson = await safeJson(createResponse);
   }
   if (!createResponse.ok) {
@@ -164,11 +165,15 @@ async function safeJson(response: Response) {
 async function publishContainerWithRetry(publishUrl: string, publishParams: URLSearchParams) {
   const maxAttempts = Math.max(1, PUBLISH_MAX_ATTEMPTS);
 
+  // One limit across all the tries, so retrying cannot stretch the run.
+  const signal = AbortSignal.timeout(PUBLISH_CALL_TIMEOUT_MS);
+
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const publishResponse = await fetch(publishUrl, {
+    const publishResponse = await timedFetch(publishUrl, {
       method: "POST",
       body: publishParams,
-    });
+      signal,
+    }, PUBLISH_CALL_TIMEOUT_MS);
     const publishJson = await safeJson(publishResponse);
 
     if (publishResponse.ok) {

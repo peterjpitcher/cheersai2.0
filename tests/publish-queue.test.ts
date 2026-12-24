@@ -70,6 +70,7 @@ describe("PublishQueueWorker", () => {
     });
 
     afterEach(() => {
+        vi.useRealTimers();
         vi.restoreAllMocks();
     });
 
@@ -1020,7 +1021,8 @@ describe("PublishQueueWorker", () => {
                 is: vi.fn().mockReturnThis(),
                 lte: vi.fn().mockReturnThis(),
                 or: vi.fn().mockReturnThis(),
-                limit: vi.fn().mockReturnThis(),
+                order: vi.fn().mockReturnThis(),
+                range: vi.fn().mockReturnThis(),
                 returns: vi.fn().mockResolvedValue({
                     data: [{ id: "content-missing-job", account_id: "acc-1", platform: "facebook", scheduled_for: nowIso, placement: "feed" }],
                     error: null
@@ -1100,6 +1102,9 @@ describe("PublishQueueWorker", () => {
             };
             // Schedule earlier the same day so getProximityLabel returns "TONIGHT".
             const scheduledFor = opts.scheduledFor ?? "2026-04-29T08:00:00.000+01:00";
+            // The post is due now: a feed post a day past its time is not sent.
+            vi.useFakeTimers({ toFake: ["Date"] });
+            vi.setSystemTime(new Date(scheduledFor));
 
             // 1. Jobs fetch
             mockSupabase.from.mockReturnValueOnce({
@@ -1210,6 +1215,36 @@ describe("PublishQueueWorker", () => {
             }
             return { job, mediaId };
         }
+
+        it("queues the job again when the render endpoint times out", async () => {
+            buildBaselineMocks({});
+            mockSupabase.storage.from.mockReturnValue({
+                createSignedUrls: vi.fn().mockResolvedValue({
+                    data: [{ signedUrl: "https://example.com/source.jpg", path: "media/source.jpg", error: null }],
+                    error: null,
+                }),
+                upload: vi.fn().mockResolvedValue({ data: null, error: null }),
+            });
+            const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new DOMException("timed out", "TimeoutError"));
+            const publishSpy = vi.spyOn(worker, "publishByPlatform");
+            const jobUpdate = vi.fn().mockReturnThis();
+            mockSupabase.from.mockReturnValueOnce({
+                update: jobUpdate,
+                eq: vi.fn().mockReturnThis(),
+                select: vi.fn().mockResolvedValue({ data: [{ id: "job-banner" }], error: null }),
+            });
+            mockSupabase.from.mockReturnValueOnce({
+                update: vi.fn().mockReturnThis(),
+                eq: vi.fn().mockReturnThis(),
+                in: vi.fn().mockResolvedValue({ error: null }),
+            });
+
+            await worker.processDueJobs();
+
+            expect(jobUpdate).toHaveBeenCalledWith(expect.objectContaining({ status: "queued" }));
+            expect(publishSpy).not.toHaveBeenCalled();
+            fetchSpy.mockRestore();
+        });
 
         it("fails the job with BANNER_RENDER_FAILED and never calls the platform when render endpoint fails", async () => {
             buildBaselineMocks({});
@@ -1457,6 +1492,8 @@ describe("PublishQueueWorker", () => {
         });
 
         it("BANNER_OVERLAY_DISABLED env var skips banner rendering and uploads source media", async () => {
+            vi.useFakeTimers({ toFake: ["Date"] });
+            vi.setSystemTime(new Date("2026-04-29T08:00:00.000+01:00"));
             process.env.BANNER_OVERLAY_DISABLED = "true";
             try {
                 const job = {

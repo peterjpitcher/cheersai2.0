@@ -29,7 +29,7 @@ function buildClient(rows: Record<string, string>[]): { calls: Call[]; client: u
             const builder: Record<string, unknown> = {
                 then: (resolve: (value: unknown) => unknown) => Promise.resolve(result).then(resolve),
             };
-            for (const method of ["select", "in", "is", "lte", "or", "limit", "returns", "order", "eq", "update", "insert"]) {
+            for (const method of ["select", "in", "is", "lte", "or", "limit", "returns", "order", "range", "eq", "update", "insert"]) {
                 builder[method] = vi.fn((...args: unknown[]) => {
                     calls.push({ table, method, args });
                     if (method === "select") {
@@ -66,7 +66,7 @@ describe("publish worker and app-sent platforms", () => {
 
         const methods = calls.map((call) => call.method);
         expect(methods.indexOf("or")).toBeGreaterThan(-1);
-        expect(methods.indexOf("or")).toBeLessThan(methods.indexOf("limit"));
+        expect(methods.indexOf("or")).toBeLessThan(methods.indexOf("range"));
         const filter = calls.find((call) => call.method === "or")?.args[0] as string;
         expect(filter).toBe("platform.is.null,platform.not.in.(linkedin,pinterest)");
         const platforms = ["facebook", "instagram", "gbp", null, "linkedin", "pinterest"];

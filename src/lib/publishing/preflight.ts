@@ -59,51 +59,7 @@ export async function getPublishReadinessIssues({
     return getPinterestReadinessIssues({ supabase, accountId, contentId, platform, placement, alreadyApproved });
   }
 
-  const issues: PublishReadinessIssue[] = [];
-
-  const connection = await loadConnection({ supabase, accountId, platform });
-  if (!connection) {
-    issues.push({
-      code: "connection_missing",
-      message: `Connect ${PROVIDER_LABELS[platform]} before scheduling this post.`,
-    });
-  } else {
-    if (connection.status === "needs_action") {
-      issues.push({
-        code: "connection_needs_action",
-        message: `${PROVIDER_LABELS[platform]} needs attention before scheduling.`,
-      });
-    }
-
-    const hasAccessToken = hasTokenValue(connection.access_token) || await hasVaultAccessToken(supabase, connection.id);
-
-    if (!hasAccessToken) {
-      issues.push({
-        code: "connection_token_missing",
-        message: `${PROVIDER_LABELS[platform]} access token is missing. Reconnect to continue.`,
-      });
-    } else {
-      // Prefer token_expires_at (v2); fall back to legacy expires_at
-      const effectiveExpiry = connection.token_expires_at ?? connection.expires_at;
-      if (effectiveExpiry) {
-        const expiry = new Date(effectiveExpiry);
-        if (!Number.isNaN(expiry.getTime()) && expiry.getTime() <= Date.now()) {
-          issues.push({
-            code: "connection_token_expired",
-            message: `${PROVIDER_LABELS[platform]} access token has expired. Reconnect to continue.`,
-          });
-        }
-      }
-    }
-
-    const metadata = evaluateConnectionMetadata(platform, connection.metadata);
-    if (!metadata.complete) {
-      issues.push({
-        code: "connection_metadata_missing",
-        message: `Missing ${METADATA_LABELS[platform]}. Update it in Connections.`,
-      });
-    }
-  }
+  const issues: PublishReadinessIssue[] = await getMetaConnectionIssues({ supabase, accountId, platform });
 
   const variantData = await loadVariantData({ supabase, contentId });
   const mediaIds = variantData.mediaIds;
@@ -188,6 +144,68 @@ export async function getPublishReadinessIssues({
       issues.push({
         code: "media_story_derivative_missing",
         message: "Story image is still processing. Wait for derivatives or choose another image.",
+      });
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * Why Facebook or Instagram could not be sent to right now. It needs no post, so
+ * the batch scheduling path asks it too. Throws when a lookup fails.
+ */
+export async function getMetaConnectionIssues({
+  supabase,
+  accountId,
+  platform,
+}: {
+  supabase: SupabaseClient;
+  accountId: string;
+  platform: Provider;
+}): Promise<PublishReadinessIssue[]> {
+  const issues: PublishReadinessIssue[] = [];
+
+  const connection = await loadConnection({ supabase, accountId, platform });
+  if (!connection) {
+    issues.push({
+      code: "connection_missing",
+      message: `Connect ${PROVIDER_LABELS[platform]} before scheduling this post.`,
+    });
+  } else {
+    if (connection.status === "needs_action") {
+      issues.push({
+        code: "connection_needs_action",
+        message: `${PROVIDER_LABELS[platform]} needs attention before scheduling.`,
+      });
+    }
+
+    const hasAccessToken = hasTokenValue(connection.access_token) || await hasVaultAccessToken(supabase, connection.id);
+
+    if (!hasAccessToken) {
+      issues.push({
+        code: "connection_token_missing",
+        message: `${PROVIDER_LABELS[platform]} access token is missing. Reconnect to continue.`,
+      });
+    } else {
+      // Prefer token_expires_at (v2); fall back to legacy expires_at
+      const effectiveExpiry = connection.token_expires_at ?? connection.expires_at;
+      if (effectiveExpiry) {
+        const expiry = new Date(effectiveExpiry);
+        if (!Number.isNaN(expiry.getTime()) && expiry.getTime() <= Date.now()) {
+          issues.push({
+            code: "connection_token_expired",
+            message: `${PROVIDER_LABELS[platform]} access token has expired. Reconnect to continue.`,
+          });
+        }
+      }
+    }
+
+    const metadata = evaluateConnectionMetadata(platform, connection.metadata);
+    if (!metadata.complete) {
+      issues.push({
+        code: "connection_metadata_missing",
+        message: `Missing ${METADATA_LABELS[platform]}. Update it in Connections.`,
       });
     }
   }

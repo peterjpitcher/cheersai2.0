@@ -59,7 +59,10 @@ describe('answering "Did this post go out?"', () => {
     await expect(answer('send')).resolves.toEqual({ success: true });
 
     expect(auth.requireEntitledContext).toHaveBeenCalledWith('publish');
-    expect(readiness).toHaveBeenCalledWith(expect.objectContaining({ contentId: CONTENT_ID, platform: 'facebook' }));
+    // The post was approved before: a claim in it was the owner's own choice.
+    expect(readiness).toHaveBeenCalledWith(
+      expect.objectContaining({ contentId: CONTENT_ID, platform: 'facebook', alreadyApproved: true }),
+    );
     expect(job()).toMatchObject({ status: 'queued', attempt: 0, next_attempt_at: NOW, error_code: null });
     expect(post()).toMatchObject({ status: 'queued', scheduled_for: NOW });
   });

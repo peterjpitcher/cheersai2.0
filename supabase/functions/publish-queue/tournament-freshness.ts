@@ -1,3 +1,4 @@
+import { SCREENING_TIMEOUT_MS } from "./limits.ts";
 import { nationsContentContractIssue } from '../_shared/nations-content-contract.ts';
 import { coveredFixtureIds, expectedFixtureRevision } from '../_shared/tournament-roundup.ts';
 import { decryptVaultToken } from './vault-decrypt.ts';
@@ -83,7 +84,7 @@ export async function legacyTournamentContentIssue(db: SupabaseClient, accountId
     const url = new URL('/api/business/screening-hours', connection.base_url);
     if (!isAllowedManagementUrl(url)) return 'Management connection invalid. Review required.';
     url.searchParams.set('dates', date);
-    const response = await fetch(url, { headers: { 'X-API-Key': apiKey }, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000) });
+    const response = await fetch(url, { headers: { 'X-API-Key': apiKey }, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(SCREENING_TIMEOUT_MS) });
     if (!response.ok) return 'Opening and kitchen times unavailable. Review required.';
     const payload = await response.json();
     const days = payload?.data?.days;

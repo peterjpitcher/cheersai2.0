@@ -28,6 +28,8 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
     let operation: Operation = 'select';
     let payload: Row | Row[] = {};
     let max = Number.POSITIVE_INFINITY;
+    let start = 0;
+    const sorts: Array<[string, number]> = [];
 
     const run = (): { data: Row[] | null; error: { message: string; code?: string } | null } => {
       const failure = failures.find(
@@ -45,7 +47,9 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
         rows.push(...added);
         return { data: added, error: null };
       }
-      const matched = rows.filter((row) => filters.every((filter) => filter(row))).slice(0, max);
+      const compare = (a: Row, b: Row) =>
+        sorts.reduce((result, [column, way]) => result || way * String(a[column]).localeCompare(String(b[column])), 0);
+      const matched = rows.filter((row) => filters.every((filter) => filter(row))).sort(compare).slice(start, start + max);
       if (operation === 'update') matched.forEach((row) => Object.assign(row, payload));
       if (operation === 'delete') matched.forEach((row) => rows.splice(rows.indexOf(row), 1));
       return { data: matched.map((row) => ({ ...row })), error: null };
@@ -59,7 +63,10 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
       },
     };
     const where = (filter: (row: Row) => boolean) => (filters.push(filter), builder);
-    for (const method of ['select', 'order', 'returns', 'or']) builder[method] = () => builder;
+    for (const method of ['select', 'returns', 'or']) builder[method] = () => builder;
+    builder.order = (column: string, options?: { ascending?: boolean }) =>
+      (sorts.push([column, options?.ascending === false ? -1 : 1]), builder);
+    builder.range = (from: number, to: number) => ((start = from), (max = to - from + 1), builder);
     builder.single = builder.maybeSingle;
     builder.limit = (count: number) => ((max = count), builder);
     builder.update = (value: Row) => ((operation = 'update'), (payload = value), builder);
