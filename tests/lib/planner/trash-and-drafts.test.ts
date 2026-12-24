@@ -48,8 +48,8 @@ describe('loadTrash', () => {
       ['posted', true],
       ['sent-by-job', true],
     ]);
-    // 24 October is in summer time, seven days later is not: the day still holds.
-    expect(items[0]).toMatchObject({ title: 'removed words', keptUntil: '2026-10-31T11:00:00.000Z' });
+    // Kept for seven days, then removed by the next 03:15 UTC run.
+    expect(items[0]).toMatchObject({ title: 'removed words', keptUntil: '2026-11-01T03:15:00.000Z' });
     expect(items[1]!.keptUntil).toBeNull();
   });
 

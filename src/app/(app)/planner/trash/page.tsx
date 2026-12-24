@@ -12,7 +12,7 @@ import { TRASH_RETENTION_DAYS } from '@/lib/content/trash-retention';
 import { createLogger } from '@/lib/logging';
 import { toLoggableError } from '@/lib/logging/to-error';
 import { loadTrash } from '@/lib/planner/trash';
-import { formatUkDateTime, formatUkLongDate } from '@/lib/utils/date';
+import { formatUkShortDate, formatUkShortDateTime } from '@/lib/utils/date';
 
 /** Deleted posts: restore them, or remove them for good. */
 export default async function TrashPage(): Promise<React.JSX.Element> {
@@ -57,12 +57,12 @@ export default async function TrashPage(): Promise<React.JSX.Element> {
                 title={item.title}
                 details={[
                   [item.platformLabel ?? 'Unfinished draft', item.placement === 'story' ? 'story' : null].filter(Boolean).join(' '),
-                  item.plannedFor ? `Planned for ${formatUkDateTime(item.plannedFor)}` : 'No time chosen',
-                  `Removed on ${formatUkLongDate(item.removedAt)}`,
+                  item.plannedFor ? `Planned for ${formatUkShortDateTime(item.plannedFor)}` : 'No time chosen',
+                  `Removed on ${formatUkShortDate(item.removedAt)}`,
                   item.sent
                     ? `Already sent: it stays on ${item.platformLabel ?? 'the platform'}. Deleting only hid it here.`
                     : item.keptUntil
-                      ? `Removed for good after ${formatUkLongDate(item.keptUntil)}`
+                      ? `Removed for good from ${formatUkShortDate(item.keptUntil)}`
                       : null,
                 ]}
               >

@@ -1,14 +1,15 @@
 import Link from 'next/link';
 import { unstable_rethrow } from 'next/navigation';
 
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { DeleteContentButton } from '@/features/planner/delete-content-button';
 import { SavedPostRow } from '@/features/planner/saved-post-row';
 import { requireAuthContext } from '@/lib/auth/server';
 import { createLogger } from '@/lib/logging';
 import { toLoggableError } from '@/lib/logging/to-error';
 import { loadDrafts } from '@/lib/planner/trash';
-import { formatUkDateTime } from '@/lib/utils/date';
+import { cn } from '@/lib/utils';
+import { formatUkShortDateTime } from '@/lib/utils/date';
 
 /** Every saved draft, to carry on with or delete. */
 export default async function DraftsPage({
@@ -63,8 +64,8 @@ export default async function DraftsPage({
                 title={item.title}
                 details={[
                   item.platformLabel,
-                  item.plannedFor ? `Planned for ${formatUkDateTime(item.plannedFor)}` : null,
-                  `Saved ${formatUkDateTime(item.savedAt)}`,
+                  item.plannedFor ? `Planned for ${formatUkShortDateTime(item.plannedFor)}` : null,
+                  `Saved ${formatUkShortDateTime(item.savedAt)}`,
                 ]}
               >
                 <Button asChild variant="primary" size="md" className="max-md:min-h-11">
@@ -72,7 +73,11 @@ export default async function DraftsPage({
                     {item.unfinished ? 'Carry on' : 'Open'}
                   </Link>
                 </Button>
-                <DeleteContentButton contentId={item.id} noun="draft" />
+                <DeleteContentButton
+                  contentId={item.id}
+                  noun="draft"
+                  className={cn(buttonVariants({ variant: 'danger', size: 'md' }), 'max-md:min-h-11')}
+                />
               </SavedPostRow>
             ))}
           </ul>

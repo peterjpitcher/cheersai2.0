@@ -6,7 +6,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { postIdsWithSentJobs } from '@/lib/content/sent-posts';
-import { trashKeptUntil } from '@/lib/content/trash-retention';
+import { trashPurgedFrom } from '@/lib/content/trash-retention';
 import { resolveThumbnails } from '@/lib/media/resolve-thumbnails';
 import { PLATFORM_LABELS } from '@/lib/platforms/registry';
 
@@ -123,7 +123,7 @@ export async function loadTrash(
       placement: row.placement ?? 'feed',
       plannedFor: row.scheduled_for,
       removedAt,
-      keptUntil: sent ? null : trashKeptUntil(removedAt),
+      keptUntil: sent ? null : trashPurgedFrom(removedAt),
       sent,
       imageUrl: images.get(row.id) ?? null,
     };

@@ -34,6 +34,10 @@ const logger = createLogger('content');
 const CONTENT_MESSAGES = {
   draftSaveFailed: 'We could not save your draft. Please try again.',
   draftLoadFailed: 'We could not load your draft. Please try again.',
+  draftChanged: 'This draft was changed somewhere else, so your changes here were not saved.',
+  draftInTrash: 'Your draft is in Trash, so nothing is sent twice.',
+  draftBusy: 'This draft is already being scheduled. Check the planner in a moment.',
+  scheduleUnknown: 'We could not tell whether your posts were scheduled. Check the planner before making them again: your draft is in Trash.',
   draftGone: 'This draft is no longer here. It may have been scheduled or deleted: check Drafts and Trash in the planner.',
   calendarLoadFailed: 'We could not load your scheduled posts. Please refresh the page to try again.',
   scheduleFailed: 'We could not schedule your posts, so nothing was scheduled. Please try again.',
@@ -147,38 +151,59 @@ export async function createDraft(
 
 /**
  * Update a draft's body_draft JSONB field (auto-save from wizard).
- * Only updates drafts owned by the current user's account.
+ * Only updates drafts owned by the current user's account, and only when the
+ * stored revision is the one the caller last saw.
  */
 export async function saveDraft(
   contentId: string,
   draftState: unknown,
-): Promise<{ success?: boolean; error?: string }> {
+  lastRevision: string | null = null,
+): Promise<{ success?: boolean; error?: string; revision?: string; conflict?: boolean }> {
   try {
     const { supabase, accountId } = await requireEntitledContext('create');
+    const revision = crypto.randomUUID();
 
     // Only an unfinished wizard draft: never a post, and never one that is gone.
-    const { data, error } = await supabase
+    const update = supabase
       .from('content_items')
       .update({
-        body_draft: draftState,
+        body_draft: { ...(draftState as Record<string, unknown>), revision },
         updated_at: new Date().toISOString(),
       })
       .eq('id', contentId)
       .eq('account_id', accountId)
       .eq('status', 'draft')
       .is('platform', null)
-      .is('deleted_at', null)
-      .select('id');
+      .is('deleted_at', null);
+    const { data, error } = await (lastRevision
+      ? update.eq('body_draft->>revision', lastRevision)
+      : update.is('body_draft->>revision', null)
+    ).select('id');
 
     if (error) {
       logger.error('saveDraft update failed', toLoggableError(error), { accountId, contentId });
       return { error: CONTENT_MESSAGES.draftSaveFailed };
     }
     if (!data?.length) {
-      return { error: CONTENT_MESSAGES.draftGone };
+      const { data: current, error: lookupError } = await supabase
+        .from('content_items')
+        .select('id')
+        .eq('id', contentId)
+        .eq('account_id', accountId)
+        .eq('status', 'draft')
+        .is('platform', null)
+        .is('deleted_at', null)
+        .maybeSingle();
+      if (lookupError) {
+        logger.error('saveDraft lookup failed', toLoggableError(lookupError), { accountId, contentId });
+        return { error: CONTENT_MESSAGES.draftSaveFailed };
+      }
+      return current
+        ? { error: CONTENT_MESSAGES.draftChanged, conflict: true }
+        : { error: CONTENT_MESSAGES.draftGone };
     }
 
-    return { success: true };
+    return { success: true, revision };
   } catch (err) {
     unstable_rethrow(err);
     logger.error('saveDraft failed', toLoggableError(err), { contentId });
@@ -601,6 +626,8 @@ export async function createScheduledBatch(
   error?: string;
   contentItemIds?: string[];
   campaignId?: string;
+  /** Some posts may have been made: the draft must not be offered again. */
+  partial?: boolean;
 }> {
   try {
     const { supabase, accountId } = await requireEntitledContext('publish');
@@ -620,32 +647,72 @@ export async function createScheduledBatch(
       return { error: invalid };
     }
 
-    // Verify the draft row exists and belongs to this account
-    const { data: draftRow, error: draftError } = await supabase
+    // Claim the draft first, so it cannot be scheduled twice. It sits in Trash
+    // while the posts are made, so a run that is cut off never leaves it in
+    // Drafts ready to send again.
+    const claimedAt = new Date().toISOString();
+    const { data: claimed, error: claimError } = await supabase
       .from('content_items')
-      .select('id')
+      .update({ deleted_at: claimedAt })
       .eq('id', draftContentId)
       .eq('account_id', accountId)
       .eq('status', 'draft')
       .is('platform', null)
       .is('deleted_at', null)
-      .single();
-
-    if (draftError || !draftRow) {
-      if (draftError) logger.error('createScheduledBatch draft lookup failed', toLoggableError(draftError), { accountId });
-      return { error: 'We could not find this draft. Please start again from Create.' };
+      .select('id')
+      .maybeSingle();
+    if (claimError) {
+      logger.error('createScheduledBatch draft claim failed', toLoggableError(claimError), { accountId });
+      return { error: CONTENT_MESSAGES.scheduleFailed };
+    }
+    if (!claimed) {
+      const { data: binned, error: lookupError } = await supabase
+        .from('content_items')
+        .select('id')
+        .eq('id', draftContentId)
+        .eq('account_id', accountId)
+        .eq('status', 'draft')
+        .is('platform', null)
+        .not('deleted_at', 'is', null)
+        .maybeSingle();
+      if (lookupError) logger.error('createScheduledBatch draft lookup failed', toLoggableError(lookupError), { accountId });
+      return { error: binned ? CONTENT_MESSAGES.draftBusy : 'We could not find this draft. Please start again from Create.' };
     }
 
-    const scheduled = await scheduleContentBatch(supabase, accountId, {
-      contentType,
-      brief,
-      selectedMediaIds,
-      slotCopies,
-      platforms,
-      mode,
-      facebookPostLinks: await facebookPostLinksFor({ accountId, contentType, brief, slotCopies, platforms }),
-    });
+    let scheduled: Awaited<ReturnType<typeof scheduleContentBatch>>;
+    try {
+      scheduled = await scheduleContentBatch(supabase, accountId, {
+        contentType,
+        brief,
+        selectedMediaIds,
+        slotCopies,
+        platforms,
+        mode,
+        facebookPostLinks: await facebookPostLinksFor({ accountId, contentType, brief, slotCopies, platforms }),
+      });
+    } catch (error) {
+      // What was written is unknown, so the draft stays in Trash.
+      unstable_rethrow(error);
+      logger.error('createScheduledBatch stopped part way', toLoggableError(error), { accountId });
+      return { error: CONTENT_MESSAGES.scheduleUnknown, partial: true };
+    }
     if (!scheduled.success || !scheduled.contentItemIds) {
+      // Some posts were kept: offering the whole draft again would send them twice.
+      if (scheduled.partial) {
+        return {
+          error: scheduled.error ? `${scheduled.error} ${CONTENT_MESSAGES.draftInTrash}` : CONTENT_MESSAGES.scheduleUnknown,
+          partial: true,
+        };
+      }
+      const { error: releaseError } = await supabase
+        .from('content_items')
+        .update({ deleted_at: null })
+        .eq('id', draftContentId)
+        .eq('account_id', accountId)
+        .eq('deleted_at', claimedAt);
+      if (releaseError) {
+        logger.error('createScheduledBatch could not return the draft from Trash', toLoggableError(releaseError), { accountId });
+      }
       return { error: scheduled.error ?? CONTENT_MESSAGES.scheduleFailed };
     }
     const contentItemIds = scheduled.contentItemIds;
@@ -653,13 +720,16 @@ export async function createScheduledBatch(
     const placements = scheduled.placements ?? [];
 
     // Clean up the original wizard draft row
-    await supabase
+    const { error: cleanUpError } = await supabase
       .from('content_items')
       .delete()
       .eq('id', draftContentId)
       .eq('account_id', accountId)
       .eq('status', 'draft')
       .is('platform', null);
+    if (cleanUpError) {
+      logger.error('createScheduledBatch could not remove the finished draft', toLoggableError(cleanUpError), { accountId });
+    }
 
     // Audit the scheduling action (best-effort — never block scheduling on the
     // audit write).

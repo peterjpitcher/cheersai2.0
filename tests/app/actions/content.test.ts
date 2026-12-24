@@ -1493,8 +1493,11 @@ describe('createScheduledBatch', () => {
     });
     (supabaseMock.mock as Record<string, unknown>).in = vi.fn((...args: unknown[]) => {
       supabaseMock.calls.push({ method: 'in', args });
-      // The media ownership lookup chains on; the rollback deletes end here.
-      return (args[1] as string[]).includes('media-1') ? supabaseMock.mock : Promise.resolve({ error: null });
+      // The media ownership lookup chains on; the rollback queries end here, or
+      // take one more filter first.
+      if ((args[1] as string[]).includes('media-1')) return supabaseMock.mock;
+      const answer = (): Promise<{ data: never[]; error: null }> => Promise.resolve({ data: [], error: null });
+      return Object.assign(answer(), { in: answer, eq: answer });
     });
 
     // Make the second enqueue call fail

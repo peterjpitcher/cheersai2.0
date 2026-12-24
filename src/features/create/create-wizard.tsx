@@ -19,7 +19,7 @@ import type { MediaAssetSummary } from '@/lib/library/data';
 import type { AccountBannerDefaults } from '@/lib/banner/config';
 import { contentBriefSubmissionSchema } from '@/features/create/schemas/content-schemas';
 import type { ContentBrief, ContentBriefInput } from '@/features/create/schemas/content-schemas';
-import { buildWeeklyMultiDaySuggestions } from '@/features/create/schedule/suggestion-utils';
+import { buildWeeklyMultiDaySuggestions, weeklySeedSignature } from '@/features/create/schedule/suggestion-utils';
 import type {
   ContentType,
   DraftState,
@@ -74,6 +74,8 @@ interface CreateWizardProps {
   onClose: () => void;
   /** After "Save as Draft"; without it the wizard just closes. */
   onDraftSaved?: () => void;
+  /** The id of a draft this wizard made, before it goes in the address. */
+  onDraftCreated?: (draftId: string) => void;
 }
 
 /** Quiet time after a change before it is saved. */
@@ -91,7 +93,7 @@ const AUTOSAVE_DELAY_MS = 800;
  * Media and schedule context collected before AI generation so copy can be
  * written with the actual publishing context in mind.
  */
-export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved }: CreateWizardProps): React.JSX.Element {
+export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved, onDraftCreated }: CreateWizardProps): React.JSX.Element {
   const [currentStep, setCurrentStep] = useState(0);
   const [direction, setDirection] = useState(1);
   const [draftId, setDraftId] = useState<string | null>(initialDraftId ?? null);
@@ -125,7 +127,10 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved 
   const [bannerDefaults, setBannerDefaults] = useState<AccountBannerDefaults | null>(null);
   const toast = useToast();
 
-  const { save, isSaving, lastError: saveError } = useAutoSaveDraft(draftId);
+  const { save, adopt, isSaving, lastError: saveError, conflict } = useAutoSaveDraft(draftId);
+  /** Set by a load: the next state built is what is already stored. */
+  const loadedRevisionRef = useRef<{ revision: string | null } | null>(null);
+  const [weeklySeed, setWeeklySeed] = useState<string | null>(null);
 
   // ContentBrief is a discriminated union with default fields, so the Zod
   // input type differs from the output type. We type the form as ContentBriefInput
@@ -170,7 +175,15 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved 
         if (draft) {
           setCurrentStep(draft.step);
           form.reset(draft.brief as ContentBriefInput);
-          if (draft.selectedMediaIds) setSelectedMediaIds(draft.selectedMediaIds);
+          // Everything is set, not only what is there, so a reload replaces it all.
+          setSelectedMediaIds(draft.selectedMediaIds ?? []);
+          setSelectedSlots([]);
+          setGeneratedSlotCopies([]);
+          setLastGenerationContext(null);
+          loadedRevisionRef.current = { revision: draft.revision ?? null };
+          // An older draft that already has dates counts as seeded.
+          setWeeklySeed(draft.weeklySeed
+            ?? (draft.selectedSlots?.length ? weeklySeedSignature(draft.brief) : null));
           resumedMediaIdsRef.current = [
             ...(draft.selectedMediaIds ?? []),
             ...(draft.generatedSlotCopies ?? []).flatMap((slot) => slot.mediaIds ?? []),
@@ -281,11 +294,12 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved 
       selectedSlots: selectedSlots.length > 0 ? selectedSlots : undefined,
       generatedSlotCopies: generatedSlotCopies.length > 0 ? generatedSlotCopies : undefined,
       lastGenerationContext: lastGenerationContext ?? undefined,
+      weeklySeed: weeklySeed ?? undefined,
       // Legacy single-slot (backwards compat)
       scheduledAt: legacyScheduledAt,
       generatedCopy: legacyGeneratedCopy,
     };
-  }, [currentStep, form, selectedMediaIds, selectedSlots, generatedSlotCopies, lastGenerationContext]);
+  }, [currentStep, form, selectedMediaIds, selectedSlots, generatedSlotCopies, lastGenerationContext, weeklySeed]);
 
   // Saved shortly after any change, so closing or refreshing loses nothing.
   const formValues = useWatch({ control: form.control });
@@ -298,13 +312,21 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved 
 
   useEffect(() => {
     if (!draftId || loadState !== 'ready') return;
+    // Opening a draft is not a change, so it is not saved back.
+    if (loadedRevisionRef.current) {
+      adopt(latestRef.current.buildDraftState(), loadedRevisionRef.current.revision);
+      loadedRevisionRef.current = null;
+      return;
+    }
     unsavedRef.current = true;
     const timer = setTimeout(() => {
+      // While posts are being made nothing is saved, so it stays unsaved.
+      if (finishedRef.current) return;
       unsavedRef.current = false;
-      if (!finishedRef.current) void latestRef.current.save(latestRef.current.buildDraftState());
+      void latestRef.current.save(latestRef.current.buildDraftState());
     }, AUTOSAVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [draftId, loadState, buildDraftState, formValues]);
+  }, [draftId, loadState, buildDraftState, formValues, adopt]);
 
   // Leaving by the menu cancels the timer above, so what is waiting goes now.
   useEffect(
@@ -439,6 +461,7 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved 
       setSelectedSlots([]);
       setGeneratedSlotCopies([]);
       setLastGenerationContext(null);
+      setWeeklySeed(null);
 
       // Reset form to match new content type defaults while preserving shared fields
       const currentValues = form.getValues();
@@ -498,15 +521,24 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved 
         if (creatingDraftRef.current) return;
         creatingDraftRef.current = true;
         setIsCreatingDraft(true);
-        const result = await createDraft(form.getValues());
-        setIsCreatingDraft(false);
-        creatingDraftRef.current = false;
+        let result: Awaited<ReturnType<typeof createDraft>>;
+        try {
+          result = await createDraft(form.getValues());
+        } catch (error) {
+          // A thrown server action reaches the browser as technical text: never show it.
+          console.error('[create-wizard] failed to create the draft', error);
+          result = { error: 'We could not save your draft. Please try again.' };
+        } finally {
+          setIsCreatingDraft(false);
+          creatingDraftRef.current = false;
+        }
 
         if (result.error || !result.id) {
           toast.error(result.error ?? 'Failed to create draft');
           return;
         }
         setDraftId(result.id);
+        onDraftCreated?.(result.id);
         // In the address, so a refresh resumes this draft instead of starting again.
         if (window.location.pathname === '/create') {
           window.history.replaceState(null, '', `/create?draft=${result.id}`);
@@ -562,13 +594,21 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved 
 
     setDirection(1);
     setCurrentStep((prev) => Math.min(prev + 1, STEP_LABELS.length - 1));
-  }, [currentStep, draftId, form, save, buildDraftState, selectedMediaIds, selectedSlots, toast]);
+  }, [currentStep, draftId, form, save, buildDraftState, selectedMediaIds, selectedSlots, toast, onDraftCreated]);
 
   const goBack = useCallback(() => {
     save(buildDraftState());
     setDirection(-1);
     setCurrentStep((prev) => Math.max(prev - 1, 0));
   }, [save, buildDraftState]);
+
+  /** Drop what is here and open the draft as it was last saved. */
+  const reloadDraft = useCallback(() => {
+    resumeIdRef.current = draftId ?? undefined;
+    unsavedRef.current = false;
+    setLoadState('loading');
+    setLoadAttempt((n) => n + 1);
+  }, [draftId]);
 
   // -----------------------------------------------------------------------
   // Progress fraction
@@ -700,7 +740,15 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved 
           Saving...
         </div>
       )}
-      {saveError && !isSaving && (
+      {conflict && (
+        <div role="alert" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--c-claret)' }}>
+          <span>{saveError}</span>
+          <Button type="button" variant="secondary" size="sm" className="max-md:min-h-11" onClick={reloadDraft}>
+            Load the newer one
+          </Button>
+        </div>
+      )}
+      {saveError && !conflict && !isSaving && (
         <div role="alert" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--c-claret)' }}>
           <span>Your latest changes are not saved. {saveError}</span>
           <Button type="button" variant="secondary" size="sm" className="max-md:min-h-11" onClick={() => void save(buildDraftState())}>
@@ -761,6 +809,8 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved 
                   }
                 }}
                 onSlotsChange={setSelectedSlots}
+                weeklySeed={weeklySeed}
+                onWeeklySeed={setWeeklySeed}
                 accountId={accountId}
               />
             )}
@@ -803,6 +853,8 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved 
                       bannerTextOverride: sc.bannerTextOverride,
                     }));
                   if (!readySlotCopies.length) return;
+                  // Saved first: a draft changed somewhere else is not scheduled.
+                  if ((await save(buildDraftState()))?.conflict) return;
                   finishedRef.current = true;
                   const result = await createScheduledBatch({
                     draftContentId: draftId,
@@ -813,12 +865,18 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved 
                     platforms: (form.getValues('platforms') as MetaPlatform[]),
                     mode: 'schedule',
                   }).catch((error: unknown) => {
-                    finishedRef.current = false;
-                    throw error;
+                    console.error('[create-wizard] scheduling failed', error);
+                    return { error: 'We could not reach the server. Check the planner before trying again.', partial: false };
                   });
                   if (result.error) {
-                    finishedRef.current = false;
                     toast.error('Failed to schedule', { description: result.error });
+                    // Some posts were made: this batch must not be offered again.
+                    if (result.partial) {
+                      onClose();
+                      return;
+                    }
+                    finishedRef.current = false;
+                    void save(buildDraftState());
                   } else {
                     toast.success(`${readySlotCopies.length} post${readySlotCopies.length === 1 ? '' : 's'} scheduled`);
                     onClose();
@@ -837,6 +895,8 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved 
                       bannerTextOverride: sc.bannerTextOverride,
                     }));
                   if (!readySlotCopies.length) return;
+                  // Saved first: a draft changed somewhere else is not scheduled.
+                  if ((await save(buildDraftState()))?.conflict) return;
                   finishedRef.current = true;
                   const result = await createScheduledBatch({
                     draftContentId: draftId,
@@ -847,12 +907,18 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved 
                     platforms: (form.getValues('platforms') as MetaPlatform[]),
                     mode: 'queue_now',
                   }).catch((error: unknown) => {
-                    finishedRef.current = false;
-                    throw error;
+                    console.error('[create-wizard] scheduling failed', error);
+                    return { error: 'We could not reach the server. Check the planner before trying again.', partial: false };
                   });
                   if (result.error) {
-                    finishedRef.current = false;
                     toast.error('Failed to queue', { description: result.error });
+                    // Some posts were made: this batch must not be offered again.
+                    if (result.partial) {
+                      onClose();
+                      return;
+                    }
+                    finishedRef.current = false;
+                    void save(buildDraftState());
                   } else {
                     toast.success('Content queued for publishing');
                     onClose();

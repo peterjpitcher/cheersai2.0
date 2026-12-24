@@ -75,3 +75,91 @@ describe.each([
     expect(ids(db)).toHaveLength(4);
   });
 });
+
+describe('pictures when unsent tournament posts are deleted', () => {
+  const own = 'tournaments/t-1/f-1/facebook-feed-1.jpg';
+  const asset = (id: string, path: string): Row => ({ id, account_id: 'acc-1', storage_path: path });
+  const draft = (id: string): Row => ({
+    ...post(id, 'draft'),
+    prompt_context: { source: 'tournament', tournament_fixture_id: 'f-1', tournament_id: 't-1' },
+  });
+
+  function pictures(assets: Row[], mediaIds: string[], extra: Row[] = []) {
+    const removed: string[] = [];
+    const items = [draft('draft'), ...extra];
+    const db = filteringDb({
+      content_items: items,
+      content_variants: [
+        { content_item_id: 'draft', media_ids: mediaIds, content_items: { account_id: 'acc-1', status: 'draft' } },
+      ],
+      media_assets: assets,
+      publish_jobs: [],
+      platform_send_jobs: [],
+      gbp_posts: [],
+      tournament_fixtures: [{ id: 'f-1', tournament_id: 't-1', content_generated: true }],
+      tournaments: [{ id: 't-1', account_id: 'acc-1' }],
+    });
+    // The database drops a post's variants with it.
+    const from = (table: string) => {
+      if (table === 'content_variants') {
+        const live = new Set(db.tables.content_items!.map((row) => row.id));
+        db.tables.content_variants = db.tables.content_variants!.filter((row) => live.has(row.content_item_id));
+      }
+      return db.client.from(table);
+    };
+    const storage = { from: () => ({ remove: async (paths: string[]) => (removed.push(...paths), { error: null }) }) };
+    context.value = { supabase: { from, storage }, accountId: 'acc-1' };
+    return { db, removed };
+  }
+
+  const assetIds = (db: ReturnType<typeof filteringDb>) => db.tables.media_assets!.map((row) => row.id);
+
+  it('removes the generated picture and never one from the library', async () => {
+    const { db, removed } = pictures([asset('made', own), asset('mine', 'acc-1/mine/roast.jpg')], ['made', 'mine']);
+
+    expect(await deleteFixture('t-1', 'f-1')).toEqual({ success: true });
+
+    expect(assetIds(db)).toEqual(['mine']);
+    expect(removed).toEqual([own]);
+  });
+
+  it('keeps a base picture the owner uploaded, even when no longer the base', async () => {
+    const base = 'tournaments/t-1/base/acc-1/old.webp';
+    const { db, removed } = pictures([asset('base', base)], ['base']);
+
+    await deleteFixture('t-1', 'f-1');
+
+    expect(assetIds(db)).toEqual(['base']);
+    expect(removed).toEqual([]);
+  });
+
+  it('keeps a file another picture shares', async () => {
+    const { db, removed } = pictures([asset('made', own), asset('older', own)], ['made']);
+
+    await deleteFixture('t-1', 'f-1');
+
+    expect(assetIds(db)).toEqual(['older']);
+    expect(removed).toEqual([]);
+  });
+
+  it('keeps every picture and says it failed when the posts cannot be deleted', async () => {
+    const { db, removed } = pictures([asset('made', own)], ['made']);
+    db.fail({ table: 'content_items', operation: 'delete' });
+
+    expect((await deleteFixture('t-1', 'f-1')).success).toBe(false);
+    expect(assetIds(db)).toEqual(['made']);
+    expect(removed).toEqual([]);
+  });
+
+  it('clears the posts of a game no longer marked as generated', async () => {
+    const { db } = pictures([], []);
+    fixture.contentGenerated = false;
+    try {
+      expect(await deleteTournament('t-1')).toEqual({ success: true });
+    } finally {
+      fixture.contentGenerated = true;
+    }
+
+    expect(db.tables.content_items).toEqual([]);
+  });
+});

@@ -20,7 +20,9 @@ export function filteringDb(tables: Record<string, Row[]>, { oldStatusRule = fal
   const failures: Failure[] = [];
 
   const read = (row: Row, column: string): unknown =>
-    column.includes('.') ? (row[column.split('.')[0]!] as Row | undefined)?.[column.split('.')[1]!] : row[column];
+    column.includes('->>')
+      ? (row[column.split('->>')[0]!] as Row | null | undefined)?.[column.split('->>')[1]!]
+      : column.includes('.') ? (row[column.split('.')[0]!] as Row | undefined)?.[column.split('.')[1]!] : row[column];
 
   function from(table: string) {
     const rows = (tables[table] ??= []);

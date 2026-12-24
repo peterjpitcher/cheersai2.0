@@ -16,7 +16,7 @@ import { beforePromotionWindow, promotionWindowMessage, storedPromotionWindow } 
 import { validateBannerText } from "@/lib/banner/text";
 import { listMediaAssets } from "@/lib/library/data";
 import { isSchemaMissingError } from "@/lib/supabase/errors";
-import { formatUkDateTime } from "@/lib/utils/date";
+import { formatUkDateTime, formatUkShortDateTime } from "@/lib/utils/date";
 import { requireEntitledContext } from "@/lib/billing/entitlement-server";
 import { createLogger } from "@/lib/logging";
 import { toLoggableError } from "@/lib/logging/to-error";
@@ -1120,6 +1120,8 @@ export async function restorePlannerContent(payload: unknown) {
   let jobs: PublishJobState[] = [];
   // Whether a job may be queued again: never for a post being sent, sent or unanswered.
   let mayQueue = false;
+  // Going back in the queue, so the owner is told when it will be posted.
+  let postsAgain = false;
   if (content.status === "scheduled" || content.status === "queued") {
     let sent = false;
     if (isSendPlatform(content.platform)) {
@@ -1149,6 +1151,7 @@ export async function restorePlannerContent(payload: unknown) {
           notice = `It came back as a draft. ${issues.map((issue) => issue.message).join(" ")}`;
         } else {
           mayQueue = !isSendPlatform(content.platform);
+          postsAgain = true;
         }
       }
     }
@@ -1204,6 +1207,10 @@ export async function restorePlannerContent(payload: unknown) {
       placement: content.placement ?? "feed",
       scheduledAt: scheduledFor ?? new Date(),
     });
+  }
+
+  if (postsAgain && !notice && content.scheduled_for) {
+    notice = `It will be posted on ${formatUkShortDateTime(content.scheduled_for)}.`;
   }
 
   const tournamentId = await syncTournamentFixtureGeneratedState({

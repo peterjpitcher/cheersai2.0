@@ -886,10 +886,9 @@ export async function deleteTournament(
     if (!tournament) return { success: false, error: 'Tournament not found' };
 
     const fixtures = await getFixturesByTournament(supabase, tournamentId);
+    // Every fixture is checked: a cleared flag can still leave posts behind.
     for (const fixture of fixtures) {
-      if (fixture.contentGenerated) {
-        await deleteFixtureContentItems(supabase, fixture.id, accountId, true /* onlyUnpublished: sent posts stay */);
-      }
+      await deleteFixtureContentItems(supabase, fixture.id, accountId, true /* onlyUnpublished: sent posts stay */);
     }
 
     const { error } = await supabase

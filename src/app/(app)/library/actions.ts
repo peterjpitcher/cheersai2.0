@@ -8,6 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL } from "@/lib/media/upload";
+import { replaceInWizardDrafts } from "@/lib/library/replace-in-drafts";
 import { expireLinkPage } from "@/lib/link-in-bio/cache";
 import { buildMediaFileName, generateMediaNameAndTags, MAX_MEDIA_TAGS } from "@/lib/ai/media-tagging";
 import { requireAuthContext } from "@/lib/auth/server";
@@ -699,10 +700,11 @@ export async function replaceMediaAssetEverywhere(input: { oldAssetId: string; n
 
   const nowIso = new Date().toISOString();
 
-  // Posts already sent, being sent or in Trash keep the picture they have.
+  // Posts already sent or being sent keep the picture they have. Drafts and Trash are updated.
   const editable = await claimPostsUsing({ supabase, accountId, assetId: oldAssetId });
   const variants = await replaceContentVariantMediaIds({ supabase, accountId, oldAssetId, newAssetId, editable });
   const attachments = await replaceContentMediaAttachments({ supabase, accountId, oldAssetId, newAssetId, editable });
+  const drafts = await replaceInWizardDrafts(supabase, accountId, oldAssetId, newAssetId);
 
   const campaigns = await runMutationReturningCount(
     supabase
@@ -753,6 +755,7 @@ export async function replaceMediaAssetEverywhere(input: { oldAssetId: string; n
 
   const meta = await replaceMetaCampaignMediaReferences({ supabase, accountId, oldAssetId, newAssetId });
   const updatedReferences =
+    drafts +
     variants +
     attachments.updated +
     attachments.deduped +
@@ -898,7 +901,13 @@ async function claimPostsUsing({
   for (const [contentId, post] of posts) {
     if (!post || sent.has(contentId)) continue;
     const jobs = await readPublishJobs(supabase, contentId);
-    if (assertEditable({ ...post, jobs })) continue;
+    // Trash is judged as if restored: it can come back, and must have the new picture.
+    if (assertEditable({ ...post, deleted_at: null, jobs })) continue;
+    // Nothing sends a post in Trash, so there is nothing to claim it from.
+    if (post.deleted_at) {
+      claimed.add(contentId);
+      continue;
+    }
     if (await claimForEdit(supabase, accountId, contentId)) claimed.add(contentId);
   }
   return claimed;

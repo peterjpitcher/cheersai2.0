@@ -128,6 +128,10 @@ export interface DraftState {
   selectedSlots?: ScheduleSlot[];
   generatedSlotCopies?: SlotGeneratedCopy[];
   lastGenerationContext?: GenerationBatchContext;
+  /** The weekly day, time and end date the dates were last seeded from. */
+  weeklySeed?: string;
+  /** Changes on every save, so one tab never saves over another's work unseen. */
+  revision?: string;
   // Legacy single-slot (kept for backwards compat on draft resume)
   scheduledAt?: string;
   generatedCopy?: PlatformCopy;

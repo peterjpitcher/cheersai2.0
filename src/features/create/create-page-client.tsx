@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 
 import { CreateFlowContainer } from '@/features/create/create-flow-container';
 import { CreateWizard } from '@/features/create/create-wizard';
@@ -34,6 +34,18 @@ export function CreatePageClient({ initialDraftId }: CreatePageClientProps): Rea
   const user = useAuth();
   const [wizardOpen, setWizardOpen] = useState(true);
 
+  // Pressing Create while a draft is open changes only the address, so the
+  // wizard is started again when the address no longer names the draft it holds.
+  const addressDraft = useSearchParams().get('draft');
+  const [session, setSession] = useState({ key: 0, seen: addressDraft, draft: initialDraftId ?? null });
+  if (addressDraft !== session.seen) {
+    const changed = addressDraft !== session.draft;
+    setSession({ key: session.key + (changed ? 1 : 0), seen: addressDraft, draft: addressDraft });
+  }
+  const handleDraftCreated = useCallback((draftId: string) => {
+    setSession((current) => ({ ...current, draft: draftId }));
+  }, []);
+
   // The launcher is gone, so closing/cancelling returns to the planner —
   // which is also where freshly scheduled posts appear.
   const handleWizardClose = useCallback(() => {
@@ -49,7 +61,9 @@ export function CreatePageClient({ initialDraftId }: CreatePageClientProps): Rea
   return (
     <CreateFlowContainer open={wizardOpen} onOpenChange={setWizardOpen} title="Create Content">
       <CreateWizard
-        initialDraftId={initialDraftId}
+        key={session.key}
+        initialDraftId={session.key ? session.draft ?? undefined : initialDraftId}
+        onDraftCreated={handleDraftCreated}
         accountId={user?.accountId ?? ''}
         onClose={handleWizardClose}
         onDraftSaved={handleDraftSaved}
