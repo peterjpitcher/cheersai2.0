@@ -808,6 +808,7 @@
       "content_revision",
       "created_at",
       "final_position",
+      "generation_claimed_at",
       "group_name",
       "id",
       "import_key",
