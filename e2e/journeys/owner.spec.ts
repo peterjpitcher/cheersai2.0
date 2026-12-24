@@ -58,6 +58,8 @@ test.afterEach(() => {
 });
 
 async function expectNoSidewaysScroll(): Promise<void> {
+  // Before its styles arrive a page is not laid out, and nobody sees it.
+  await page.waitForLoadState('load');
   const extra = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );

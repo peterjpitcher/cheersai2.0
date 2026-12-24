@@ -277,6 +277,7 @@ export function ScheduleCalendar({
         <div className="flex gap-2">
           <button
             type="button"
+            aria-label="Previous month"
             onClick={() => goToMonth(-1)}
             className="rounded-full border px-3 py-1 text-xs max-sm:min-h-11 max-sm:text-sm font-semibold transition hover:opacity-80"
             style={{ borderColor: 'var(--c-line)', color: 'var(--c-ink)' }}
@@ -288,6 +289,7 @@ export function ScheduleCalendar({
           </div>
           <button
             type="button"
+            aria-label="Next month"
             onClick={() => goToMonth(1)}
             className="rounded-full border px-3 py-1 text-xs max-sm:min-h-11 max-sm:text-sm font-semibold transition hover:opacity-80"
             style={{ borderColor: 'var(--c-line)', color: 'var(--c-ink)' }}
