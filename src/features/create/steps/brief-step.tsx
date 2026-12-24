@@ -328,7 +328,7 @@ export function BriefStep({
 
       {/* Advanced Options (D-04 progressive disclosure) */}
       <details className="group" open={advancedOpen} onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}>
-        <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium text-foreground select-none">
+        <summary className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium text-foreground select-none">
           <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden="true" />
           Advanced Options
         </summary>
@@ -338,7 +338,7 @@ export function BriefStep({
             <Label htmlFor="tone">Tone</Label>
             <select
               id="tone"
-              className="flex h-9 w-full rounded-md border border-input bg-card px-3 py-2 text-sm shadow-[0_1px_2px_0_rgb(0_0_0/0.04)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all duration-150"
+              className="flex h-11 w-full rounded-md border border-input bg-card px-3 py-2 text-base md:text-sm shadow-[0_1px_2px_0_rgb(0_0_0/0.04)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all duration-150"
               {...register('tone', { onChange: () => setValue('toneChosen', true) })}
             >
               {TONE_OPTIONS.map((opt) => (
@@ -351,15 +351,16 @@ export function BriefStep({
 
           {/* Length preference */}
           <div className="space-y-1.5">
-            <Label>Length</Label>
-            <div className="flex gap-2">
+            <p id="length-label" className="text-sm font-medium">Length</p>
+            <div className="flex flex-wrap gap-2" role="group" aria-labelledby="length-label">
               {(['short', 'standard', 'detailed'] as const).map((len) => {
                 const current = watch('lengthPreference');
                 return (
                   <button
                     key={len}
                     type="button"
-                    className={`rounded-lg border px-3 py-1.5 text-sm font-medium capitalize transition-colors ${
+                    aria-pressed={current === len}
+                    className={`min-h-11 rounded-lg border px-3 py-1.5 text-sm font-medium capitalize transition-colors ${
                       current === len
                         ? 'border-primary bg-primary/10 text-primary'
                         : 'border-border bg-card text-muted-foreground hover:border-ring/40'
@@ -375,7 +376,7 @@ export function BriefStep({
 
           {/* Toggles */}
           <div className="flex flex-wrap gap-4">
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex min-h-11 items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 className="rounded accent-primary"
@@ -383,7 +384,7 @@ export function BriefStep({
               />
               Include hashtags
             </label>
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex min-h-11 items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 className="rounded accent-primary"
@@ -398,7 +399,7 @@ export function BriefStep({
             <Label htmlFor="ctaStyle">CTA style</Label>
             <select
               id="ctaStyle"
-              className="flex h-9 w-full rounded-md border border-input bg-card px-3 py-2 text-sm shadow-[0_1px_2px_0_rgb(0_0_0/0.04)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all duration-150"
+              className="flex h-11 w-full rounded-md border border-input bg-card px-3 py-2 text-base md:text-sm shadow-[0_1px_2px_0_rgb(0_0_0/0.04)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all duration-150"
               {...register('ctaStyle')}
             >
               <option value="default">Default</option>
@@ -417,7 +418,7 @@ export function BriefStep({
               key={contentType}
               id="proofPoints"
               rows={2}
-              className="flex w-full rounded-md border border-input bg-card px-3 py-2 text-sm shadow-[0_1px_2px_0_rgb(0_0_0/0.04)] placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all duration-150 resize-none"
+              className="flex w-full rounded-md border border-input bg-card px-3 py-2 text-base md:text-sm shadow-[0_1px_2px_0_rgb(0_0_0/0.04)] placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all duration-150 resize-none"
               placeholder="Awards, reviews, facts to include (one per line)"
               onChange={(e) => {
                 const points = e.target.value

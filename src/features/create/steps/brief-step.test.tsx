@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { useForm, useWatch, type FieldValues } from 'react-hook-form';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -47,5 +47,17 @@ describe('<BriefStep /> and stories', () => {
 
     expect(screen.getByText('LinkedIn and Pinterest get the feed post only, not the story.')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('facebook,linkedin');
+  });
+});
+
+describe('<BriefStep /> advanced options', () => {
+  it('names the length choices, says which is on, and makes each big enough to tap', () => {
+    form.values = { contentType: 'instant_post', platforms: [], placements: ['feed'], lengthPreference: 'short' };
+    render(<Harness />);
+
+    const group = screen.getByRole('group', { name: 'Length', hidden: true });
+    const buttons = within(group).getAllByRole('button', { hidden: true });
+    expect(buttons.map((button) => button.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false']);
+    for (const button of buttons) expect(button.className).toContain('min-h-11');
   });
 });
