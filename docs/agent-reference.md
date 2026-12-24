@@ -81,7 +81,7 @@ Vercel Cron (`vercel.json`; Vercel evaluates schedules in UTC), all authenticate
 
 | Route | Schedule | Purpose |
 |---|---|---|
-| `/api/cron/publish-scheduler` | every minute | promote due `publish_jobs` to `queued` and dispatch to QStash |
+| `/api/cron/publish-scheduler` | every minute | invoke the `publish-queue` edge function, which sends due Facebook and Instagram posts (the QStash branch does not run in production) |
 | `/api/cron/google-wording` | every 2 minutes | Writes Google wording with the AI for Google posts still waiting for it (`wording_source` `awaiting_ai`), two a run, checked against the Facebook copy so no fact is added; falls back to the Facebook wording after three refused drafts (`tasks/SPEC-gbp-separate-posts.md` D15). Calls nothing outside the database when nothing is waiting |
 | `/api/cron/google-posts` | every minute | Google versions of Facebook feed posts, for brands with the Google switch and an active Google connection only: create them for new posts, send the due ones, check Google's moderation state, raise Google alerts (`tasks/SPEC-gbp-posting-reintroduction.md` D12). Separate from `publish-scheduler`; does nothing outside the database while no brand qualifies |
 | `/api/cron/platform-send` | every minute | LinkedIn and Pinterest sender, from `platform_send_jobs`: makes jobs for scheduled posts and sends the due ones, for brands with the platform switch on or unfinished jobs. Does nothing outside the database while no brand qualifies |

@@ -10,7 +10,7 @@ Provide procedures for monitoring, incident response, and routine maintenance of
 
 ## 3. Routine Checks
 - Daily: Review publish job failures, confirm queue backlog < threshold (e.g. <20 jobs pending).
-- Daily: Confirm the Vercel cron `/api/cron/publish-scheduler` (every minute) returns 200 in the Vercel cron logs, and that QStash deliveries to `/api/webhooks/qstash-publish` are not piling up on `/api/webhooks/qstash-publish/failure`. See section 11.
+- Daily: Confirm the Vercel cron `/api/cron/publish-scheduler` (every minute) returns 200 in the Vercel cron logs, and that the `publish-queue` row in `worker_heartbeats` is under two minutes old. See section 11 and `docs/runbooks/publish-outage.md`.
 - Weekly: Verify token expiry notifications cleared; run end-to-end test post in staging.
 - Monthly: Rotate API keys/secrets if required by providers; review storage usage.
 
@@ -69,10 +69,10 @@ Provide procedures for monitoring, incident response, and routine maintenance of
 
 ## 11. Scheduled Jobs
 - **All scheduled work runs on Vercel Cron**, defined in `vercel.json` (region `lhr1`, schedules evaluated in UTC). Every route checks `CRON_SECRET` through `verifyCronAuth()`. The full route table is in `docs/agent-reference.md` section 5.
-- **Publishing**: `/api/cron/publish-scheduler` runs every minute. It promotes due `publish_jobs` to `queued` and dispatches them to QStash, which delivers each job to `/api/webhooks/qstash-publish`. It calls the Supabase `publish-queue` edge function instead only while `publish_jobs` lacks a `platform` column (the legacy bridge).
+- **Publishing**: `/api/cron/publish-scheduler` runs every minute. It invokes the Supabase `publish-queue` edge function, which sends the due `publish_jobs`. The older QStash branch in the same route would run only if `publish_jobs` had a `platform` column; production has none, so it never runs.
 - `/api/cron/publish` is a 410 tombstone and is not in `vercel.json`. Do not schedule it.
 - **There are no Supabase-side schedules.** The live project (`nbkjciurhvkfpcpatbnt`) has neither `pg_cron` nor `pg_net` installed (checked 2026-09-26), so nothing calls the edge function on a timer:
-  - `publish-queue` runs only when the legacy bridge above or tournament publishing (`src/app/actions/tournament.ts`) invokes it, and tournament publishing also does so only while `publish_jobs` lacks a `platform` column.
+  - `publish-queue` runs only when the scheduler above or tournament publishing (`src/app/actions/tournament.ts`) invokes it.
   - `media-derivatives` was retired on 29 September 2026 (section 12).
 
 > **Deploy notes:** To change a schedule, edit `vercel.json` and deploy, then update the table in `docs/agent-reference.md` section 5 to match. `supabase/config.toml` holds only the `verify_jwt` flag for the `publish-queue` edge function.
