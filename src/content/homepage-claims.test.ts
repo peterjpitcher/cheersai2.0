@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { DateTime } from 'luxon';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { TAP_KIND_LABELS } from '@/lib/link-in-bio/actions';
 import { CLICHE_EXAMPLES, HERO, homeFaq, homeFeatures, hospitalityPoints, venueTypeList } from '@/content/homepage';
 import { plainText } from '@/content/rich-text';
 import { buildPromotionSuggestions } from '@/features/create/schedule/suggestion-utils';
@@ -125,9 +126,8 @@ describe('the venue voice claims', () => {
 
 describe('the link-in-bio and photo claims', () => {
   it('names the buttons the public link-in-bio page shows', () => {
-    const page = readFileSync(join(process.cwd(), 'src/features/link-in-bio/public/link-in-bio-public-page.tsx'), 'utf8');
     for (const label of ['Book a table', 'See our menu', 'Call us', 'Find us']) {
-      expect(page).toContain(`label: "${label}"`);
+      expect(Object.values(TAP_KIND_LABELS)).toContain(label);
       expect(point('link')).toContain(label);
     }
   });

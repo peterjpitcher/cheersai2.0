@@ -1,7 +1,9 @@
 import { DateTime } from "luxon";
+import { unstable_cache } from "next/cache";
+import { cache } from "react";
 
-import { DEFAULT_TIMEZONE, MEDIA_BUCKET } from "@/lib/constants";
-import { normaliseStoragePath, resolvePreviewCandidates, type PreviewCandidate } from "@/lib/library/data";
+import { DEFAULT_TIMEZONE } from "@/lib/constants";
+import { normaliseStoragePath, resolvePreviewCandidates } from "@/lib/library/data";
 import { createLogger } from "@/lib/logging";
 import {
   bannerConfigResolver,
@@ -21,6 +23,9 @@ import {
   type ManagementEventListItem,
 } from "@/lib/management-app/client";
 import { ManagementKeyDecryptError, readStoredConnection } from "@/lib/management-app/stored-key";
+
+import { linkPageTag } from "./cache";
+import { pictureUrl, type PictureSource } from "./pictures";
 
 import type {
   LinkInBioFont,
@@ -116,8 +121,8 @@ interface MediaAssetRow {
 }
 
 type PublicPreviewShape = "square" | "story";
+/** `url` holds the storage path until the page is built, when it becomes a picture address. */
 type PublicMediaPreview = { url: string; shape: PublicPreviewShape };
-type PublicMediaPreviewByShape = Partial<Record<PublicPreviewShape, PublicMediaPreview>>;
 
 interface AccountRow {
   timezone: string | null;
@@ -461,9 +466,12 @@ function resolveWebsiteEventLink(
   return `${websiteBaseUrl}/events/${encodeURIComponent(eventPath)}`;
 }
 
+function isSoldOut(detail: ManagementEventDetail | null): boolean {
+  return detail?.is_full === true || detail?.event_status === "sold_out";
+}
+
 function resolveWebsiteEventCtaLabel(detail: ManagementEventDetail | null, ctaUrl: string): string {
-  const soldOut = detail?.is_full === true || detail?.event_status === "sold_out";
-  if (soldOut) return "See details";
+  if (isSoldOut(detail)) return "See details";
   if (/\/book|booking|ticket|l\.the-anchor\.pub/i.test(ctaUrl)) return "Book now";
   return "View event";
 }
@@ -491,6 +499,7 @@ function shapePublicWebsiteEvent(
     name,
     startsAt: startsAt.toISO() ?? startsAt.toUTC().toISO()!,
     status,
+    soldOut: isSoldOut(detail),
     categoryLabel: detail?.category?.name ?? detail?.categoryName ?? listItem.categoryName ?? null,
     summary: resolveWebsiteEventSummary(detail),
     imageUrl: resolveWebsiteEventImage(detail),
@@ -684,16 +693,17 @@ function fetchWebsiteEventsOnce(
     })
     .catch((error: unknown) => {
       const fallback = rememberedWebsiteEvents.get(accountId);
-      logger.warn(
-        fallback
-          ? "management events fetch failed; showing the last good list"
-          : "management events fetch failed; showing no events",
-        {
-          accountId,
-          error: error instanceof Error ? error.message : String(error),
-          lastGoodAgeSeconds: fallback ? Math.round((Date.now() - fallback.fetchedAt) / 1000) : null,
-        },
-      );
+      const details = {
+        accountId,
+        error: error instanceof Error ? error.message : String(error),
+        lastGoodAgeSeconds: fallback ? Math.round((Date.now() - fallback.fetchedAt) / 1000) : null,
+      };
+      if (fallback) {
+        logger.warn("management events fetch failed; showing the last good list", details);
+      } else {
+        // Visitors see no events, so this one raises an alert.
+        logger.error("management events fetch failed; showing no events", undefined, details);
+      }
       throw error;
     })
     .finally(() => {
@@ -709,27 +719,37 @@ function fetchWebsiteEventsOnce(
  * A list fetched under WEBSITE_EVENTS_REUSE_MS ago is reused, and renders that
  * arrive together share one fetch. The last good list is shown only when the
  * fetch fails or times out, and whichever list is shown is cut against the
- * current time. Never rejects: on any failure the page renders without events
- * rather than failing. Exported for testing.
+ * current time. Never rejects: on any failure the page renders without events,
+ * and `failed` says so. Exported for testing.
  */
+export async function loadWebsiteEvents(
+  accountId: string,
+  timezone: string,
+  websiteUrl: string | null,
+): Promise<{ events: PublicWebsiteEvent[]; failed: boolean }> {
+  const upcoming = (events: PublicWebsiteEvent[]) =>
+    upcomingWebsiteEvents(events, timezone, DateTime.now().setZone(timezone));
+  try {
+    const remembered = rememberedWebsiteEvents.get(accountId);
+    if (remembered && Date.now() - remembered.fetchedAt < WEBSITE_EVENTS_REUSE_MS) {
+      return { events: upcoming(remembered.events), failed: false };
+    }
+
+    const events = await fetchWebsiteEventsOnce(accountId, timezone, websiteUrl);
+    return events ? { events: upcoming(events), failed: false } : { events: [], failed: true };
+  } catch {
+    // Already logged by fetchWebsiteEventsOnce.
+    const fallback = rememberedWebsiteEvents.get(accountId);
+    return fallback ? { events: upcoming(fallback.events), failed: false } : { events: [], failed: true };
+  }
+}
+
 export async function getPublicWebsiteEvents(
   accountId: string,
   timezone: string,
   websiteUrl: string | null,
 ): Promise<PublicWebsiteEvent[]> {
-  try {
-    const remembered = rememberedWebsiteEvents.get(accountId);
-    if (remembered && Date.now() - remembered.fetchedAt < WEBSITE_EVENTS_REUSE_MS) {
-      return upcomingWebsiteEvents(remembered.events, timezone, DateTime.now().setZone(timezone));
-    }
-
-    const events = await fetchWebsiteEventsOnce(accountId, timezone, websiteUrl);
-    return events ? upcomingWebsiteEvents(events, timezone, DateTime.now().setZone(timezone)) : [];
-  } catch {
-    // Already logged by fetchWebsiteEventsOnce.
-    const fallback = rememberedWebsiteEvents.get(accountId);
-    return fallback ? upcomingWebsiteEvents(fallback.events, timezone, DateTime.now().setZone(timezone)) : [];
-  }
+  return (await loadWebsiteEvents(accountId, timezone, websiteUrl)).events;
 }
 
 /**
@@ -806,425 +826,578 @@ export function selectDisplayableCampaignIds(
 }
 
 /**
- * Whether there is a published page at this address. Asked before anything else
- * is loaded, so nothing about an unpublished page is read for a visitor.
+ * Whether there is a published page at this address. Asked on every visit and
+ * never cached, so an unpublished page stops showing at once, and before
+ * anything else is loaded, so nothing about it is read for a visitor.
  */
+export const getPublishedPage = cache(async (slug: string): Promise<{ accountId: string; slug: string } | null> => {
+  const { data, error } = await serviceClient()
+    .from("link_in_bio_profiles")
+    .select("account_id, is_published")
+    .eq("slug", slug)
+    .maybeSingle<{ account_id: string; is_published: boolean | null }>();
+
+  if (error) {
+    if (isSchemaMissingError(error)) return null;
+    throw error;
+  }
+
+  if (data?.is_published !== true) return null;
+
+  // A closed (offboarded) brand's page stops showing. Unreadable means refuse.
+  const { data: account, error: accountError } = await serviceClient()
+    .from("accounts")
+    .select("archived_at")
+    .eq("id", data.account_id)
+    .maybeSingle<{ archived_at: string | null }>();
+  if (accountError && !isSchemaMissingError(accountError)) throw accountError;
+
+  return account?.archived_at ? null : { accountId: data.account_id, slug };
+});
+
 export async function isPublicLinkInBioPagePublished(slug: string): Promise<boolean> {
+  return (await getPublishedPage(slug)) !== null;
+}
+
+function serviceClient(): ServiceSupabaseClient {
   const supabase = tryCreateServiceSupabaseClient();
   if (!supabase) {
     throw new Error("Supabase service credentials are not configured");
   }
-
-  const { data, error } = await supabase
-    .from("link_in_bio_profiles")
-    .select("is_published")
-    .eq("slug", slug)
-    .maybeSingle<{ is_published: boolean | null }>();
-
-  if (error) {
-    if (isSchemaMissingError(error)) return false;
-    throw error;
-  }
-
-  return data?.is_published === true;
+  return supabase;
 }
 
+const PROFILE_COLUMNS =
+  "account_id, slug, display_name, bio, logo_url, hero_media_id, theme, phone_number, whatsapp_number, booking_url, menu_url, parking_url, directions_url, facebook_url, instagram_url, website_url, template, font_family, is_published, created_at, updated_at";
+
+async function loadProfile(accountId: string): Promise<LinkInBioProfile | null> {
+  const { data, error } = await serviceClient()
+    .from("link_in_bio_profiles")
+    .select(PROFILE_COLUMNS)
+    .eq("account_id", accountId)
+    .maybeSingle<LinkInBioProfileRow>();
+  if (error) {
+    if (isSchemaMissingError(error)) return null;
+    throw error;
+  }
+  return data ? shapeProfile(data) : null;
+}
+
+async function loadTimezone(accountId: string): Promise<string> {
+  const { data, error } = await serviceClient()
+    .from("accounts")
+    .select("timezone")
+    .eq("id", accountId)
+    .maybeSingle<AccountRow>();
+  if (error && !isSchemaMissingError(error)) throw error;
+  return data?.timezone ?? DEFAULT_TIMEZONE;
+}
+
+type TileWithAsset = PublicLinkInBioTile & { mediaAssetId: string | null };
+
+/** The enabled tiles in order, without their pictures. */
+async function loadTiles(accountId: string): Promise<TileWithAsset[]> {
+  const { data: rows, error } = await serviceClient()
+    .from("link_in_bio_tiles")
+    .select("id, account_id, title, subtitle, cta_label, cta_url, media_asset_id, tile_type, embed_data, position, enabled, created_at, updated_at")
+    .eq("account_id", accountId)
+    .eq("enabled", true)
+    .order("position", { ascending: true })
+    .order("created_at", { ascending: true })
+    .returns<LinkInBioTileRow[]>();
+  if (error && !isSchemaMissingError(error)) throw error;
+
+  return (rows ?? []).map((tile) => ({
+    id: tile.id,
+    title: tile.title,
+    subtitle: tile.subtitle,
+    ctaLabel: tile.cta_label,
+    ctaUrl: tile.cta_url ?? "",
+    tileType: (tile.tile_type ?? "link") as PublicLinkInBioTile["tileType"],
+    embedData: tile.embed_data ?? null,
+    media: null,
+    mediaAssetId: tile.media_asset_id,
+  }));
+}
+
+/** Tile pictures as storage paths, by asset id. A plain object, so it can be kept between visits. */
+async function loadTilePictures(accountId: string, assetIds: string[]): Promise<Record<string, PublicMediaPreview>> {
+  const assets = await fetchMediaAssets(accountId, assetIds);
+  return Object.fromEntries([...assets].flatMap(([id, asset]) => (asset.preview ? [[id, asset.preview]] : [])));
+}
+
+async function loadHero(accountId: string, assetId: string | null): Promise<PublicMediaPreview | null> {
+  if (!assetId) return null;
+  return (await fetchMediaAssets(accountId, [assetId])).get(assetId)?.preview ?? null;
+}
+
+/** Only files in the brand's own storage folder are ever read; web addresses are kept as given. */
+function logoSource(accountId: string, logoUrl: string | null): PictureSource | null {
+  const value = logoUrl?.trim();
+  if (!value) return null;
+  if (isHttpUrl(value)) return { url: value };
+  const path = normaliseStoragePath(value);
+  if (!path.startsWith(`${accountId}/`) || path.includes("..")) return null;
+  return { path };
+}
+
+/** An optional part of the page: if it cannot be read it is left out, and somebody is told. */
+async function optional<T>(accountId: string, what: string, fallback: T, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String((error as { message?: unknown })?.message ?? error);
+    logger.error(`public page left out its ${what}`, error instanceof Error ? error : undefined, { accountId, error: message });
+    return fallback;
+  }
+}
+
+/** The campaigns showing now, with each picture still as its storage path. Throws if they cannot be read. */
+export async function loadCampaignCards(
+  accountId: string,
+  timezone: string,
+  timings?: PageDataTimings,
+): Promise<PublicCampaignCard[]> {
+  const supabase = serviceClient();
+  const now = DateTime.now().setZone(timezone);
+
+  // Banners are decoration: without the defaults the cards still show.
+  const postingDefaultsRow = await optional(accountId, "banner settings", null, async () => {
+    const { data, error } = await supabase
+      .from("posting_defaults")
+      .select("banners_enabled, banner_position, banner_bg, banner_text_colour")
+      .eq("account_id", accountId)
+      .maybeSingle<PostingDefaultsRow>();
+    if (error && !isSchemaMissingError(error)) throw error;
+    return data;
+  });
+  const accountBannerDefaults: AccountBannerDefaults | null = postingDefaultsRow ?? null;
+
+  // Loading every content item this account has ever published, with its
+  // variants and campaign metadata, cost over a second and grew with history,
+  // all to render the one or two campaigns that are live. Narrow first on
+  // cheap columns, then fetch the full rows only for the campaigns that can
+  // actually appear. The scheduling bounds come from the complete entry set,
+  // so this decides exactly what the full pass would have decided.
+  const { data: scheduleRows, error: scheduleError } = await track(timings, "campaigns-schedule", async () => supabase
+    .from("content_items")
+    .select("campaign_id, scheduled_for, campaigns!inner(account_id)")
+    .eq("campaigns.account_id", accountId)
+    .eq("account_id", accountId)
+    .is("deleted_at", null)
+    .eq("placement", "feed")
+    .in("platform", ["instagram", "facebook"])
+    .in("status", ["scheduled", "publishing", "posted"])
+    .returns<{ campaign_id: string | null; scheduled_for: string | null }[]>());
+
+  if (scheduleError && !isSchemaMissingError(scheduleError)) {
+    throw scheduleError;
+  }
+
+  const bounds = new Map<string, { earliest: DateTime; latest: DateTime }>();
+  for (const row of scheduleRows ?? []) {
+    if (!row.campaign_id || !row.scheduled_for) continue;
+    const scheduled = DateTime.fromISO(row.scheduled_for).setZone(timezone);
+    if (!scheduled.isValid) continue;
+    const existing = bounds.get(row.campaign_id);
+    if (!existing) {
+      bounds.set(row.campaign_id, { earliest: scheduled, latest: scheduled });
+      continue;
+    }
+    if (scheduled < existing.earliest) existing.earliest = scheduled;
+    if (scheduled > existing.latest) existing.latest = scheduled;
+  }
+
+  const { data: campaignDefinitions, error: campaignDefinitionError } = await track(timings, "campaign-definitions", async () => supabase
+    .from("campaigns")
+    .select("id, name, campaign_type, link_in_bio_url, account_id, metadata")
+    .eq("account_id", accountId)
+    .in("id", Array.from(bounds.keys()))
+    .returns<NonNullable<CampaignContentRow["campaigns"]>[]>());
+
+  if (campaignDefinitionError && !isSchemaMissingError(campaignDefinitionError)) {
+    throw campaignDefinitionError;
+  }
+
+  const displayableIds = selectDisplayableCampaignIds(
+    (campaignDefinitions ?? []).map((definition) => ({
+      id: definition.id,
+      campaignType: definition.campaign_type,
+      campaignMetadata: definition.metadata ?? {},
+      linkUrl: resolveCampaignLinkUrl(definition),
+      earliest: bounds.get(definition.id)?.earliest ?? null,
+      latest: bounds.get(definition.id)?.latest ?? null,
+    })),
+    now,
+  );
+
+  const { data: campaignRows, error: campaignError } = displayableIds.length
+    ? await track(timings, "campaigns-query", async () => supabase
+        .from("content_items")
+        .select(
+          "id, campaign_id, scheduled_for, status, placement, prompt_context, platform, content_variants(media_ids, banner_enabled, banner_text_override, banner_position, banner_bg, banner_text_colour), campaigns!inner(id, name, campaign_type, link_in_bio_url, account_id, metadata)",
+        )
+        .in("campaign_id", displayableIds)
+        .eq("account_id", accountId)
+        .is("deleted_at", null)
+        .eq("placement", "feed")
+        .in("platform", ["instagram", "facebook"])
+        .in("status", ["scheduled", "publishing", "posted"])
+        .order("scheduled_for", { ascending: true })
+        .returns<CampaignContentRow[]>())
+    : { data: [] as CampaignContentRow[], error: null };
+
+  if (campaignError && !isSchemaMissingError(campaignError)) {
+    throw campaignError;
+  }
+
+  const campaignContent = (campaignRows ?? []).filter((row) => row.campaign_id && row.scheduled_for && row.campaigns);
+
+  const mediaAssetIds = new Set<string>();
+
+  const campaignMeta = new Map<string, CampaignAggregate>();
+
+  const normaliseVariants = (
+    variants: CampaignContentRow["content_variants"],
+  ): CampaignVariantRow[] => {
+    if (!variants) return [];
+    return Array.isArray(variants) ? variants : [variants];
+  };
+
+  for (const row of campaignContent) {
+    const scheduled = DateTime.fromISO(row.scheduled_for!).setZone(timezone);
+
+    const aggregate = campaignMeta.get(row.campaigns!.id) ?? {
+      id: row.campaigns!.id,
+      name: row.campaigns!.name ?? "Untitled campaign",
+      linkUrl: resolveCampaignLinkUrl(row.campaigns!),
+      campaignType: row.campaigns!.campaign_type,
+      campaignMetadata: row.campaigns!.metadata ?? {},
+      earliest: null,
+      latest: null,
+      entries: [],
+    } satisfies CampaignAggregate;
+
+    if (!aggregate.earliest || scheduled < aggregate.earliest) {
+      aggregate.earliest = scheduled;
+    }
+    if (!aggregate.latest || scheduled > aggregate.latest) {
+      aggregate.latest = scheduled;
+    }
+
+    const variantRows = normaliseVariants(row.content_variants);
+    const firstVariant = variantRows[0] ?? null;
+    const mediaIds = variantRows
+      .flatMap((variant) => variant.media_ids ?? [])
+      .filter((value): value is string => Boolean(value));
+    if (mediaIds.length) {
+      mediaAssetIds.add(mediaIds[0]);
+    }
+
+    const promptContext = row.prompt_context ?? {};
+    const slotLabel = typeof promptContext?.slot === "string" && promptContext.slot.length ? promptContext.slot : null;
+
+    aggregate.entries.push({
+      scheduled,
+      slotLabel,
+      mediaId: mediaIds[0] ?? null,
+      platform: row.platform,
+      promptContext: row.prompt_context,
+      bannerOverrides: {
+        banner_enabled: firstVariant?.banner_enabled ?? null,
+        banner_text_override: firstVariant?.banner_text_override ?? null,
+        banner_position: firstVariant?.banner_position ?? null,
+        banner_bg: firstVariant?.banner_bg ?? null,
+        banner_text_colour: firstVariant?.banner_text_colour ?? null,
+      },
+    });
+
+    campaignMeta.set(row.campaigns!.id, aggregate);
+  }
+
+  const assets = await track(timings, "campaign-media", () =>
+    fetchMediaAssets(accountId, Array.from(mediaAssetIds)));
+
+  const campaignCards: PublicCampaignCard[] = [];
+
+  for (const aggregate of campaignMeta.values()) {
+    if (!aggregate.entries.length) {
+      continue;
+    }
+
+    if (!aggregate.linkUrl) {
+      continue;
+    }
+
+    const sortedEntries = [...aggregate.entries].sort((a, b) => a.scheduled.toMillis() - b.scheduled.toMillis());
+    const firstEntry = sortedEntries[0];
+    const lastEntry = sortedEntries[sortedEntries.length - 1];
+    if (!firstEntry || !lastEntry) {
+      continue;
+    }
+
+    if (now < firstEntry.scheduled) {
+      continue;
+    }
+
+    const displayWindow = resolveCampaignDisplayWindow(aggregate, now);
+    const campaignEnd = resolveCampaignActiveEnd(displayWindow.endsAt, lastEntry.scheduled);
+    if (now > campaignEnd) {
+      continue;
+    }
+
+    const platformRank: Record<CampaignContentRow["platform"], number> = {
+      instagram: 0,
+      facebook: 1,
+    };
+
+    const liveEntries = sortedEntries
+      .filter((entry) => entry.scheduled.toMillis() <= now.toMillis())
+      .sort((a, b) => {
+        const timeDiff = b.scheduled.toMillis() - a.scheduled.toMillis();
+        if (timeDiff !== 0) return timeDiff;
+        const rankDiff = (platformRank[a.platform] ?? 99) - (platformRank[b.platform] ?? 99);
+        if (rankDiff !== 0) return rankDiff;
+        return 0;
+      });
+
+    const selected = liveEntries[0]
+      ?? firstEntry;
+
+    const asset = selected.mediaId ? assets.get(selected.mediaId) ?? null : null;
+    const preview = asset ? asset.square ?? asset.preview : null;
+    const mediaType = asset?.mediaType ?? "image";
+
+    const scheduledIso = selected.scheduled.toISO() ?? now.toISO()!;
+    const endIso = campaignEnd.toISO() ?? scheduledIso;
+
+    const card: PublicCampaignCard = {
+      id: aggregate.id,
+      campaignId: aggregate.id,
+      name: aggregate.name,
+      campaignType: aggregate.campaignType,
+      scheduledFor: scheduledIso,
+      endAt: endIso,
+      linkUrl: aggregate.linkUrl,
+      ctaLabel: resolveCampaignCtaLabel(aggregate.campaignType, aggregate.campaignMetadata, selected.promptContext),
+      summary: resolveCampaignSummary(aggregate.campaignMetadata),
+      displayStartsAt: toIsoOrNull(displayWindow.startsAt),
+      displayEndsAt: toIsoOrNull(displayWindow.endsAt),
+      slotLabel: selected.slotLabel,
+      media: preview
+        ? {
+            url: preview.url,
+            mediaType,
+            shape: "square",
+          }
+        : null,
+    };
+
+    // Resolve the banner config from per-post overrides + account defaults,
+    // then attach the proximity label if one is due. This mirrors the
+    // publish-time render so the public surface stays in sync with what
+    // gets posted. The override (textOverride) is independent of the
+    // proximity label: when only an override is set, the banner still
+    // renders (BannerOverlay falls back to textOverride when label is
+    // null). So we expose bannerConfig whenever banners are enabled, and
+    // expose bannerLabel only when a proximity label is due.
+    if (accountBannerDefaults) {
+      const resolvedConfig = bannerConfigResolver(accountBannerDefaults, selected.bannerOverrides);
+      if (resolvedConfig.enabled) {
+        const campaignTiming = extractCampaignTiming({
+          campaign_type: aggregate.campaignType,
+          metadata: aggregate.campaignMetadata,
+        });
+        const label = getProximityLabel({
+          referenceAt: DateTime.now().setZone(timezone),
+          campaignTiming,
+        });
+        const overrideTrim = resolvedConfig.textOverride?.trim();
+        const hasOverride = Boolean(overrideTrim && overrideTrim.length > 0);
+        if (hasOverride || label) {
+          card.bannerConfig = resolvedConfig;
+          // bannerLabel mirrors what BannerOverlay would render when no
+          // override is in play; BannerOverlay itself prioritises
+          // textOverride over label, so we only need to populate the
+          // proximity label when there is one.
+          card.bannerLabel = label;
+        }
+      }
+    }
+
+    campaignCards.push(card);
+  }
+
+  campaignCards.sort((a, b) => {
+    const aDeadline = DateTime.fromISO(a.endAt);
+    const bDeadline = DateTime.fromISO(b.endAt);
+    if (aDeadline.toMillis() !== bDeadline.toMillis()) {
+      return aDeadline.toMillis() - bDeadline.toMillis();
+    }
+    const aScheduled = DateTime.fromISO(a.scheduledFor);
+    const bScheduled = DateTime.fromISO(b.scheduledFor);
+    return bScheduled.toMillis() - aScheduled.toMillis();
+  });
+
+  return campaignCards;
+}
+
+export interface LinkPageShell {
+  profile: LinkInBioProfile;
+  timezone: string;
+  tiles: PublicLinkInBioTile[];
+  logoMedia: { url: string } | null;
+  heroMedia: PublicMediaPreview | null;
+}
+
+/** Kept between visits until the owner saves. A failed read is never kept. */
+function kept<T>(accountId: string, part: string, load: () => Promise<T>): Promise<T> {
+  return unstable_cache(load, ["link-page-v1", part, accountId], {
+    tags: [linkPageTag(accountId)],
+    // A backstop for changes made outside the app.
+    revalidate: 3600,
+  })();
+}
+
+/** Puts picture addresses in place of storage paths. */
+function withPictures(slug: string, shell: Omit<LinkPageShell, "logoMedia"> & { logo: PictureSource | null }): LinkPageShell {
+  const stacked = shell.profile.template === "grid" || shell.profile.template === "magazine";
+  return {
+    profile: shell.profile,
+    timezone: shell.timezone,
+    logoMedia: shell.logo ? { url: pictureUrl(slug, "logo", shell.logo, 400) } : null,
+    heroMedia: shell.heroMedia
+      ? { ...shell.heroMedia, url: pictureUrl(slug, "hero", { path: shell.heroMedia.url }, 720) }
+      : null,
+    tiles: shell.tiles.map((tile) => ({
+      ...tile,
+      media: tile.media
+        ? { ...tile.media, url: pictureUrl(slug, `tile-${tile.id}`, { path: tile.media.url }, stacked ? 400 : 200) }
+        : null,
+    })),
+  };
+}
+
+async function loadShell(
+  accountId: string,
+  slug: string,
+  read: <T>(part: string, load: () => Promise<T>) => Promise<T>,
+): Promise<LinkPageShell | null> {
+  // The one read the page cannot do without: the buttons come from it.
+  const profile = await read("profile", () => loadProfile(accountId));
+  if (!profile) return null;
+
+  const [timezone, tiles, heroMedia] = await Promise.all([
+    optional(accountId, "timezone", DEFAULT_TIMEZONE, () => read("timezone", () => loadTimezone(accountId))),
+    optional(accountId, "quick links", [], async () => {
+      const rows = await read("tiles", () => loadTiles(accountId));
+      const assetIds = rows.flatMap((tile) => (tile.mediaAssetId ? [tile.mediaAssetId] : []));
+      // A picture that cannot be read leaves the tile without one, not the page without tiles.
+      const pictures = await optional(accountId, "tile pictures", {} as Record<string, PublicMediaPreview>, () =>
+        read(`tile-pictures:${assetIds.join(",")}`, () => loadTilePictures(accountId, assetIds)));
+      return rows.map(({ mediaAssetId, ...tile }): PublicLinkInBioTile => ({
+        ...tile,
+        media: (mediaAssetId ? pictures[mediaAssetId] : null) ?? null,
+      }));
+    }),
+    optional(accountId, "hero picture", null, () => read(`hero:${profile.heroMediaId}`, () => loadHero(accountId, profile.heroMediaId))),
+  ]);
+
+  return withPictures(slug, { profile, timezone, tiles, heroMedia, logo: logoSource(accountId, profile.logoUrl) });
+}
+
+/** Everything the first response needs: the venue, its buttons and its quick links. */
+export const getLinkPageShell = cache((accountId: string, slug: string) =>
+  loadShell(accountId, slug, (part, load) => kept(accountId, part, load)));
+
+export function campaignPictures(slug: string, cards: PublicCampaignCard[]): PublicCampaignCard[] {
+  return cards.map((card) => ({
+    ...card,
+    // Videos have no still picture to show, so those cards show an icon.
+    media: card.media && card.media.mediaType === "image"
+      ? { ...card.media, url: pictureUrl(slug, `campaign-${card.id}`, { path: card.media.url }, 200) }
+      : null,
+  }));
+}
+
+export function eventPictures(slug: string, events: PublicWebsiteEvent[]): PublicWebsiteEvent[] {
+  return events.map((event) => ({
+    ...event,
+    imageUrl: event.imageUrl ? pictureUrl(slug, `event-${event.id}`, { url: event.imageUrl }, 200) : null,
+  }));
+}
+
+/**
+ * Where the bytes for one picture on a published page come from, or null when
+ * that page has no such picture.
+ */
+export async function findPictureSource(slug: string, slot: string): Promise<PictureSource | null> {
+  const published = await getPublishedPage(slug);
+  if (!published) return null;
+  const { accountId } = published;
+  const profile = await loadProfile(accountId);
+  if (!profile) return null;
+
+  if (slot === "logo") return logoSource(accountId, profile.logoUrl);
+  if (slot === "hero") {
+    const hero = await loadHero(accountId, profile.heroMediaId);
+    return hero ? { path: hero.url } : null;
+  }
+
+  const [, kind, id] = /^(tile|campaign|event)-(.+)$/.exec(slot) ?? [];
+  if (!id) return null;
+  if (kind === "tile") {
+    const assetId = (await loadTiles(accountId)).find((tile) => tile.id === id)?.mediaAssetId;
+    const media = assetId ? (await loadTilePictures(accountId, [assetId]))[assetId] : null;
+    return media ? { path: media.url } : null;
+  }
+
+  const timezone = await loadTimezone(accountId);
+  if (kind === "campaign") {
+    const media = (await loadCampaignCards(accountId, timezone)).find((card) => card.id === id)?.media;
+    return media && media.mediaType === "image" ? { path: media.url } : null;
+  }
+  const event = (await getPublicWebsiteEvents(accountId, timezone, profile.websiteUrl)).find((item) => item.id === id);
+  return event?.imageUrl ? { url: event.imageUrl } : null;
+}
+
+/**
+ * The whole page's data in one go, uncached: the timing diagnostic and the
+ * tests use it. It does not check publication; the page does that itself.
+ */
 export async function getPublicLinkInBioPageData(
   slug: string,
   timings?: PageDataTimings,
 ): Promise<PublicLinkInBioPageData | null> {
-  const supabase = tryCreateServiceSupabaseClient();
-  if (!supabase) {
-    throw new Error("Supabase service credentials are not configured");
+  const { data: owner, error: ownerError } = await track(timings, "slug", async () => serviceClient()
+    .from("link_in_bio_profiles")
+    .select("account_id")
+    .eq("slug", slug)
+    .maybeSingle<{ account_id: string }>());
+  if (ownerError) {
+    if (isSchemaMissingError(ownerError)) return null;
+    throw ownerError;
   }
+  if (!owner) return null;
+  const accountId = owner.account_id;
 
-  try {
-    const { data: profileRow, error: profileError } = await track(timings, "profile", async () => supabase
-      .from("link_in_bio_profiles")
-      .select(
-        "account_id, slug, display_name, bio, logo_url, hero_media_id, theme, phone_number, whatsapp_number, booking_url, menu_url, parking_url, directions_url, facebook_url, instagram_url, website_url, template, font_family, is_published, created_at, updated_at",
-      )
-      .eq("slug", slug)
-      .maybeSingle<LinkInBioProfileRow>());
+  const shell = await track(timings, "shell", () => loadShell(accountId, slug, (_part, load) => load()));
+  if (!shell) return null;
+  const { profile, timezone } = shell;
 
-    if (profileError) {
-      if (isSchemaMissingError(profileError)) {
-        return null;
-      }
-      throw profileError;
-    }
+  const [campaigns, websiteEvents] = await Promise.all([
+    optional(accountId, "campaigns", [], () => loadCampaignCards(accountId, timezone, timings)),
+    track(timings, "website-events", () => getPublicWebsiteEvents(accountId, timezone, profile.websiteUrl)),
+  ]);
 
-    if (!profileRow) {
-      return null;
-    }
-
-    const profile = shapeProfile(profileRow);
-    const accountId = profile.accountId;
-
-    const [
-      { data: accountRow, error: accountError },
-      { data: tileRows, error: tileError },
-      { data: postingDefaultsRow, error: postingDefaultsError },
-    ] = await track(timings, "account+tiles+defaults", () => Promise.all([
-      supabase
-        .from("accounts")
-        .select("timezone")
-        .eq("id", accountId)
-        .maybeSingle<AccountRow>(),
-      supabase
-        .from("link_in_bio_tiles")
-        .select("id, account_id, title, subtitle, cta_label, cta_url, media_asset_id, tile_type, embed_data, position, enabled, created_at, updated_at")
-        .eq("account_id", accountId)
-        .eq("enabled", true)
-        .order("position", { ascending: true })
-        .order("created_at", { ascending: true })
-        .returns<LinkInBioTileRow[]>(),
-      supabase
-        .from("posting_defaults")
-        .select("banners_enabled, banner_position, banner_bg, banner_text_colour")
-        .eq("account_id", accountId)
-        .maybeSingle<PostingDefaultsRow>(),
-    ]));
-
-    if (accountError && !isSchemaMissingError(accountError)) {
-      throw accountError;
-    }
-
-    if (tileError && !isSchemaMissingError(tileError)) {
-      throw tileError;
-    }
-
-    if (postingDefaultsError && !isSchemaMissingError(postingDefaultsError)) {
-      throw postingDefaultsError;
-    }
-
-    const accountBannerDefaults: AccountBannerDefaults | null = postingDefaultsRow
-      ? {
-          banners_enabled: postingDefaultsRow.banners_enabled,
-          banner_position: postingDefaultsRow.banner_position,
-          banner_bg: postingDefaultsRow.banner_bg,
-          banner_text_colour: postingDefaultsRow.banner_text_colour,
-        }
-      : null;
-
-    const timezone = accountRow?.timezone ?? DEFAULT_TIMEZONE;
-    const now = DateTime.now().setZone(timezone);
-
-    // Started now so the management app's round trips overlap the campaign
-    // queries below. It never rejects, so nothing is left unhandled if one of
-    // those queries throws first.
-    const websiteEventsPromise = getPublicWebsiteEvents(accountId, timezone, profile.websiteUrl);
-
-    // Loading every content item this account has ever published, with its
-    // variants and campaign metadata, cost over a second and grew with history,
-    // all to render the one or two campaigns that are live. Narrow first on
-    // cheap columns, then fetch the full rows only for the campaigns that can
-    // actually appear. The scheduling bounds come from the complete entry set,
-    // so this decides exactly what the full pass would have decided.
-    const { data: scheduleRows, error: scheduleError } = await track(timings, "campaigns-schedule", async () => supabase
-      .from("content_items")
-      .select("campaign_id, scheduled_for, campaigns!inner(account_id)")
-      .eq("campaigns.account_id", accountId)
-      .eq("account_id", accountId)
-      .is("deleted_at", null)
-      .eq("placement", "feed")
-      .in("platform", ["instagram", "facebook"])
-      .in("status", ["scheduled", "publishing", "posted"])
-      .returns<{ campaign_id: string | null; scheduled_for: string | null }[]>());
-
-    if (scheduleError && !isSchemaMissingError(scheduleError)) {
-      throw scheduleError;
-    }
-
-    const bounds = new Map<string, { earliest: DateTime; latest: DateTime }>();
-    for (const row of scheduleRows ?? []) {
-      if (!row.campaign_id || !row.scheduled_for) continue;
-      const scheduled = DateTime.fromISO(row.scheduled_for).setZone(timezone);
-      if (!scheduled.isValid) continue;
-      const existing = bounds.get(row.campaign_id);
-      if (!existing) {
-        bounds.set(row.campaign_id, { earliest: scheduled, latest: scheduled });
-        continue;
-      }
-      if (scheduled < existing.earliest) existing.earliest = scheduled;
-      if (scheduled > existing.latest) existing.latest = scheduled;
-    }
-
-    const { data: campaignDefinitions, error: campaignDefinitionError } = await track(timings, "campaign-definitions", async () => supabase
-      .from("campaigns")
-      .select("id, name, campaign_type, link_in_bio_url, account_id, metadata")
-      .eq("account_id", accountId)
-      .in("id", Array.from(bounds.keys()))
-      .returns<NonNullable<CampaignContentRow["campaigns"]>[]>());
-
-    if (campaignDefinitionError && !isSchemaMissingError(campaignDefinitionError)) {
-      throw campaignDefinitionError;
-    }
-
-    const displayableIds = selectDisplayableCampaignIds(
-      (campaignDefinitions ?? []).map((definition) => ({
-        id: definition.id,
-        campaignType: definition.campaign_type,
-        campaignMetadata: definition.metadata ?? {},
-        linkUrl: resolveCampaignLinkUrl(definition),
-        earliest: bounds.get(definition.id)?.earliest ?? null,
-        latest: bounds.get(definition.id)?.latest ?? null,
-      })),
-      now,
-    );
-
-    const { data: campaignRows, error: campaignError } = displayableIds.length
-      ? await track(timings, "campaigns-query", async () => supabase
-          .from("content_items")
-          .select(
-            "id, campaign_id, scheduled_for, status, placement, prompt_context, platform, content_variants(media_ids, banner_enabled, banner_text_override, banner_position, banner_bg, banner_text_colour), campaigns!inner(id, name, campaign_type, link_in_bio_url, account_id, metadata)",
-          )
-          .in("campaign_id", displayableIds)
-          .eq("account_id", accountId)
-          .is("deleted_at", null)
-          .eq("placement", "feed")
-          .in("platform", ["instagram", "facebook"])
-          .in("status", ["scheduled", "publishing", "posted"])
-          .order("scheduled_for", { ascending: true })
-          .returns<CampaignContentRow[]>())
-      : { data: [] as CampaignContentRow[], error: null };
-
-    if (campaignError && !isSchemaMissingError(campaignError)) {
-      throw campaignError;
-    }
-
-    const campaignContent = (campaignRows ?? []).filter((row) => row.campaign_id && row.scheduled_for && row.campaigns);
-
-    const mediaAssetIds = new Set<string>();
-    if (profile.heroMediaId) {
-      mediaAssetIds.add(profile.heroMediaId);
-    }
-    for (const tile of tileRows ?? []) {
-      if (tile.media_asset_id) {
-        mediaAssetIds.add(tile.media_asset_id);
-      }
-    }
-
-    const campaignMeta = new Map<string, CampaignAggregate>();
-
-    const normaliseVariants = (
-      variants: CampaignContentRow["content_variants"],
-    ): CampaignVariantRow[] => {
-      if (!variants) return [];
-      return Array.isArray(variants) ? variants : [variants];
-    };
-
-    for (const row of campaignContent) {
-      const scheduled = DateTime.fromISO(row.scheduled_for!).setZone(timezone);
-
-      const aggregate = campaignMeta.get(row.campaigns!.id) ?? {
-        id: row.campaigns!.id,
-        name: row.campaigns!.name ?? "Untitled campaign",
-        linkUrl: resolveCampaignLinkUrl(row.campaigns!),
-        campaignType: row.campaigns!.campaign_type,
-        campaignMetadata: row.campaigns!.metadata ?? {},
-        earliest: null,
-        latest: null,
-        entries: [],
-      } satisfies CampaignAggregate;
-
-      if (!aggregate.earliest || scheduled < aggregate.earliest) {
-        aggregate.earliest = scheduled;
-      }
-      if (!aggregate.latest || scheduled > aggregate.latest) {
-        aggregate.latest = scheduled;
-      }
-
-      const variantRows = normaliseVariants(row.content_variants);
-      const firstVariant = variantRows[0] ?? null;
-      const mediaIds = variantRows
-        .flatMap((variant) => variant.media_ids ?? [])
-        .filter((value): value is string => Boolean(value));
-      if (mediaIds.length) {
-        mediaAssetIds.add(mediaIds[0]);
-      }
-
-      const promptContext = row.prompt_context ?? {};
-      const slotLabel = typeof promptContext?.slot === "string" && promptContext.slot.length ? promptContext.slot : null;
-
-      aggregate.entries.push({
-        scheduled,
-        slotLabel,
-        mediaId: mediaIds[0] ?? null,
-        platform: row.platform,
-        promptContext: row.prompt_context,
-        bannerOverrides: {
-          banner_enabled: firstVariant?.banner_enabled ?? null,
-          banner_text_override: firstVariant?.banner_text_override ?? null,
-          banner_position: firstVariant?.banner_position ?? null,
-          banner_bg: firstVariant?.banner_bg ?? null,
-          banner_text_colour: firstVariant?.banner_text_colour ?? null,
-        },
-      });
-
-      campaignMeta.set(row.campaigns!.id, aggregate);
-    }
-
-    const assetMaps = await track(timings, "media-assets+signing", () =>
-      fetchMediaAssets(accountId, Array.from(mediaAssetIds)));
-
-    const campaignCards: PublicCampaignCard[] = [];
-
-    for (const aggregate of campaignMeta.values()) {
-      if (!aggregate.entries.length) {
-        continue;
-      }
-
-      if (!aggregate.linkUrl) {
-        continue;
-      }
-
-      const sortedEntries = [...aggregate.entries].sort((a, b) => a.scheduled.toMillis() - b.scheduled.toMillis());
-      const firstEntry = sortedEntries[0];
-      const lastEntry = sortedEntries[sortedEntries.length - 1];
-      if (!firstEntry || !lastEntry) {
-        continue;
-      }
-
-      if (now < firstEntry.scheduled) {
-        continue;
-      }
-
-      const displayWindow = resolveCampaignDisplayWindow(aggregate, now);
-      const campaignEnd = resolveCampaignActiveEnd(displayWindow.endsAt, lastEntry.scheduled);
-      if (now > campaignEnd) {
-        continue;
-      }
-
-      const platformRank: Record<CampaignContentRow["platform"], number> = {
-        instagram: 0,
-        facebook: 1,
-      };
-
-      const liveEntries = sortedEntries
-        .filter((entry) => entry.scheduled.toMillis() <= now.toMillis())
-        .sort((a, b) => {
-          const timeDiff = b.scheduled.toMillis() - a.scheduled.toMillis();
-          if (timeDiff !== 0) return timeDiff;
-          const rankDiff = (platformRank[a.platform] ?? 99) - (platformRank[b.platform] ?? 99);
-          if (rankDiff !== 0) return rankDiff;
-          return 0;
-        });
-
-      const selected = liveEntries[0]
-        ?? firstEntry;
-
-      const shapePreviews = selected.mediaId ? assetMaps.previewsByShape.get(selected.mediaId) ?? null : null;
-      const preview = selected.mediaId ? shapePreviews?.square ?? assetMaps.previews.get(selected.mediaId) ?? null : null;
-      const mediaType = selected.mediaId ? assetMaps.mediaTypes.get(selected.mediaId) ?? "image" : "image";
-
-      const scheduledIso = selected.scheduled.toISO() ?? now.toISO()!;
-      const endIso = campaignEnd.toISO() ?? scheduledIso;
-
-      const card: PublicCampaignCard = {
-        id: aggregate.id,
-        campaignId: aggregate.id,
-        name: aggregate.name,
-        campaignType: aggregate.campaignType,
-        scheduledFor: scheduledIso,
-        endAt: endIso,
-        linkUrl: aggregate.linkUrl,
-        ctaLabel: resolveCampaignCtaLabel(aggregate.campaignType, aggregate.campaignMetadata, selected.promptContext),
-        summary: resolveCampaignSummary(aggregate.campaignMetadata),
-        displayStartsAt: toIsoOrNull(displayWindow.startsAt),
-        displayEndsAt: toIsoOrNull(displayWindow.endsAt),
-        slotLabel: selected.slotLabel,
-        media: preview
-          ? {
-              url: preview.url,
-              mediaType,
-              shape: "square",
-            }
-          : null,
-      };
-
-      // Resolve the banner config from per-post overrides + account defaults,
-      // then attach the proximity label if one is due. This mirrors the
-      // publish-time render so the public surface stays in sync with what
-      // gets posted. The override (textOverride) is independent of the
-      // proximity label — when only an override is set, the banner still
-      // renders (BannerOverlay falls back to textOverride when label is
-      // null). So we expose bannerConfig whenever banners are enabled, and
-      // expose bannerLabel only when a proximity label is due.
-      if (accountBannerDefaults) {
-        const resolvedConfig = bannerConfigResolver(accountBannerDefaults, selected.bannerOverrides);
-        if (resolvedConfig.enabled) {
-          const campaignTiming = extractCampaignTiming({
-            campaign_type: aggregate.campaignType,
-            metadata: aggregate.campaignMetadata,
-          });
-          const label = getProximityLabel({
-            referenceAt: DateTime.now().setZone(timezone),
-            campaignTiming,
-          });
-          const overrideTrim = resolvedConfig.textOverride?.trim();
-          const hasOverride = Boolean(overrideTrim && overrideTrim.length > 0);
-          if (hasOverride || label) {
-            card.bannerConfig = resolvedConfig;
-            // bannerLabel mirrors what BannerOverlay would render when no
-            // override is in play; BannerOverlay itself prioritises
-            // textOverride over label, so we only need to populate the
-            // proximity label when there is one.
-            card.bannerLabel = label;
-          }
-        }
-      }
-
-      campaignCards.push(card);
-    }
-
-    campaignCards.sort((a, b) => {
-      const aDeadline = DateTime.fromISO(a.endAt);
-      const bDeadline = DateTime.fromISO(b.endAt);
-      if (aDeadline.toMillis() !== bDeadline.toMillis()) {
-        return aDeadline.toMillis() - bDeadline.toMillis();
-      }
-      const aScheduled = DateTime.fromISO(a.scheduledFor);
-      const bScheduled = DateTime.fromISO(b.scheduledFor);
-      return bScheduled.toMillis() - aScheduled.toMillis();
-    });
-
-    const tiles: PublicLinkInBioTile[] = (tileRows ?? []).map((tile) => {
-      const preview = tile.media_asset_id ? assetMaps.previews.get(tile.media_asset_id) ?? null : null;
-      return {
-        id: tile.id,
-        title: tile.title,
-        subtitle: tile.subtitle,
-        ctaLabel: tile.cta_label,
-        ctaUrl: tile.cta_url ?? "",
-        tileType: (tile.tile_type ?? "link") as PublicLinkInBioTile["tileType"],
-        embedData: tile.embed_data ?? null,
-        media: preview,
-      } satisfies PublicLinkInBioTile;
-    });
-
-    // The events fetch started before the campaign queries, so this phase is
-    // only the wait left after them.
-    const [logoMedia, websiteEvents] = await track(timings, "logo+website-events", () => Promise.all([
-      resolveLogoMedia(supabase, accountId, profile.logoUrl),
-      websiteEventsPromise,
-    ]));
-    const heroMedia = profile.heroMediaId ? assetMaps.previews.get(profile.heroMediaId) ?? null : null;
-
-    return {
-      profile,
-      tiles,
-      campaigns: campaignCards,
-      websiteEvents,
-      logoMedia,
-      heroMedia,
-    } satisfies PublicLinkInBioPageData;
-  } catch (error) {
-    if (isSchemaMissingError(error)) {
-      return null;
-    }
-    throw error;
-  }
+  return {
+    profile,
+    tiles: shell.tiles,
+    campaigns: campaignPictures(slug, campaigns),
+    websiteEvents: eventPictures(slug, websiteEvents),
+    logoMedia: shell.logoMedia,
+    heroMedia: shell.heroMedia,
+  } satisfies PublicLinkInBioPageData;
 }
 
 function isHttpUrl(value: string): boolean {
@@ -1236,49 +1409,18 @@ function isHttpUrl(value: string): boolean {
   }
 }
 
-async function resolveLogoMedia(
-  supabase: ServiceSupabaseClient,
-  accountId: string,
-  logoUrl: string | null,
-): Promise<{ url: string } | null> {
-  const value = logoUrl?.trim();
-  if (!value) return null;
-
-  if (isHttpUrl(value)) {
-    return { url: value };
-  }
-
-  // Only files in the brand's own storage folder are ever signed.
-  const path = normaliseStoragePath(value);
-  if (!path.startsWith(`${accountId}/`) || path.includes("..")) return null;
-
-  const { data, error } = await supabase.storage
-    .from(MEDIA_BUCKET)
-    .createSignedUrl(path, 600);
-
-  if (error || !data?.signedUrl) {
-    console.error("[link-in-bio] failed to sign logo media", error);
-    return null;
-  }
-
-  return { url: data.signedUrl };
+interface AssetPicture {
+  preview: PublicMediaPreview | null;
+  square: PublicMediaPreview | null;
+  mediaType: "image" | "video";
 }
 
-async function fetchMediaAssets(accountId: string, assetIds: string[]) {
-  const supabase = tryCreateServiceSupabaseClient();
-  if (!supabase) {
-    throw new Error("Supabase service credentials are not configured");
-  }
+/** The brand's own assets only. Paths, never signed links: those expire. */
+async function fetchMediaAssets(accountId: string, assetIds: string[]): Promise<Map<string, AssetPicture>> {
+  const pictures = new Map<string, AssetPicture>();
+  if (!assetIds.length) return pictures;
 
-  if (!assetIds.length) {
-    return {
-      previews: new Map<string, PublicMediaPreview>(),
-      previewsByShape: new Map<string, PublicMediaPreviewByShape>(),
-      mediaTypes: new Map<string, "image" | "video">(),
-    };
-  }
-
-  const { data: rows, error } = await supabase
+  const { data: rows, error } = await serviceClient()
     .from("media_assets")
     .select("id, media_type, storage_path, derived_variants")
     .eq("account_id", accountId)
@@ -1289,63 +1431,20 @@ async function fetchMediaAssets(accountId: string, assetIds: string[]) {
     throw error;
   }
 
-  const previewCandidatesByAsset = new Map<string, PreviewCandidate[]>();
-  const mediaTypes = new Map<string, "image" | "video">();
-  const paths = new Set<string>();
-
   for (const row of rows ?? []) {
-    mediaTypes.set(row.id, row.media_type === "video" ? "video" : "image");
     const candidates = resolvePreviewCandidates({
       storagePath: row.storage_path,
       derivedVariants: row.derived_variants ?? {},
     });
     const originalPath = normaliseStoragePath(row.storage_path);
-    const prioritised = [
-      ...candidates.filter((candidate) => candidate.path === originalPath),
-      ...candidates.filter((candidate) => candidate.path !== originalPath),
-    ];
-    previewCandidatesByAsset.set(row.id, prioritised);
-    for (const candidate of candidates) {
-      paths.add(candidate.path);
-    }
+    const preview = candidates.find((candidate) => candidate.path === originalPath) ?? candidates[0];
+    const square = candidates.find((candidate) => candidate.shape === "square");
+    pictures.set(row.id, {
+      preview: preview ? { url: preview.path, shape: preview.shape } : null,
+      square: square ? { url: square.path, shape: square.shape } : null,
+      mediaType: row.media_type === "video" ? "video" : "image",
+    });
   }
 
-  const previews = new Map<string, PublicMediaPreview>();
-  const previewsByShape = new Map<string, PublicMediaPreviewByShape>();
-
-  if (paths.size) {
-    const { data: signed, error: signedError } = await supabase.storage
-      .from(MEDIA_BUCKET)
-      .createSignedUrls(Array.from(paths), 600);
-
-    if (signedError) {
-      throw signedError;
-    }
-
-    const urlByPath = new Map<string, string>();
-    for (const entry of signed ?? []) {
-      if (entry?.path && !entry.error && entry.signedUrl) {
-        urlByPath.set(entry.path, entry.signedUrl);
-      }
-    }
-
-    for (const [assetId, candidates] of previewCandidatesByAsset.entries()) {
-      const shapeMap = previewsByShape.get(assetId) ?? {};
-      for (const candidate of candidates) {
-        if (shapeMap[candidate.shape]) continue;
-        const signedUrl = urlByPath.get(candidate.path);
-        if (!signedUrl) continue;
-        shapeMap[candidate.shape] = { url: signedUrl, shape: candidate.shape };
-      }
-      previewsByShape.set(assetId, shapeMap);
-
-      const selected = candidates.find((candidate) => urlByPath.has(candidate.path));
-      if (!selected) continue;
-      const signedUrl = urlByPath.get(selected.path);
-      if (!signedUrl) continue;
-      previews.set(assetId, { url: signedUrl, shape: selected.shape });
-    }
-  }
-
-  return { previews, previewsByShape, mediaTypes };
+  return pictures;
 }

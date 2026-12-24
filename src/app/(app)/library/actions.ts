@@ -8,6 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL } from "@/lib/media/upload";
+import { expireLinkPage } from "@/lib/link-in-bio/cache";
 import { buildMediaFileName, generateMediaNameAndTags, MAX_MEDIA_TAGS } from "@/lib/ai/media-tagging";
 import { requireAuthContext } from "@/lib/auth/server";
 import { MEDIA_BUCKET } from "@/lib/constants";
@@ -720,6 +721,8 @@ export async function replaceMediaAssetEverywhere(input: { oldAssetId: string; n
       .select("id"),
   );
 
+  expireLinkPage(accountId);
+
   const tournamentsSquare = await runMutationReturningCount(
     supabase
       .from("tournaments")
@@ -1303,6 +1306,8 @@ async function deleteAssetRecord({
     .eq("id", assetId)
     .eq("account_id", accountId)
     .throwOnError();
+  // A public page may have been showing it.
+  expireLinkPage(accountId);
 
   return { status: "deleted", assetId, fileName };
 }

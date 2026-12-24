@@ -1,3 +1,5 @@
+import { PRIMARY_ACTIONS } from "@/lib/link-in-bio/actions";
+import { PHONE_HELP, toInternationalPhone } from "@/lib/link-in-bio/phone";
 import { z } from "zod";
 
 export const brandProfileFormSchema = z.object({
@@ -119,13 +121,12 @@ const optionalUrlField = z
   .optional();
 
 const optionalPhoneField = z
-  .union([
-    z.literal(""),
-    z
-      .string()
-      .trim()
-      .regex(/^[0-9+()\-\s]+$/, "Use digits, spaces, parentheses, + or -"),
-  ])
+  .string()
+  .trim()
+  .refine(
+    (value) => !value || (/^[0-9+()\-\s]+$/.test(value) && toInternationalPhone(value) !== null),
+    PHONE_HELP,
+  )
   .transform((value) => (value ? value : undefined))
   .optional();
 
@@ -157,6 +158,7 @@ export const linkInBioProfileFormSchema = z.object({
       primaryColor: optionalColourField,
       secondaryColor: optionalColourField,
       quickActionLayout: z.enum(["single", "double"]).default("double"),
+      primaryAction: z.enum(PRIMARY_ACTIONS).optional(),
     })
     .default({ quickActionLayout: "double" }),
   phoneNumber: optionalPhoneField,

@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { redirect, unstable_rethrow } from 'next/navigation';
 
 import { AppShell } from '@/components/layout/app-shell';
-import { AuthProvider } from '@/components/providers/auth-provider';
+import { AppProviders } from '@/components/providers/app-providers';
 import { isBillingEnforcementEnabled } from "@/lib/billing/enforcement";
 import { can } from "@/lib/billing/entitlement";
 import { ENTITLEMENT_MESSAGES, getBrandEntitlement } from "@/lib/billing/entitlement-server";
@@ -23,7 +23,7 @@ interface AppLayoutProps {
 /**
  * Protected layout for all (app)/* routes.
  * Gets the current user and redirects to login if unauthenticated.
- * Passes user to AuthProvider for client-side access.
+ * Adds the app providers, with the user for client-side access.
  * Fetches connection health for sidebar dots and login toast (D-01, D-03).
  */
 export default async function AppLayout({ children }: AppLayoutProps) {
@@ -81,7 +81,7 @@ export default async function AppLayout({ children }: AppLayoutProps) {
   }
 
   return (
-    <AuthProvider value={user}>
+    <AppProviders user={user}>
       <AppShell
         healthSummaries={healthSummaries}
         notificationCount={notificationCount}
@@ -113,6 +113,6 @@ export default async function AppLayout({ children }: AppLayoutProps) {
         {children}
       </AppShell>
       <ConnectionHealthToast summaries={healthSummaries} />
-    </AuthProvider>
+    </AppProviders>
   );
 }

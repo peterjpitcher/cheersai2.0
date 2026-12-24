@@ -106,7 +106,7 @@ export const HOSPITALITY_SECTION = {
  *   prompt and removed afterwards (ai-generate.ts, postprocess.ts); tone,
  *   key phrases and banned phrases are the brand voice settings.
  * - link: the public link-in-bio page's buttons, each shown once filled in,
- *   and its "Live now" list (link-in-bio-public-page.tsx).
+ *   and its events and offers (link-in-bio-public-page.tsx).
  */
 export function hospitalityPoints(): HospitalityPoint[] {
   return [

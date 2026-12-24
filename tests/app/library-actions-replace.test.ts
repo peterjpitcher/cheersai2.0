@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const requireAuthContextMock = vi.fn();
 const createServiceSupabaseClientMock = vi.fn();
 const revalidatePathMock = vi.fn();
+const revalidateTagMock = vi.fn();
 
 vi.mock("@/lib/auth/server", () => ({
   requireAuthContext: requireAuthContextMock,
@@ -14,6 +15,7 @@ vi.mock("@/lib/supabase/service", () => ({
 
 vi.mock("next/cache", () => ({
   revalidatePath: revalidatePathMock,
+  revalidateTag: revalidateTagMock,
 }));
 
 type QueryResult = { data?: unknown; error?: unknown };
@@ -158,6 +160,7 @@ describe("replaceMediaAssetEverywhere", () => {
     requireAuthContextMock.mockReset();
     createServiceSupabaseClientMock.mockReset();
     revalidatePathMock.mockReset();
+    revalidateTagMock.mockReset();
     requireAuthContextMock.mockResolvedValue({ accountId: "account-1" });
   });
 
@@ -221,6 +224,27 @@ describe("replaceMediaAssetEverywhere", () => {
 
     expect(revalidatePathMock).toHaveBeenCalledWith("/library");
     expect(revalidatePathMock).toHaveBeenCalledWith("/planner");
+    expect(revalidateTagMock).toHaveBeenCalledWith("link-page:account-1", { expire: 0 });
+  });
+
+  it("expires the saved public page when a picture is deleted", async () => {
+    const { supabase } = createSupabaseMock({ media_assets: [{ data: imageAsset(), error: null }] });
+    // The delete chain ends in throwOnError, which the shared builder does not have.
+    const from = supabase.from;
+    supabase.from = vi.fn((table: string) => {
+      const builder = from(table) as Record<string, unknown>;
+      builder.throwOnError = () => builder;
+      return builder;
+    });
+    createServiceSupabaseClientMock.mockReturnValue({
+      from: supabase.from,
+      storage: { from: () => ({ remove: async () => ({ error: null }) }) },
+    });
+
+    const { deleteMediaAsset } = await import("@/app/(app)/library/actions");
+    await deleteMediaAsset({ assetId: oldAssetId });
+
+    expect(revalidateTagMock).toHaveBeenCalledWith("link-page:account-1", { expire: 0 });
   });
 
   it("de-dupes instead of throwing when a post already has both the old and new attachment", async () => {

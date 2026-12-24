@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { DateTime } from "luxon";
 import {
   ArrowUpRight,
   CalendarCheck2,
@@ -16,134 +16,86 @@ import {
   Utensils,
   type LucideIcon,
 } from "lucide-react";
-import type { DateTime } from "luxon";
+import type { CSSProperties, ReactNode } from "react";
 
-import {
-  MediaFrame,
-  MediaFrameImage,
-  MediaFrameVideo,
-  resolveMediaPlacement,
-} from "@/components/media/media-frame";
-import { BannerOverlay } from "@/features/planner/banner-overlay";
+import { pageActions, socialLinks, type PageLink, type TapKind } from "@/lib/link-in-bio/actions";
+import { pageColours } from "@/lib/link-in-bio/colours";
+import { opensInPlace, withCampaignTags } from "@/lib/link-in-bio/links";
+import { TEMPLATES, type TemplateConfig } from "@/lib/link-in-bio/templates";
 import type {
   PublicCampaignCard,
   PublicLinkInBioPageData,
   PublicLinkInBioTile,
   PublicWebsiteEvent,
-  QuickActionLayout,
 } from "@/lib/link-in-bio/types";
 import { cn } from "@/lib/utils";
 import { formatFriendlyTimeFromZoned, parseIsoInLondon } from "@/lib/utils/date";
-import { renderTemplate } from "./templates";
-import { LinkInBioRefreshTimer } from "./link-in-bio-refresh-timer";
-import { ClickTracker } from "./click-tracker";
 
-function normalisePhone(value: string) {
-  return value.replace(/[^0-9+]/g, "");
+/** Events shown before "See all events". */
+const EVENTS_SHOWN = 3;
+/** An event counts as on now for this long after it starts. */
+const ON_NOW_HOURS = 4;
+
+const ROW = "flex min-h-20 items-center gap-3 rounded-2xl border border-[var(--lp-border)] bg-[var(--lp-surface)] p-2 text-left";
+const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--lp-text)]";
+
+const ACTION_ICONS: Record<string, LucideIcon> = {
+  book: CalendarCheck2,
+  call: Phone,
+  menu: Utensils,
+  directions: MapPin,
+  whatsapp: MessageCircle,
+  parking: Car,
+  facebook: Facebook,
+  instagram: Instagram,
+  website: Globe2,
+};
+
+/** Every link off the page goes through here, so each tap can be counted. */
+function TapLink({
+  href,
+  kind,
+  id,
+  className,
+  style,
+  children,
+}: {
+  href: string;
+  kind: TapKind;
+  id?: string;
+  className: string;
+  style?: CSSProperties;
+  children: ReactNode;
+}) {
+  const inPlace = opensInPlace(href);
+  return (
+    <a
+      href={href}
+      target={inPlace ? undefined : "_blank"}
+      rel="noopener"
+      data-tap={kind}
+      data-tap-id={id}
+      className={cn(FOCUS, className)}
+      style={style}
+    >
+      {children}
+    </a>
+  );
 }
 
-function buildWhatsappUrl(raw: string) {
-  const digits = raw.replace(/[^0-9]/g, "");
-  return digits.length ? `https://wa.me/${digits}` : null;
-}
-
-function readString(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed.length ? trimmed : null;
-}
-
-const CTA_ORDER: Array<{
-  key: keyof PublicLinkInBioPageData["profile"] | "phone" | "whatsapp";
-  label: string;
-  icon: LucideIcon;
-  renderHref: (profile: PublicLinkInBioPageData["profile"]) => string | null;
-}> = [
-  {
-    key: "phone",
-    label: "Call us",
-    icon: Phone,
-    renderHref: (profile) => {
-      if (!profile.phoneNumber) return null;
-      const phone = normalisePhone(profile.phoneNumber);
-      return phone.length ? `tel:${phone}` : null;
-    },
-  },
-  {
-    key: "directionsUrl",
-    label: "Find us",
-    icon: MapPin,
-    renderHref: (profile) => profile.directionsUrl ?? null,
-  },
-  {
-    key: "whatsapp",
-    label: "WhatsApp us",
-    icon: MessageCircle,
-    renderHref: (profile) => {
-      if (!profile.whatsappNumber) return null;
-      return buildWhatsappUrl(profile.whatsappNumber);
-    },
-  },
-  {
-    key: "bookingUrl",
-    label: "Book a table",
-    icon: CalendarCheck2,
-    renderHref: (profile) => profile.bookingUrl ?? null,
-  },
-  {
-    key: "menuUrl",
-    label: "See our menu",
-    icon: Utensils,
-    renderHref: (profile) => profile.menuUrl ?? null,
-  },
-  {
-    key: "parkingUrl",
-    label: "Book parking",
-    icon: Car,
-    renderHref: (profile) => profile.parkingUrl ?? null,
-  },
-  {
-    key: "facebookUrl",
-    label: "Facebook",
-    icon: Facebook,
-    renderHref: (profile) => profile.facebookUrl ?? null,
-  },
-  {
-    key: "instagramUrl",
-    label: "Instagram",
-    icon: Instagram,
-    renderHref: (profile) => profile.instagramUrl ?? null,
-  },
-  {
-    key: "websiteUrl",
-    label: "Website",
-    icon: Globe2,
-    renderHref: (profile) => profile.websiteUrl ?? null,
-  },
-];
-
-const SOCIAL_KEYS = new Set<keyof PublicLinkInBioPageData["profile"] | "phone" | "whatsapp">([
-  "facebookUrl",
-  "instagramUrl",
-  "websiteUrl",
-]);
-
-function resolveFontFamily(fontFamily: PublicLinkInBioPageData["profile"]["fontFamily"]) {
-  switch (fontFamily) {
-    case "playfair":
-      return "Georgia, 'Times New Roman', serif";
-    case "dm-serif":
-      return "'Times New Roman', Georgia, serif";
-    case "space-grotesk":
-      return "'Space Grotesk', var(--font-sans)";
-    case "inter":
-    default:
-      return "var(--font-sans)";
-  }
-}
-
-function resolveQuickActionLayout(value: unknown): QuickActionLayout {
-  return value === "single" ? "single" : "double";
+/** A small picture, or an icon where there is none. */
+function Thumb({ src, icon: Icon, className = "size-16" }: { src: string | null | undefined; icon: LucideIcon; className?: string }) {
+  return (
+    <span className={cn("flex shrink-0 items-center justify-center overflow-hidden rounded-xl bg-black/15 text-[var(--lp-accent)]", className)}>
+      {src ? (
+        // Already resized by our picture route, so next/image would add nothing.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" width={200} height={200} loading="lazy" decoding="async" className="size-full object-cover" />
+      ) : (
+        <Icon className="size-6" aria-hidden="true" />
+      )}
+    </span>
+  );
 }
 
 /** Midnight means the time is not known, so only the date is shown. */
@@ -154,6 +106,20 @@ function formatTime(value: DateTime) {
 
 // Dates are read on the London clock: this page renders on the server, which
 // runs in UTC, so a bare DateTime.fromISO showed summer events an hour early.
+function formatWhen(value: string | null | undefined): string | null {
+  const start = parseIsoInLondon(value);
+  if (!start) return null;
+  const time = formatTime(start);
+  const now = DateTime.now().setZone(start.zone);
+  if (time && start <= now && now < start.plus({ hours: ON_NOW_HOURS })) return "On now";
+  if (start.hasSame(now, "day")) {
+    if (!time) return "Today";
+    return `${start.hour >= 17 ? "Tonight" : "Today"} at ${time}`;
+  }
+  const day = start.hasSame(now.plus({ days: 1 }), "day") ? "Tomorrow" : start.toFormat("ccc d LLL");
+  return time ? `${day} at ${time}` : day;
+}
+
 function formatCampaignTiming(campaign: PublicCampaignCard) {
   const start = parseIsoInLondon(campaign.displayStartsAt) ?? parseIsoInLondon(campaign.scheduledFor);
   const end = parseIsoInLondon(campaign.displayEndsAt) ?? parseIsoInLondon(campaign.endAt);
@@ -167,162 +133,175 @@ function formatCampaignTiming(campaign: PublicCampaignCard) {
     return time ? `${start.toFormat("cccc")} at ${time}` : start.toFormat("cccc");
   }
 
-  if (start) {
-    const time = formatTime(start);
-    return time ? `${start.toFormat("ccc d LLL")} at ${time}` : start.toFormat("ccc d LLL");
-  }
-
-  return null;
+  // Anything else has only the time it was posted, which is not when it happens.
+  return campaign.campaignType === "event" ? formatWhen(campaign.displayStartsAt ?? campaign.scheduledFor) : null;
 }
 
-function formatSlotLabel(value: string | null) {
-  if (!value) return "Live now";
-  if (/^(manual|plan|slot|day)-?\d*$/i.test(value.trim())) return "Live now";
-  return value;
+function formatStatusLabel(status: string | null) {
+  if (!status || status === "scheduled") return null;
+  return status
+    .split("_")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
 }
 
-function campaignTypeLabel(type: string) {
-  switch (type) {
-    case "event":
-      return "Event";
-    case "promotion":
-      return "Offer";
-    case "weekly":
-      return "Weekly";
-    case "instant":
-      return "Update";
-    default:
-      return "Campaign";
-  }
+interface EventRow {
+  event: PublicWebsiteEvent;
+  every: string | null;
 }
 
-function CampaignTypeIcon({ type, className }: { type: string; className: string }) {
-  switch (type) {
-    case "promotion":
-      return <Tag className={className} aria-hidden="true" />;
-    case "weekly":
-      return <CalendarCheck2 className={className} aria-hidden="true" />;
-    case "instant":
-      return <ImageIcon className={className} aria-hidden="true" />;
-    case "event":
-    default:
-      return <CalendarDays className={className} aria-hidden="true" />;
-  }
+function isBookable(event: PublicWebsiteEvent): boolean {
+  return !event.soldOut && event.status !== "sold_out" && event.status !== "postponed";
 }
 
-function CampaignMedia({ campaign }: { campaign: PublicCampaignCard }) {
-  const campaignPlacement = resolveMediaPlacement({ placement: campaign.media?.shape });
-  const resolvedConfig = campaign.bannerConfig ?? null;
-  const hasBannerSignal = Boolean(
-    resolvedConfig
-    && (
-      campaign.bannerLabel
-      || (resolvedConfig.textOverride && resolvedConfig.textOverride.length > 0)
-    ),
-  );
-
-  if (!campaign.media) {
-    return (
-      <div className="flex aspect-square w-full items-center justify-center bg-black/20 text-[#d7b56d]">
-        <CampaignTypeIcon type={campaign.campaignType} className="size-10" />
-      </div>
-    );
+/**
+ * The same event at the same time exactly a week apart becomes one row, showing
+ * the first date that can be booked. Anything less regular keeps its own rows.
+ * Events arrive in date order.
+ */
+function foldWeekly(events: PublicWebsiteEvent[]): EventRow[] {
+  const series: Array<{ key: string; last: DateTime | null; dates: PublicWebsiteEvent[] }> = [];
+  for (const event of events) {
+    const start = parseIsoInLondon(event.startsAt);
+    const key = start ? `${event.name.trim().toLowerCase()}|${start.toFormat("HH:mm")}` : event.id;
+    // Whole London days, so a clock change does not make a week look short.
+    const weekly = start && series.find((run) =>
+      run.key === key && run.last && start.startOf("day").diff(run.last.startOf("day"), "days").days === 7);
+    if (weekly) {
+      weekly.last = start;
+      weekly.dates.push(event);
+    } else {
+      series.push({ key, last: start, dates: [event] });
+    }
   }
 
-  if (campaign.media.mediaType === "image" && resolvedConfig && hasBannerSignal) {
-    return (
-      <MediaFrame placement={campaignPlacement} size="fluid" className="rounded-none border-0 bg-black/20">
-        <BannerOverlay
-          mediaUrl={campaign.media.url}
-          config={resolvedConfig}
-          label={campaign.bannerLabel ?? null}
-          className="h-full w-full"
-        />
-      </MediaFrame>
-    );
-  }
+  return series.map(({ last, dates }) => ({
+    event: dates.find(isBookable) ?? dates[0]!,
+    every: dates.length > 1 && last ? `Every ${last.toFormat("cccc")}` : null,
+  }));
+}
 
-  if (campaign.media.mediaType === "video") {
-    return (
-      <MediaFrameVideo
-        src={campaign.media.url}
-        placement={campaignPlacement}
-        size="fluid"
-        className="rounded-none border-0 bg-black/20"
-      />
-    );
-  }
-
+function RowText({ when, title, detail }: { when: string | null; title: string; detail?: string | null }) {
   return (
-    <MediaFrameImage
-      src={campaign.media.url}
-      alt={campaign.name}
-      placement={campaignPlacement}
-      size="fluid"
-      className="rounded-none border-0 bg-black/20"
-      unoptimized
-      sizes="(min-width: 1024px) 360px, 100vw"
-    />
+    <span className="min-w-0 flex-1 space-y-0.5 break-words">
+      {when ? (
+        <span className="flex items-center gap-1.5 text-xs font-medium">
+          <CalendarDays className="size-3.5 shrink-0" aria-hidden="true" />
+          {when}
+        </span>
+      ) : null}
+      <span className="block text-base font-semibold leading-tight">{title}</span>
+      {detail ? <span className="block text-xs">{detail}</span> : null}
+    </span>
   );
 }
 
-function CampaignCard({ campaign, secondaryColor }: { campaign: PublicCampaignCard; secondaryColor: string }) {
-  const timing = formatCampaignTiming(campaign);
-  const body = (
-    <article className="h-full overflow-hidden rounded-[var(--r-lg)] border border-[#d7b56d]/25 bg-[#062f20]/85 text-[#fff7e8] shadow-[0_22px_48px_rgba(0,0,0,0.26)] backdrop-blur-sm transition duration-150 group-hover:-translate-y-0.5 group-hover:border-[#d7b56d]/45">
-      <div className="relative bg-black/20">
-        <CampaignMedia campaign={campaign} />
-        <div className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-[var(--r-md)] border border-[#d7b56d]/35 bg-[#082719]/90 px-2.5 py-1 text-xs font-semibold text-[#fff7e8] shadow-[0_8px_20px_rgba(0,0,0,0.24)]">
-          <CampaignTypeIcon type={campaign.campaignType} className="size-3.5" />
-          {campaignTypeLabel(campaign.campaignType)}
-        </div>
-        {campaign.bannerLabel ? (
-          <div className="absolute bottom-3 left-3 rounded-[var(--r-md)] bg-[#d7b56d] px-2.5 py-1 text-xs font-semibold text-[#173620] shadow-[0_8px_20px_rgba(0,0,0,0.24)]">
-            {campaign.bannerLabel}
-          </div>
-        ) : null}
-      </div>
+function RowAction({ label }: { label: string }) {
+  return <span className="max-w-20 shrink-0 text-right text-sm font-semibold text-[var(--lp-accent)]">{label}</span>;
+}
 
-      <div className="flex min-h-[174px] flex-col gap-3 p-4 text-left">
-        <div className="space-y-2">
-          {timing ? (
-            <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[#f2d994]/80">
-              <CalendarDays className="size-3.5" aria-hidden="true" />
-              {timing}
-            </p>
-          ) : null}
-          <h3 className="text-lg font-semibold leading-tight tracking-normal text-[#fff7e8]">
-            {campaign.name}
-          </h3>
-          {campaign.summary ? (
-            <p className="line-clamp-2 text-sm leading-5 text-[#f7ead0]/70">
-              {campaign.summary}
-            </p>
-          ) : null}
-        </div>
-
-        <div className="mt-auto flex items-center justify-between gap-3 border-t border-[#d7b56d]/20 pt-3">
-          <span className="shrink-0 text-xs font-medium text-[#f7ead0]/60">
-            {formatSlotLabel(campaign.slotLabel)}
-          </span>
-          <span className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold" style={{ color: secondaryColor }}>
-            {campaign.ctaLabel ?? "Learn more"}
-            <ArrowUpRight className="size-4" aria-hidden="true" />
-          </span>
-        </div>
-      </div>
-    </article>
+function EventLink({ row }: { row: EventRow }) {
+  const { event, every } = row;
+  const detail = [every, formatStatusLabel(event.status)].filter(Boolean).join(" · ");
+  return (
+    <li>
+      <TapLink href={withCampaignTags(event.ctaUrl)} kind="event" id={event.id} className={ROW}>
+        <Thumb src={event.imageUrl} icon={CalendarDays} />
+        <RowText when={formatWhen(event.startsAt)} title={event.name} detail={detail} />
+        <RowAction label={event.ctaLabel} />
+      </TapLink>
+    </li>
   );
+}
 
-  if (!campaign.linkUrl) {
-    return <div className="h-full">{body}</div>;
+const SEE_ALL = "flex min-h-12 w-full items-center justify-center gap-1.5 rounded-2xl border border-[var(--lp-border)] px-3 py-2 text-sm font-semibold";
+
+export function EventsSection({
+  events,
+  websiteUrl,
+  failed = false,
+}: {
+  events: PublicWebsiteEvent[];
+  websiteUrl: string | null;
+  failed?: boolean;
+}) {
+  if (!events.length) {
+    // Where a venue lists its events is not known, so this goes to its website.
+    if (!failed || !websiteUrl) return null;
+    return (
+      <section>
+        <TapLink href={withCampaignTags(websiteUrl)} kind="events_all" className={SEE_ALL}>
+          See what&apos;s on
+          <ArrowUpRight className="size-4" aria-hidden="true" />
+        </TapLink>
+      </section>
+    );
   }
 
+  const rows = foldWeekly(events);
+  const rest = rows.slice(EVENTS_SHOWN);
   return (
-    <a key={campaign.id} href={campaign.linkUrl} target="_blank" rel="noreferrer" className="group block h-full">
-      {body}
-    </a>
+    <section className="space-y-3">
+      <h2 className="text-lg font-semibold">What&apos;s on</h2>
+      <ul className="space-y-2">
+        {rows.slice(0, EVENTS_SHOWN).map((row) => <EventLink key={row.event.id} row={row} />)}
+      </ul>
+      {rest.length ? (
+        <details>
+          <summary className={cn(SEE_ALL, FOCUS, "cursor-pointer")}>See all events</summary>
+          <ul className="mt-2 space-y-2">
+            {rest.map((row) => <EventLink key={row.event.id} row={row} />)}
+          </ul>
+        </details>
+      ) : null}
+    </section>
   );
+}
+
+const CAMPAIGN_ICONS: Record<string, LucideIcon> = {
+  promotion: Tag,
+  weekly: CalendarCheck2,
+  instant: ImageIcon,
+};
+
+export function CampaignsSection({ campaigns }: { campaigns: PublicCampaignCard[] }) {
+  if (!campaigns.length) return null;
+  return (
+    <section className="space-y-3">
+      <h2 className="text-lg font-semibold">Offers and updates</h2>
+      <ul className="space-y-2">
+        {campaigns.map((campaign) => {
+          // One label: the owner's banner wording, or the date label.
+          const banner = campaign.bannerConfig ? campaign.bannerConfig.textOverride?.trim() || campaign.bannerLabel : null;
+          const body = (
+            <>
+              <Thumb
+                src={campaign.media?.mediaType === "image" ? campaign.media.url : null}
+                icon={CAMPAIGN_ICONS[campaign.campaignType] ?? CalendarDays}
+              />
+              <RowText when={formatCampaignTiming(campaign)} title={campaign.name} detail={banner} />
+              <RowAction label={campaign.ctaLabel ?? "Learn more"} />
+            </>
+          );
+          return (
+            <li key={campaign.id}>
+              {campaign.linkUrl ? (
+                <TapLink href={withCampaignTags(campaign.linkUrl)} kind="campaign" id={campaign.id} className={ROW}>{body}</TapLink>
+              ) : (
+                <div className={ROW}>{body}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function readString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length ? trimmed : null;
 }
 
 function resolveTileHref(tile: PublicLinkInBioTile) {
@@ -336,389 +315,207 @@ function resolveTileHref(tile: PublicLinkInBioTile) {
     return `https://www.google.com/maps/search/?${params.toString()}`;
   }
 
-  if (tile.tileType === "embed_menu") {
-    return readString(tile.embedData?.pdfUrl);
-  }
-
-  if (tile.tileType === "embed_social") {
-    return readString(tile.embedData?.postUrl);
-  }
-
+  if (tile.tileType === "embed_menu") return readString(tile.embedData?.pdfUrl);
+  if (tile.tileType === "embed_social") return readString(tile.embedData?.postUrl);
   return null;
 }
 
-function TileTypeIcon({ tile, className }: { tile: PublicLinkInBioTile; className: string }) {
-  if (tile.tileType === "embed_map") return <MapPin className={className} aria-hidden="true" />;
-  if (tile.tileType === "embed_menu") return <Menu className={className} aria-hidden="true" />;
-  if (tile.tileType === "embed_events") return <CalendarDays className={className} aria-hidden="true" />;
-  if (tile.tileType === "embed_social") {
-    return tile.embedData?.platform === "facebook"
-      ? <Facebook className={className} aria-hidden="true" />
-      : <Instagram className={className} aria-hidden="true" />;
-  }
-  if (tile.tileType === "media") return <ImageIcon className={className} aria-hidden="true" />;
-  return <ArrowUpRight className={className} aria-hidden="true" />;
+function tileIcon(tile: PublicLinkInBioTile): LucideIcon {
+  if (tile.tileType === "embed_map") return MapPin;
+  if (tile.tileType === "embed_menu") return Menu;
+  if (tile.tileType === "embed_events") return CalendarDays;
+  if (tile.tileType === "embed_social") return tile.embedData?.platform === "facebook" ? Facebook : Instagram;
+  if (tile.tileType === "media") return ImageIcon;
+  return ArrowUpRight;
 }
 
-function TileVisual({ tile, secondaryColor }: { tile: PublicLinkInBioTile; secondaryColor: string }) {
-  if (tile.media?.url) {
-    return (
-      <div className="relative size-24 shrink-0 overflow-hidden rounded-[var(--r-lg)] bg-black/20 sm:size-28">
-        <Image
-          src={tile.media.url}
-          alt=""
-          fill
-          sizes="(min-width: 640px) 112px, 96px"
-          className="object-contain"
-          unoptimized
-        />
-      </div>
-    );
-  }
-
-  return (
-    <span
-      className="inline-flex size-24 shrink-0 items-center justify-center rounded-[var(--r-lg)] text-white sm:size-28"
-      style={{ backgroundColor: secondaryColor }}
-    >
-      <TileTypeIcon tile={tile} className="size-8" />
-    </span>
-  );
-}
-
-function AlwaysOnTiles({
-  tiles,
-  slug,
-  secondaryColor,
-}: {
-  tiles: PublicLinkInBioTile[];
-  slug: string;
-  secondaryColor: string;
-}) {
-  if (!tiles.length) return null;
-
-  return (
-    <section className="mx-auto w-full max-w-5xl space-y-3 pt-2">
-      <div className="flex items-end justify-between gap-3 text-left">
-        <h2 className="text-xl font-semibold tracking-normal text-[#fff7e8]">Quick links</h2>
-        <span className="text-xs font-medium text-[#f7ead0]/60">{tiles.length} always on</span>
-      </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {tiles.map((tile) => {
-          const href = resolveTileHref(tile);
-          const content = (
-            <div className="flex min-h-[132px] items-center gap-4 rounded-[var(--r-lg)] border border-[#d7b56d]/25 bg-[#062f20]/70 px-3 py-3 text-left text-[#fff7e8] shadow-[0_18px_38px_rgba(0,0,0,0.2)] backdrop-blur-sm transition duration-150 group-hover:-translate-y-0.5 group-hover:border-[#d7b56d]/45">
-              <TileVisual tile={tile} secondaryColor={secondaryColor} />
-              <div className="min-w-0 flex-1">
-                <p className="line-clamp-2 text-base font-semibold leading-tight text-[#fff7e8]">{tile.title}</p>
-                {tile.subtitle ? (
-                  <p className="mt-1 line-clamp-2 text-sm leading-5 text-[#f7ead0]/70">{tile.subtitle}</p>
-                ) : null}
-                <p className="mt-2 truncate text-xs font-semibold uppercase tracking-normal" style={{ color: secondaryColor }}>{tile.ctaLabel}</p>
-              </div>
-              <ArrowUpRight className="size-4 shrink-0 text-[#f2d994]/80" aria-hidden="true" />
-            </div>
-          );
-
-          if (!href) {
-            return <div key={tile.id}>{content}</div>;
-          }
-
-          return (
-            <ClickTracker key={tile.id} slug={slug} tileId={tile.id} href={href}>
-              {content}
-            </ClickTracker>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
-function formatWebsiteEventTiming(event: PublicWebsiteEvent) {
-  const start = parseIsoInLondon(event.startsAt);
-  if (!start) return null;
-  const time = formatTime(start);
-  return time ? `${start.toFormat("ccc d LLL")} at ${time}` : start.toFormat("ccc d LLL");
-}
-
-function formatStatusLabel(status: string | null) {
-  if (!status || status === "scheduled") return null;
-  return status
-    .split("_")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
-function WebsiteEventCard({ event, secondaryColor }: { event: PublicWebsiteEvent; secondaryColor: string }) {
-  const timing = formatWebsiteEventTiming(event);
-  const statusLabel = formatStatusLabel(event.status);
-
-  return (
-    <a
-      href={event.ctaUrl}
-      target="_blank"
-      rel="noreferrer"
-      className="group grid overflow-hidden rounded-[var(--r-lg)] border border-[#d7b56d]/25 bg-[#062f20]/75 text-left text-[#fff7e8] shadow-[0_20px_44px_rgba(0,0,0,0.24)] backdrop-blur-sm transition duration-150 hover:-translate-y-0.5 hover:border-[#d7b56d]/45 sm:grid-cols-[184px_1fr]"
-    >
-      <div className="relative aspect-square w-full bg-black/20 sm:h-[184px]">
-        {event.imageUrl ? (
-          <Image
-            src={event.imageUrl}
-            alt=""
-            fill
-            sizes="(min-width: 1024px) 184px, 100vw"
-            className="object-contain"
-            unoptimized
-          />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center text-[#d7b56d]">
-            <CalendarDays className="size-10" aria-hidden="true" />
-          </div>
-        )}
-      </div>
-      <div className="flex min-h-[184px] flex-col gap-3 p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          {timing ? (
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#f2d994]/80">
-              <CalendarDays className="size-3.5" aria-hidden="true" />
-              {timing}
-            </span>
-          ) : null}
-          {statusLabel ? (
-            <span className="rounded-[var(--r-sm)] border border-[#d7b56d]/30 px-2 py-0.5 text-xs font-semibold text-[#f7ead0]/75">
-              {statusLabel}
-            </span>
-          ) : null}
-        </div>
-        <div className="space-y-2">
-          <h3 className="text-lg font-semibold leading-tight tracking-normal text-[#fff7e8]">
-            {event.name}
-          </h3>
-          {event.summary ? (
-            <p className="line-clamp-2 text-sm leading-5 text-[#f7ead0]/70">{event.summary}</p>
-          ) : null}
-          {event.categoryLabel ? (
-            <p className="text-xs font-medium text-[#f7ead0]/50">{event.categoryLabel}</p>
-          ) : null}
-        </div>
-        <div className="mt-auto flex items-center justify-between gap-3 border-t border-[#d7b56d]/20 pt-3">
-          <span className="text-xs font-medium text-[#f7ead0]/60">Upcoming event</span>
-          <span className="inline-flex items-center gap-1 text-sm font-semibold" style={{ color: secondaryColor }}>
-            {event.ctaLabel}
-            <ArrowUpRight className="size-4" aria-hidden="true" />
-          </span>
-        </div>
-      </div>
-    </a>
-  );
-}
-
-function CampaignGroup({
-  eyebrow,
-  title,
-  countLabel,
-  campaigns,
-  secondaryColor,
-}: {
-  eyebrow: string;
-  title: string;
-  countLabel: string;
-  campaigns: PublicCampaignCard[];
-  secondaryColor: string;
-}) {
-  if (!campaigns.length) return null;
-
-  return (
-    <section className="space-y-4">
-      <div className="flex items-end justify-between gap-3 text-left">
-        <div>
-          <p className="text-xs font-medium text-[#f7ead0]/60">{eyebrow}</p>
-          <h2 className="text-2xl font-semibold tracking-normal text-[#fff7e8]">{title}</h2>
-        </div>
-        <span className="rounded-[var(--r-md)] border border-[#d7b56d]/25 px-2.5 py-1 text-xs font-medium text-[#f7ead0]/70">
-          {countLabel}
-        </span>
-      </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {campaigns.map((campaign) => (
-          <CampaignCard key={campaign.id} campaign={campaign} secondaryColor={secondaryColor} />
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function WebsiteEventsSection({
-  events,
-  secondaryColor,
-}: {
-  events: PublicWebsiteEvent[];
-  secondaryColor: string;
-}) {
-  if (!events.length) return null;
-
-  return (
-    <section className="space-y-4">
-      <div className="flex items-end justify-between gap-3 text-left">
-        <div>
-          <p className="text-xs font-medium text-[#f7ead0]/60">Coming up</p>
-          <h2 className="text-2xl font-semibold tracking-normal text-[#fff7e8]">What&apos;s on</h2>
-        </div>
-        <span className="rounded-[var(--r-md)] border border-[#d7b56d]/25 px-2.5 py-1 text-xs font-medium text-[#f7ead0]/70">
-          {events.length} events
-        </span>
-      </div>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {events.map((event) => (
-          <WebsiteEventCard key={event.id} event={event} secondaryColor={secondaryColor} />
-        ))}
-      </div>
-    </section>
-  );
-}
-
-export function LinkInBioPublicPage({ data }: { data: PublicLinkInBioPageData }) {
-  const primaryColor = typeof data.profile.theme?.primaryColor === "string" && data.profile.theme.primaryColor.length
-    ? (data.profile.theme.primaryColor as string)
-    : "#005131";
-  const secondaryColor = typeof data.profile.theme?.secondaryColor === "string" && data.profile.theme.secondaryColor.length
-    ? (data.profile.theme.secondaryColor as string)
-    : "#a57626";
-  const quickActionLayout = resolveQuickActionLayout(data.profile.theme?.quickActionLayout);
-
-  const ctas = CTA_ORDER.map((entry) => {
-    const href = entry.renderHref(data.profile);
-    if (!href) return null;
-    return { key: entry.key, label: entry.label, href, icon: entry.icon };
-  }).filter(Boolean) as Array<{ key: typeof CTA_ORDER[number]["key"]; label: string; href: string; icon: LucideIcon }>;
-
-  const primaryCtas = ctas.filter((cta) => !SOCIAL_KEYS.has(cta.key));
-  const socialCtas = ctas.filter((cta) => SOCIAL_KEYS.has(cta.key));
-  const liveCampaigns = data.campaigns;
-  const websiteEvents = data.websiteEvents ?? [];
-
-  const ctaButtons = primaryCtas.length ? (
-    <section className="mx-auto w-full max-w-3xl">
-      <div
-        className={cn(
-          "grid w-full gap-2",
-          quickActionLayout === "single" ? "grid-cols-1" : "grid-cols-2",
-        )}
-      >
-        {primaryCtas.map((cta) => {
-          const Icon = cta.icon;
-          const spansDoubleColumn = quickActionLayout === "double" && cta.key === "menuUrl";
-          return (
-            <a
-              key={cta.label}
-              href={cta.href}
-              target="_blank"
-              rel="noreferrer"
-              className={cn(
-                "group flex min-h-[54px] items-center gap-2 rounded-[var(--r-lg)] border px-2 py-2 text-left text-xs font-semibold text-[#fff7e8] shadow-[0_16px_34px_rgba(0,0,0,0.24)] transition duration-150 hover:-translate-y-0.5 min-[390px]:min-h-[56px] min-[390px]:gap-2.5 min-[390px]:px-2.5 min-[390px]:text-sm sm:gap-3 sm:px-3 sm:py-2.5",
-                spansDoubleColumn && "col-span-2",
-              )}
-              style={{
-                background: `linear-gradient(180deg, ${secondaryColor}, color-mix(in srgb, ${secondaryColor} 72%, #1d1205))`,
-                borderColor: `color-mix(in srgb, ${secondaryColor} 56%, #fff2c0)`,
-              }}
-            >
-              <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--r-md)] bg-black/15 text-white min-[390px]:size-9">
-                <Icon className="size-4" aria-hidden="true" />
-              </span>
-              <span className="min-w-0 flex-1 truncate">{cta.label}</span>
-              <ArrowUpRight className="size-4 shrink-0 text-white/75 transition group-hover:text-white" aria-hidden="true" />
-            </a>
-          );
-        })}
-      </div>
-    </section>
-  ) : null;
-
-  const campaignsSection = (
-    <section className="w-full space-y-8">
-      <CampaignGroup
-        eyebrow="Live now"
-        title="Live campaigns"
-        countLabel={`${liveCampaigns.length} live`}
-        campaigns={liveCampaigns}
-        secondaryColor={secondaryColor}
-      />
-      <WebsiteEventsSection events={websiteEvents} secondaryColor={secondaryColor} />
-      {!liveCampaigns.length && !websiteEvents.length ? (
-        <p className="rounded-[var(--r-lg)] border border-[#d7b56d]/25 bg-[#062f20]/70 p-4 text-sm text-[#f7ead0]/75">
-          No live campaigns right now. Check back soon.
-        </p>
-      ) : null}
-    </section>
-  );
-
-  const tilesSection = (
-    <AlwaysOnTiles tiles={data.tiles} slug={data.profile.slug} secondaryColor={secondaryColor} />
-  );
-
-  const socialLinks = socialCtas.length ? (
-    <section className="w-full">
-      <div className="flex flex-wrap justify-center gap-2">
-        {socialCtas.map((cta) => {
-          const Icon = cta.icon;
-          return (
-            <a
-              key={cta.label}
-              href={cta.href}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-2 rounded-[var(--r-lg)] border border-[#d7b56d]/25 bg-[#062f20]/65 px-3 py-2 text-sm font-semibold text-[#fff7e8] transition duration-150 hover:border-[#d7b56d]/45"
-            >
-              <Icon className="size-4" aria-hidden="true" />
-              {cta.label}
-            </a>
-          );
-        })}
-      </div>
-    </section>
-  ) : null;
-
-  const templateContent = renderTemplate(data.profile.template, {
-    profile: data.profile,
-    tiles: data.tiles,
-    campaigns: data.campaigns,
-    logoMedia: data.logoMedia ?? null,
-    heroMedia: data.heroMedia ?? null,
-    slug: data.profile.slug,
-    ctaButtons,
-    tilesSection,
-    campaignsSection,
-    socialLinks,
+function QuickLinks({ tiles, template }: { tiles: PublicLinkInBioTile[]; template: TemplateConfig }) {
+  // A tile with nowhere to go is left off rather than looking tappable.
+  const linked = tiles.flatMap((tile) => {
+    const href = resolveTileHref(tile);
+    return href ? [{ tile, href: withCampaignTags(href) }] : [];
   });
+  if (!linked.length) return null;
+
+  const stacked = template.tileColumns === 2;
+  const list = template.tileStyle === "list";
+
+  return (
+    <section className="space-y-3">
+      <h2 className="text-lg font-semibold">Quick links</h2>
+      <ul aria-label="Quick links" className={cn("grid gap-2", stacked ? "grid-cols-2" : "grid-cols-1")}>
+        {linked.map(({ tile, href }) => (
+          <li key={tile.id} className="flex">
+            <TapLink
+              href={href}
+              kind="tile"
+              id={tile.id}
+              className={cn(ROW, "w-full", stacked && "flex-col items-stretch text-center", list && "min-h-12 px-4")}
+            >
+              {list ? null : (
+                <Thumb
+                  src={tile.media?.url}
+                  icon={tileIcon(tile)}
+                  className={stacked ? cn("w-full", template.tileStyle === "grid" ? "aspect-square" : "aspect-[4/3]") : "size-16"}
+                />
+              )}
+              <span className="min-w-0 flex-1 space-y-0.5 break-words">
+                <span className="block text-base font-semibold leading-tight">{tile.title}</span>
+                {tile.subtitle && !list ? <span className="block text-sm">{tile.subtitle}</span> : null}
+                <span className="block text-sm font-semibold text-[var(--lp-accent)]">{tile.ctaLabel}</span>
+              </span>
+            </TapLink>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const BUTTON_STYLE: CSSProperties = { backgroundColor: "var(--lp-button)", color: "var(--lp-button-text)" };
+
+function ActionButtons({ actions, oneColumn }: { actions: PageLink[]; oneColumn: boolean }) {
+  const [primary, ...others] = actions;
+  if (!primary) return null;
+  const PrimaryIcon = ACTION_ICONS[primary.id]!;
+
+  return (
+    <nav aria-label="Main actions" className="space-y-2">
+      <TapLink
+        href={primary.href}
+        kind={primary.kind}
+        className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border border-[var(--lp-text)] px-4 py-3 text-lg font-bold"
+        style={BUTTON_STYLE}
+      >
+        <PrimaryIcon className="size-5 shrink-0" aria-hidden="true" />
+        {primary.label}
+      </TapLink>
+      {others.length ? (
+        <div className={cn("grid gap-2", oneColumn ? "grid-cols-1" : "grid-cols-3")}>
+          {others.map((action) => {
+            const Icon = ACTION_ICONS[action.id]!;
+            return (
+              <TapLink
+                key={action.id}
+                href={action.href}
+                kind={action.kind}
+                className={cn(
+                  "flex min-h-14 items-center justify-center gap-1.5 rounded-2xl border border-[var(--lp-border)] bg-[var(--lp-surface)] px-2 py-2 text-center text-xs font-semibold leading-tight",
+                  oneColumn ? "flex-row" : "flex-col",
+                )}
+              >
+                <Icon className="size-4 shrink-0" aria-hidden="true" />
+                <span className="break-words">{action.label}</span>
+              </TapLink>
+            );
+          })}
+        </div>
+      ) : null}
+    </nav>
+  );
+}
+
+function fontStack(fontFamily: PublicLinkInBioPageData["profile"]["fontFamily"]) {
+  // The phone's own fonts: nothing to download before the page can be read.
+  return fontFamily === "playfair" || fontFamily === "dm-serif"
+    ? "Georgia, 'Times New Roman', serif"
+    : "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+}
+
+/**
+ * The page a visitor sees. `live` is the part that may arrive later (offers and
+ * events); without it they are drawn from `data`.
+ */
+export function LinkInBioPublicPage({ data, live }: { data: PublicLinkInBioPageData; live?: ReactNode }) {
+  const { profile } = data;
+  const template = TEMPLATES[profile.template] ?? TEMPLATES.classic;
+  const name = profile.displayName ?? profile.slug;
+  const colours = pageColours(profile.theme?.primaryColor, profile.theme?.secondaryColor);
+  const social = socialLinks(profile);
+  const hero = template.heroStyle === "none" ? null : data.heroMedia;
+  const logo = data.logoMedia;
 
   return (
     <div
-      className="min-h-screen px-4 pb-12 pt-6 sm:px-6 sm:pt-8"
+      className="min-h-screen px-4 pb-8 pt-4"
       style={{
-        backgroundColor: primaryColor,
-        backgroundImage: `linear-gradient(180deg, color-mix(in srgb, ${secondaryColor} 22%, ${primaryColor}) 0%, ${primaryColor} 26%, color-mix(in srgb, ${primaryColor} 78%, #031712) 64%, #04140f 100%)`,
-        boxShadow: "inset 0 90px 140px rgba(255, 242, 203, 0.08), inset 0 -140px 180px rgba(0, 0, 0, 0.32)",
-        fontFamily: resolveFontFamily(data.profile.fontFamily),
+        "--lp-background": colours.background,
+        "--lp-text": colours.text,
+        "--lp-surface": colours.surface,
+        "--lp-border": colours.border,
+        "--lp-button": colours.button,
+        "--lp-button-text": colours.buttonText,
+        "--lp-accent": colours.accent,
+        backgroundColor: "var(--lp-background)",
+        color: "var(--lp-text)",
+        fontFamily: fontStack(profile.fontFamily),
         letterSpacing: 0,
-      }}
+      } as CSSProperties}
     >
-      <div className="relative">
-        {templateContent}
-        <footer className="mt-10 text-center text-[11px] text-[#f7ead0]/35">
-          Powered by{" "}
-          <a
-            href="https://orangejelly.co.uk"
-            target="_blank"
-            rel="noreferrer"
-            className="font-medium text-[#f7ead0]/55 transition hover:text-[#f7ead0]/80"
-          >
-            orangejelly.co.uk
-          </a>
-        </footer>
-      </div>
-      <LinkInBioRefreshTimer />
+      <main data-template={template.id} className="mx-auto flex w-full max-w-xl flex-col gap-6">
+        <header className="flex flex-col items-center gap-3 text-center">
+          {hero ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={hero.url}
+              alt={`${name}: venue picture`}
+              width={720}
+              height={template.heroStyle === "square" || hero.shape === "story" ? 720 : 405}
+              fetchPriority="high"
+              className={cn(
+                "w-full rounded-2xl bg-black/15 object-contain",
+                template.heroStyle === "square" ? "aspect-square max-h-80" : "aspect-video",
+              )}
+            />
+          ) : null}
+          {logo ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={logo.url} alt={`${name} logo`} width={320} height={160} fetchPriority="high" className="h-24 w-44 object-contain" />
+          ) : null}
+          <h1 className={logo ? "sr-only" : "text-2xl font-bold"}>{name}</h1>
+          {template.showBio && profile.bio ? <p className="max-w-md text-sm">{profile.bio}</p> : null}
+        </header>
+
+        <ActionButtons actions={pageActions(profile)} oneColumn={profile.theme?.quickActionLayout === "single"} />
+        <QuickLinks tiles={data.tiles} template={template} />
+
+        {live ?? (
+          <>
+            <CampaignsSection campaigns={data.campaigns} />
+            <EventsSection events={data.websiteEvents ?? []} websiteUrl={profile.websiteUrl} />
+          </>
+        )}
+
+        {social.length ? (
+          <nav aria-label="Find us online" className="flex flex-wrap justify-center gap-2">
+            {social.map((link) => {
+              const Icon = ACTION_ICONS[link.id]!;
+              return (
+                <TapLink
+                  key={link.id}
+                  href={link.href}
+                  kind={link.kind}
+                  id={link.kind === "social" ? link.id : undefined}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-2xl border border-[var(--lp-border)] bg-[var(--lp-surface)] px-4 text-sm font-semibold"
+                >
+                  <Icon className="size-4" aria-hidden="true" />
+                  {link.label}
+                </TapLink>
+              );
+            })}
+          </nav>
+        ) : null}
+      </main>
+      <footer className="mt-8 text-center text-xs">
+        <a
+          href="https://orangejelly.co.uk"
+          target="_blank"
+          rel="noopener"
+          className={cn(FOCUS, "inline-flex min-h-11 items-center px-3")}
+        >
+          Powered by orangejelly.co.uk
+        </a>
+      </footer>
     </div>
   );
 }

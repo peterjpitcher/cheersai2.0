@@ -89,6 +89,7 @@ export async function updateLinkInBioProfileSettings(formData: unknown) {
       primaryColor: parsed.theme.primaryColor,
       secondaryColor: parsed.theme.secondaryColor,
       quickActionLayout: parsed.theme.quickActionLayout,
+      primaryAction: parsed.theme.primaryAction,
     },
     phoneNumber: parsed.phoneNumber ?? null,
     whatsappNumber: parsed.whatsappNumber ?? null,

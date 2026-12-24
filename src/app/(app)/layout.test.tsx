@@ -21,7 +21,7 @@ vi.mock('@/lib/billing/entitlement-server', () => ({ ENTITLEMENT_MESSAGES: {}, g
 vi.mock('@/lib/supabase/service', () => ({ createServiceSupabaseClient: () => ({}) }));
 vi.mock('@/lib/auth/actions', () => ({ signOut: vi.fn() }));
 vi.mock('@/components/layout/app-shell', () => ({ AppShell: () => null }));
-vi.mock('@/components/providers/auth-provider', () => ({ AuthProvider: () => null }));
+vi.mock('@/components/providers/app-providers', () => ({ AppProviders: () => null }));
 vi.mock('@/features/connections/connection-toast', () => ({ ConnectionHealthToast: () => null }));
 
 const { default: AppLayout } = await import('@/app/(app)/layout');

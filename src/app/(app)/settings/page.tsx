@@ -6,6 +6,7 @@ import { PostingDefaultsForm } from "@/features/settings/posting-defaults-form";
 import { ManagementConnectionForm } from "@/features/settings/management-connection-form";
 import { LinkInBioSettingsSection } from "@/features/settings/link-in-bio";
 import { getLinkInBioProfileWithTiles } from "@/lib/link-in-bio/profile";
+import { getLinkPageStats } from "@/lib/link-in-bio/stats";
 import { listMediaAssets } from "@/lib/library/data";
 import { getManagementConnectionSummary } from "@/lib/management-app/data";
 import { getOwnerSettings } from "@/lib/settings/data";
@@ -31,7 +32,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
   // owners see or change its connection.
   const { features, role, supabase, accountId, user } = await requireAuthContext();
   const params = searchParams ? await searchParams : {};
-  const [settings, managementConnection, linkInBioData, mediaAssets, team, invitations, billing, signupSwitch] = await Promise.all([
+  const [settings, managementConnection, linkInBioData, mediaAssets, team, invitations, billing, signupSwitch, linkPageStats] = await Promise.all([
     getOwnerSettings(),
     features.managementImport && role === "owner" ? getManagementConnectionSummary() : Promise.resolve(null),
     getLinkInBioProfileWithTiles(),
@@ -52,6 +53,8 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
     }),
     // Never throws: unreadable counts as off.
     getSelfServeSignupSwitch(),
+    // Never throws: a failed read shows a note in the numbers panel.
+    getLinkPageStats(accountId),
   ]);
 
   // Owners' "Download my data" and "Ask us to close this venue" (spec section 5,
@@ -192,6 +195,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
           profile={linkInBioData.profile}
           tiles={linkInBioData.tiles}
           mediaAssets={mediaAssets}
+          stats={linkPageStats}
         />
       </div>
 
