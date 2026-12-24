@@ -40,8 +40,16 @@ import {
 import { extractCampaignTiming, getProximityLabel, getStoryBookingPrompt } from "./banner-label.ts";
 
 export interface PublishJobPayload {
-    leadWindowMinutes?: number;
     source?: string;
+}
+
+export interface PublishRunResult {
+    processed: number;
+    results?: Array<{ id: string; status: string; error?: unknown }>;
+    /** The due jobs could not be read, so nothing was sent. */
+    error?: unknown;
+    /** Smaller steps that failed; what was due has still been handled. */
+    warnings?: string[];
 }
 
 export interface PublishJobRow {
@@ -571,7 +579,8 @@ export function createDefaultConfig(): PublishWorkerConfig {
         retries: {
             maxAttempts: resolveMaxAttempts(readEnv("PUBLISH_MAX_ATTEMPTS")),
             backoffMinutes: parseBackoff(readEnv("PUBLISH_RETRY_MINUTES")) ?? [5, 15, 30],
-            storyGraceMinutes: Number(readEnv("STORY_GRACE_MINUTES") ?? 5),
+            // Ten minutes from the planned time, so a short outage does not lose a story.
+            storyGraceMinutes: Number(readEnv("STORY_GRACE_MINUTES") ?? 10),
             variantRetryDelaySeconds: Number(readEnv("VARIANT_RETRY_DELAY_SECONDS") ?? 45),
             maxVariantRetries: Number(readEnv("MAX_VARIANT_RETRIES") ?? 3),
         },
@@ -592,7 +601,7 @@ export class PublishQueueWorker {
         });
     }
 
-    async recoverStuckJobs(timeoutMinutes = 15) {
+    async recoverStuckJobs(timeoutMinutes = 15): Promise<string | void> {
         const timeoutMs = timeoutMinutes * 60 * 1000;
         const cutoff = new Date(Date.now() - timeoutMs).toISOString();
 
@@ -609,24 +618,25 @@ export class PublishQueueWorker {
 
         if (error) {
             console.error("[publish-queue] failed to recover stuck jobs", error);
+            return "Could not recover stuck jobs";
         } else if (recoveredJobs && recoveredJobs.length > 0) {
             console.info(`[publish-queue] recovered ${recoveredJobs.length} stuck jobs`);
         }
     }
 
-    async processDueJobs(leadWindowMinutes = 5, source = "unknown") {
-        const now = new Date();
-        const nowIso = now.toISOString();
-        await this.recordHeartbeat(source, nowIso);
-        await this.recoverStuckJobs();
+    async processDueJobs(source = "unknown"): Promise<PublishRunResult> {
+        // Only what is due by now is selected: nothing is sent before its planned time.
+        const nowIso = new Date().toISOString();
+        const warnings = [
+            await this.recoverStuckJobs(),
+            await this.ensureJobsForScheduledContent(nowIso, nowIso),
+        ].filter((warning): warning is string => typeof warning === "string");
 
-        const windowIso = new Date(now.getTime() + leadWindowMinutes * 60 * 1000).toISOString();
-        await this.ensureJobsForScheduledContent(windowIso, nowIso);
         const { data: jobs, error } = await this.supabase
             .from("publish_jobs")
             .select("id, content_item_id, variant_id, status, next_attempt_at, attempt, placement")
             .eq("status", "queued")
-            .lte("next_attempt_at", windowIso)
+            .lte("next_attempt_at", nowIso)
             .order("next_attempt_at", { ascending: true })
             .limit(20);
 
@@ -636,11 +646,11 @@ export class PublishQueueWorker {
         }
 
         if (!jobs?.length) {
-            return { processed: 0 };
+            return this.finishRun(source, warnings, { processed: 0 });
         }
 
         let processed = 0;
-        const results = [];
+        const results: NonNullable<PublishRunResult["results"]> = [];
 
         for (const job of jobs) {
             try {
@@ -653,7 +663,16 @@ export class PublishQueueWorker {
             }
         }
 
-        return { processed, results };
+        return this.finishRun(source, warnings, { processed, results });
+    }
+
+    /** The heartbeat means "a run succeeded", so it is written last and only for a clean run. */
+    private async finishRun(source: string, warnings: string[], result: PublishRunResult): Promise<PublishRunResult> {
+        if (warnings.length) {
+            return { ...result, warnings };
+        }
+        await this.recordHeartbeat(source, new Date().toISOString());
+        return result;
     }
 
     protected async recordHeartbeat(source: string, nowIso: string) {
@@ -674,7 +693,7 @@ export class PublishQueueWorker {
         }
     }
 
-    protected async ensureJobsForScheduledContent(windowIso: string, nowIso: string) {
+    protected async ensureJobsForScheduledContent(windowIso: string, nowIso: string): Promise<string | void> {
         const { data: scheduledContent, error } = await this.supabase
             .from("content_items")
             .select("id, account_id, platform, scheduled_for, placement")
@@ -689,7 +708,7 @@ export class PublishQueueWorker {
 
         if (error) {
             console.error("[publish-queue] failed to load scheduled content", error);
-            return;
+            return "Could not load scheduled content";
         }
 
         if (!scheduledContent?.length) {
@@ -719,7 +738,7 @@ export class PublishQueueWorker {
 
         if (existingError) {
             console.error("[publish-queue] failed to load existing publish jobs", existingError);
-            return;
+            return "Could not load existing publish jobs";
         }
 
         const existingJobs = (existingJobsRaw ?? []) as Array<{ content_item_id: string }>;
@@ -739,7 +758,7 @@ export class PublishQueueWorker {
 
         if (variantError) {
             console.error("[publish-queue] failed to load variants for scheduled content", variantError);
-            return;
+            return "Could not load variants for scheduled content";
         }
 
         const variantRows = (variantRowsRaw ?? []) as Array<{ id: string; content_item_id: string; updated_at: string | null }>;
@@ -781,6 +800,7 @@ export class PublishQueueWorker {
 
         if (insertError) {
             console.error("[publish-queue] failed to insert missing publish jobs", insertError);
+            return "Could not create missing publish jobs";
         } else {
             console.info(`[publish-queue] inserted ${jobRows.length} missing publish jobs`);
         }

@@ -10,8 +10,11 @@ import { transitionStatus } from '@/lib/publishing/state-machine';
 import { dispatchToQStash } from '@/lib/publishing/dispatch';
 import { verifyCronAuth } from '@/lib/security/cron-auth';
 import { createLogger } from '@/lib/logging';
+import { PUBLISH_QUEUE_VERSION } from '../../../../../supabase/functions/publish-queue/version';
 
 export const dynamic = 'force-dynamic';
+/** Longer than the function gateway's own 150 second limit, so its answer is always seen. */
+export const maxDuration = 180;
 
 const logger = createLogger('publish-scheduler');
 
@@ -19,6 +22,22 @@ interface ScheduledJobRow {
   id: string;
   content_item_id: string;
   idempotency_key: string;
+}
+
+/**
+ * The function is deployed apart from the app, so each run records which
+ * version answered and warns when it is not the one this build was made with.
+ */
+function logFunctionVersion(version: unknown): void {
+  const running = typeof version === 'string' ? version : 'not reported';
+  if (running === PUBLISH_QUEUE_VERSION) {
+    logger.info('Publish queue run', { version: running });
+    return;
+  }
+  logger.warn('publish-queue is not running the version this app expects', {
+    running,
+    expected: PUBLISH_QUEUE_VERSION,
+  });
 }
 
 async function isLegacyBridgeQueue(db: ReturnType<typeof createServiceSupabaseClient>): Promise<boolean> {
@@ -36,10 +55,7 @@ async function isLegacyBridgeQueue(db: ReturnType<typeof createServiceSupabaseCl
 
 async function invokeLegacyPublishQueue(db: ReturnType<typeof createServiceSupabaseClient>): Promise<NextResponse> {
   const { data, error } = await db.functions.invoke('publish-queue', {
-    body: {
-      leadWindowMinutes: 5,
-      source: 'vercel-publish-scheduler',
-    },
+    body: { source: 'vercel-publish-scheduler' },
   });
 
   if (error) {
@@ -47,7 +63,20 @@ async function invokeLegacyPublishQueue(db: ReturnType<typeof createServiceSupab
     return NextResponse.json({ error: 'Legacy publish queue failed', message: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ legacyBridge: true, ...(typeof data === 'object' && data ? data : {}) });
+  const result: Record<string, unknown> = typeof data === 'object' && data ? data : {};
+  logFunctionVersion(result.version);
+  const body = { legacyBridge: true, ...result };
+
+  // A 2xx answer can still carry a failure, so anything but a clean `ok` fails the cron run.
+  if (result.ok !== true || result.error) {
+    logger.error('Legacy publish queue reported a failure', new Error('publish-queue run failed'), {
+      error: result.error,
+      warnings: result.warnings,
+    });
+    return NextResponse.json(body, { status: 500 });
+  }
+
+  return NextResponse.json(body);
 }
 
 async function handle(request: Request): Promise<NextResponse> {
