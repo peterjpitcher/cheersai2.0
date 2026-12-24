@@ -84,6 +84,7 @@ export function ApproveDraftButton({ contentId, onApproved, onBeforeApprove, cha
       } catch {
         // A thrown server action reaches the browser as technical text: never show it.
         const message = "We could not approve this draft. Please try again.";
+        router.refresh();
         setError(message);
         toast.dismiss(optimisticToastId);
         toast.error("Approval failed", {

@@ -361,3 +361,14 @@ describe("a brand in payment grace", () => {
     await waitFor(() => expect(mockCheckAgain).toHaveBeenCalledWith({ accountId: BRAND }));
   });
 });
+
+describe("a refused Check again", () => {
+  it("asks for the screen again", async () => {
+    mockCheckAgain.mockResolvedValue({ success: false, error: "Could not check with Stripe." });
+    renderSection(NEW_BRAND, { checkoutReturn: "success" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+  });
+});

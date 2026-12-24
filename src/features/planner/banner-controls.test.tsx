@@ -200,3 +200,25 @@ describe("<BannerControls />", () => {
     expect(updatePlannerBannerConfigMock).not.toHaveBeenCalled();
   });
 });
+
+describe("<BannerControls /> a save that throws", () => {
+  afterEach(cleanup);
+
+  it("asks the caller to read the post again", async () => {
+    updatePlannerBannerConfigMock.mockRejectedValueOnce(new Error("lost"));
+    const onRefused = vi.fn();
+    render(
+      <BannerControls
+        contentItemId="content-1"
+        status="draft"
+        accountDefaults={accountDefaults}
+        overrides={defaultOverrides}
+        onRefused={onRefused}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("switch"));
+
+    await waitFor(() => expect(onRefused).toHaveBeenCalled());
+  });
+});

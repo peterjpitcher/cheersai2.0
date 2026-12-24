@@ -204,6 +204,7 @@ function DrawerContent({
               const restored = await restorePlannerContent({ contentId });
               if (restored && 'error' in restored && restored.error) {
                 toast.error('Could not restore post', { description: restored.error });
+                router.refresh();
                 return;
               }
               await queryClient.invalidateQueries({ queryKey: ['content-detail', contentId] });
@@ -212,6 +213,7 @@ function DrawerContent({
               // A thrown server action reaches the browser as technical text: never show it.
               const msg = 'Please try again.';
               toast.error('Could not restore post', { description: msg });
+              router.refresh();
             }
           });
 
@@ -229,6 +231,7 @@ function DrawerContent({
         // A thrown server action reaches the browser as technical text: never show it.
         const msg = 'Please try again.';
         toast.error('Could not delete post', { description: msg });
+        router.refresh();
       }
     });
   }, [confirm, content, contentId, onDeleted, queryClient, router, toast]);
@@ -251,6 +254,7 @@ function DrawerContent({
         // A thrown server action reaches the browser as technical text: never show it.
         const msg = 'Please try again.';
         toast.error('Could not archive failure', { description: msg });
+        router.refresh();
       }
     });
   }, [contentId, onDeleted, queryClient, router, toast]);

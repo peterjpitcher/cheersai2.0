@@ -85,7 +85,7 @@ describe("<PublishNowButton />", () => {
     await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith("Could not publish", {
       description: "Please try again.",
     }));
-    expect(mocks.refresh).not.toHaveBeenCalled();
+    expect(mocks.refresh).toHaveBeenCalled();
   });
 
   it("says when the post was moved to a later slot instead of going out now", async () => {

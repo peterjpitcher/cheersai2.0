@@ -100,6 +100,7 @@ export function PostSchedule({ contentId, scheduledFor, canEdit, timezone, chann
         // A thrown server action reaches the browser as technical text: never show it.
         setError("We could not update the time. Please try again.");
         toast.error("Could not update", { description: "Please try again." });
+        (onRefused ?? onSaved)();
       }
     });
   };

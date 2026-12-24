@@ -275,6 +275,23 @@ describe("<PostDrawer /> deleting", () => {
   });
 });
 
+describe("<PostDrawer /> a delete that throws", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("asks for the screen again", async () => {
+    deletePlannerContentMock.mockRejectedValue(new Error("lost"));
+    renderDrawer(makeContent({ status: "scheduled" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: /delete/i }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(routerRefresh).toHaveBeenCalled());
+  });
+});
+
 describe("<PostDrawer /> archiving a failure", () => {
   afterEach(() => {
     cleanup();

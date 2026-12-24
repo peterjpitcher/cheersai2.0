@@ -70,6 +70,7 @@ export function GoogleTimeForm({
       } catch {
         setError("Please try again.");
         toast.error("Could not change the time", { description: "Please try again." });
+        router.refresh();
       }
     });
   };

@@ -7,7 +7,8 @@ const revokeMembership = vi.fn(async () => ({ success: true }));
 const assignMembership = vi.fn(async (): Promise<{ success: boolean; notice?: string }> => ({ success: true }));
 const inviteUser = vi.fn();
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }), unstable_rethrow: () => {} }));
 vi.mock('@/app/(app)/admin/actions', () => ({
   archiveBrand: vi.fn(),
   assignMembership: (...args: unknown[]) => (assignMembership as (...a: unknown[]) => unknown)(...args),
@@ -89,5 +90,17 @@ describe('what an add or invite has to say', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send invite' }));
 
     expect(await screen.findByText('Invite sent. They keep the role they had.')).toBeTruthy();
+  });
+});
+
+describe('a change that fails', () => {
+  it('asks for the screen again when the call throws', async () => {
+    refresh.mockClear();
+    inviteUser.mockRejectedValueOnce(new Error('lost'));
+    render(<AdminClient brands={[]} users={[]} ingestEndpoint="https://example.test/ingest" />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send invite' }));
+
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
   });
 });

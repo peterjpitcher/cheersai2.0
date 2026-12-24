@@ -138,6 +138,7 @@ export function PostPanel({ detail, variant, brandName, timezone, onChanged, onD
         const message = "We could not save the post copy. Please try again.";
         setCopyError(message);
         toast.error("Save failed", { description: message });
+        refused();
       }
     });
   };

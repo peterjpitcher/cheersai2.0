@@ -107,6 +107,7 @@ export function PublishNowButton({
         // A thrown server action reaches the browser as technical text: never show it.
         const message = "Please try again.";
         toast.error("Could not publish", { description: message });
+        router.refresh();
       }
     });
   };
@@ -146,6 +147,7 @@ export function CancelPostButton({ contentId }: CancelPostButtonProps): React.JS
       const restored = await restorePlannerContent({ contentId });
       if (restored && "error" in restored && restored.error) {
         toast.error("Could not restore post", { description: restored.error });
+        router.refresh();
         return;
       }
       toast.success("Post restored", { description: restored?.notice ?? "The post is back in your planner." });
@@ -153,6 +155,7 @@ export function CancelPostButton({ contentId }: CancelPostButtonProps): React.JS
       // A thrown server action reaches the browser as technical text: never show it.
       const message = "Please try again.";
       toast.error("Could not restore post", { description: message });
+      router.refresh();
     }
   };
 
@@ -183,6 +186,7 @@ export function CancelPostButton({ contentId }: CancelPostButtonProps): React.JS
         // A thrown server action reaches the browser as technical text: never show it.
         const message = "Please try again.";
         toast.error("Could not cancel post", { description: message });
+        router.refresh();
       }
     });
   };
@@ -241,6 +245,7 @@ export function RetrySendButton({
         onSettled?.();
       } catch {
         toast.error("Could not retry", { description: "Please try again." });
+        router.refresh();
       }
     });
   };

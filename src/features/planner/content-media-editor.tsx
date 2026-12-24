@@ -172,6 +172,8 @@ export function PlannerContentMediaEditor({
         toast.error("Media update failed", {
           description: message,
         });
+        onRefused?.();
+        if (!onRefused) router.refresh();
       }
     });
   };

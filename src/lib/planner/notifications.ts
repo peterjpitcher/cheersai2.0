@@ -313,13 +313,12 @@ export async function getUnreadNotificationCount(): Promise<number> {
 
     if (error) {
       if (isSchemaMissingError(error)) return 0;
-      console.error("[notifications] getUnreadNotificationCount error:", error.message);
-      return 0;
+      throw error;
     }
     return count ?? 0;
   } catch (error) {
     if (isSchemaMissingError(error)) return 0;
     console.error("[notifications] getUnreadNotificationCount unexpected error:", error);
-    return 0;
+    throw error;
   }
 }

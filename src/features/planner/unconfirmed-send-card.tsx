@@ -50,6 +50,7 @@ export function UnconfirmedSendCard({ contentId, platform, canSend }: Unconfirme
         toast.success(DONE[choice]);
       } catch {
         toast.error('Not saved', { description: 'Please try again.' });
+        router.refresh();
       }
     });
   };

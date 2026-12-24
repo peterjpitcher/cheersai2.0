@@ -41,6 +41,20 @@ const INPUT =
 const BTN =
   'rounded-md px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
+/** A call that throws redraws nothing, and may have done part of its work. */
+function useAdminAction() {
+  const router = useRouter();
+  const action = useAction();
+  const run = (task: () => Promise<void>) =>
+    action.run(() =>
+      task().catch((error: unknown) => {
+        router.refresh();
+        throw error;
+      }),
+    );
+  return { pending: action.pending, run };
+}
+
 function Feedback({ error, ok }: { error?: string; ok?: string }) {
   if (error) return <p className="mt-2 text-sm" style={{ color: 'var(--c-danger, #b91c1c)' }}>{error}</p>;
   if (ok) return <p className="mt-2 text-sm" style={{ color: 'var(--c-orange)' }}>{ok}</p>;
@@ -66,7 +80,7 @@ function RoleSelect({ value, onChange, label }: { value: BrandRole; onChange: (r
 
 function CreateBrandForm() {
   const router = useRouter();
-  const { pending: isPending, run: start } = useAction();
+  const { pending: isPending, run: start } = useAdminAction();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
@@ -106,7 +120,7 @@ function CreateBrandForm() {
 
 function InviteForm({ brands }: { brands: AdminBrand[] }) {
   const router = useRouter();
-  const { pending: isPending, run: start } = useAction();
+  const { pending: isPending, run: start } = useAdminAction();
   const [email, setEmail] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [role, setRole] = useState<BrandRole>('member');
@@ -180,7 +194,7 @@ function formatUkDate(iso: string | null): string {
 
 function BillingCard({ brands }: { brands: AdminBrand[] }) {
   const router = useRouter();
-  const { pending: isPending, run: start } = useAction();
+  const { pending: isPending, run: start } = useAdminAction();
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
   const active = brands.filter((b) => !b.archivedAt);
 
@@ -282,7 +296,7 @@ function BillingCard({ brands }: { brands: AdminBrand[] }) {
 
 function OffboardingCard({ brands }: { brands: AdminBrand[] }) {
   const router = useRouter();
-  const { pending: isPending, run: start } = useAction();
+  const { pending: isPending, run: start } = useAdminAction();
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
   const [accountId, setAccountId] = useState('');
   const [typedName, setTypedName] = useState('');
@@ -402,7 +416,7 @@ function OffboardingCard({ brands }: { brands: AdminBrand[] }) {
 
 function BrandFeaturesCard({ brands }: { brands: AdminBrand[] }) {
   const router = useRouter();
-  const { pending: isPending, run: start } = useAction();
+  const { pending: isPending, run: start } = useAdminAction();
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
   const active = brands.filter((b) => !b.archivedAt);
   const features = Object.keys(FEATURE_LABELS) as BrandFeature[];
@@ -463,7 +477,8 @@ function BrandFeaturesCard({ brands }: { brands: AdminBrand[] }) {
 }
 
 function BookingKeysCard({ brands, ingestEndpoint }: { brands: AdminBrand[]; ingestEndpoint: string }) {
-  const { pending: isPending, run: start } = useAction();
+  const router = useRouter();
+  const { pending: isPending, run: start } = useAdminAction();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<{ accountId: string; key: string } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -488,6 +503,7 @@ function BookingKeysCard({ brands, ingestEndpoint }: { brands: AdminBrand[]; ing
         setCopied(false);
       } else {
         setMsg({ error: r.error ?? 'Could not generate key.' });
+        router.refresh();
       }
     });
   }
@@ -506,6 +522,7 @@ function BookingKeysCard({ brands, ingestEndpoint }: { brands: AdminBrand[]; ing
         setMsg({ ok: 'Booking ingestion disabled.' });
       } else {
         setMsg({ error: r.error ?? 'Could not disable.' });
+        router.refresh();
       }
     });
   }
@@ -599,7 +616,7 @@ function BookingKeysCard({ brands, ingestEndpoint }: { brands: AdminBrand[]; ing
 
 function UserRow({ user, brands }: { user: AdminUser; brands: AdminBrand[] }) {
   const router = useRouter();
-  const { pending: isPending, run: start } = useAction();
+  const { pending: isPending, run: start } = useAdminAction();
   const [assignTo, setAssignTo] = useState('');
   const [linkMsg, setLinkMsg] = useState<{ error?: string; ok?: string }>({});
   const [role, setRole] = useState<BrandRole>('member');

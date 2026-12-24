@@ -158,6 +158,7 @@ describe("<GoogleVersionSection />", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
     await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith("Could not try again", { description: "Please try again." }));
+    expect(mocks.refresh).toHaveBeenCalled();
   });
 
   it("offers Release on a held version, but only once the wording is saved", async () => {

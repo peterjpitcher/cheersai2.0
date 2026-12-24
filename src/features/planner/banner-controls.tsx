@@ -110,6 +110,7 @@ export function BannerControls({
       }
     } catch {
       toast.error("Failed to save banner settings.");
+      (onRefused ?? onChanged)?.();
       setLocalOverrides(previous);
       onUpdate?.(bannerConfigResolver(accountDefaults, previous));
     } finally {

@@ -55,7 +55,7 @@ describe('the "Did this post go out?" card', () => {
   it.each([
     ['refuses', () => answerUnconfirmedSend.mockResolvedValue({ error: 'That did not save. Please try again.' })],
     ['throws', () => answerUnconfirmedSend.mockRejectedValue(new Error('boom'))],
-  ])('shows an error when the answer %s', async (name, arrange) => {
+  ])('shows an error when the answer %s', async (_name, arrange) => {
     arrange();
     render(<UnconfirmedSendCard contentId="content-1" platform="facebook" canSend />);
 
@@ -63,8 +63,8 @@ describe('the "Did this post go out?" card', () => {
 
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(toast.success).not.toHaveBeenCalled();
-    // A refusal means the card may be out of date.
-    expect(refresh).toHaveBeenCalledTimes(name === 'refuses' ? 1 : 0);
+    // Either way the card may be out of date.
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it('does not offer to send what was already accepted', () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useTransition } from "react";
+import { useRouter } from "next/navigation";
 
 import { deletePlannerContent, restorePlannerContent } from "@/app/(app)/planner/actions";
 import { useToast } from "@/components/providers/toast-provider";
@@ -15,6 +16,7 @@ interface DeleteContentButtonProps {
 
 export function DeleteContentButton({ contentId, className, noun = "post" }: DeleteContentButtonProps) {
   const Noun = noun === "draft" ? "Draft" : "Post";
+  const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
   const { confirm, confirmDialog } = useConfirm();
@@ -35,6 +37,7 @@ export function DeleteContentButton({ contentId, className, noun = "post" }: Del
         const result = await deletePlannerContent({ contentId });
         if ("error" in result) {
           toast.error(`Could not delete ${noun}`, { description: result.error });
+          router.refresh();
           return;
         }
         const handleUndo = () =>
@@ -43,6 +46,7 @@ export function DeleteContentButton({ contentId, className, noun = "post" }: Del
               const restored = await restorePlannerContent({ contentId });
               if (restored && "error" in restored && restored.error) {
                 toast.error(`Could not restore ${noun}`, { description: restored.error });
+                router.refresh();
                 return;
               }
               toast.success(`${Noun} restored`, { description: restored?.notice ?? `The ${noun} is back.` });
@@ -50,6 +54,7 @@ export function DeleteContentButton({ contentId, className, noun = "post" }: Del
               // A thrown server action reaches the browser as technical text: never show it.
               const message = "Please try again.";
               toast.error(`Could not restore ${noun}`, { description: message });
+              router.refresh();
             }
           });
 
@@ -65,6 +70,7 @@ export function DeleteContentButton({ contentId, className, noun = "post" }: Del
         // A thrown server action reaches the browser as technical text: never show it.
         const message = "Please try again.";
         toast.error(`Could not delete ${noun}`, { description: message });
+        router.refresh();
       }
     });
   };

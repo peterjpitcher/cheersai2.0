@@ -6,6 +6,7 @@ const restorePlannerContent = vi.hoisted(() => vi.fn());
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 
 vi.mock('@/app/(app)/planner/actions', () => ({ restorePlannerContent }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('@/components/providers/toast-provider', () => ({ useToast: () => toast }));
 
 import { RestoreContentButton } from '@/features/planner/restore-content-button';
