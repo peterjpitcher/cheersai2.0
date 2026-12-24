@@ -11,7 +11,7 @@ vi.mock('@/lib/meta/ad-account-tokens', () => ({
 }));
 
 vi.mock('@/lib/auth/server', () => ({
-  requireAuthContext: vi.fn().mockResolvedValue({ features: { paidAds: true, tournaments: true, managementImport: true, googlePosts: false }, accountId: 'account-123' }),
+  requireAuthContext: vi.fn().mockResolvedValue({ features: { paidAds: true, tournaments: true, managementImport: true, googlePosts: false }, accountId: 'account-123', role: 'owner' }),
 }));
 
 vi.mock('@/lib/supabase/service', () => ({
@@ -43,6 +43,28 @@ vi.mock('@/lib/management-app/client', () => ({
     constructor(public code: string, message: string, public status?: number) { super(message); }
   },
 }));
+
+// The lock, checked writes, stop-and-read-back and spend confirmation are covered in
+// tests/lib/campaigns/publish-safety.test.ts, against a database that applies filters.
+vi.mock('@/lib/billing/entitlement-server', () => ({
+  assertEntitled: vi.fn(),
+  EntitlementError: class EntitlementError extends Error {},
+}));
+vi.mock('@/lib/campaigns/publish-lock', () => ({
+  claimPublish: async () => '2026-01-01T00:00:00.000Z',
+  releasePublish: async () => undefined,
+}));
+vi.mock('@/lib/campaigns/writes', () => ({ mustWrite: async () => undefined }));
+vi.mock('@/lib/campaigns/spend', () => ({ spendMatches: () => true }));
+vi.mock('@/lib/campaigns/meta-state', async () => {
+  const marketing = await import('@/lib/meta/marketing');
+  return {
+    stopOnMeta: async (id: string, token: string) => {
+      await marketing.pauseMetaObject(id, token);
+      return { stopped: true, gone: false };
+    },
+  };
+});
 
 vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
@@ -77,14 +99,14 @@ const mockSupabase = {
 
 // Make update/eq chainable
 mockUpdate.mockReturnValue({ eq: mockEq });
-mockEq.mockReturnValue({ eq: mockEq, single: mockSingle, maybeSingle: mockMaybeSingle, data: [] });
+mockEq.mockReturnValue({ eq: mockEq, select: vi.fn().mockReturnThis(), single: mockSingle, maybeSingle: mockMaybeSingle, data: [] });
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(createServiceSupabaseClient).mockReturnValue(mockSupabase as unknown as ReturnType<typeof createServiceSupabaseClient>);
   // Reset chains
   mockUpdate.mockReturnValue({ eq: mockEq });
-  mockEq.mockReturnValue({ eq: mockEq, single: mockSingle, maybeSingle: mockMaybeSingle, data: [] });
+  mockEq.mockReturnValue({ eq: mockEq, select: vi.fn().mockReturnThis(), single: mockSingle, maybeSingle: mockMaybeSingle, data: [] });
   mockMaybeSingle.mockResolvedValue({ data: null });
   vi.mocked(getManagementConnectionConfig).mockResolvedValue({
     baseUrl: 'https://management.example.com',
@@ -130,6 +152,7 @@ describe('publishCampaign', () => {
         account_id: 'account-123',
         name: 'Test',
         objective: 'OUTCOME_LEADS',
+        status: 'DRAFT',
         special_ad_category: 'NONE',
         budget_type: 'DAILY',
         budget_amount: 10,
@@ -155,6 +178,7 @@ describe('publishCampaign', () => {
         account_id: 'account-123',
         name: 'Test',
         objective: 'OUTCOME_LEADS',
+        status: 'DRAFT',
         special_ad_category: 'NONE',
         budget_type: 'DAILY',
         budget_amount: 10,
@@ -181,6 +205,7 @@ describe('publishCampaign', () => {
     });
     mockEq.mockReturnValue({
       eq: mockEq,
+      select: vi.fn().mockReturnThis(),
       single: mockSingle,
       maybeSingle: mockMaybeSingle,
       data: [
@@ -242,6 +267,7 @@ describe('publishCampaign', () => {
         meta_campaign_id: null,
         name: 'Quiz Night',
         objective: 'OUTCOME_TRAFFIC',
+        status: 'DRAFT',
         special_ad_category: 'NONE',
         budget_type: 'LIFETIME',
         budget_amount: 30,
@@ -275,6 +301,7 @@ describe('publishCampaign', () => {
     });
     mockEq.mockReturnValue({
       eq: mockEq,
+      select: vi.fn().mockReturnThis(),
       single: mockSingle,
       maybeSingle: mockMaybeSingle,
       data: [
@@ -339,6 +366,7 @@ describe('publishCampaign', () => {
         meta_campaign_id: null,
         name: 'Quiz Night',
         objective: 'OUTCOME_TRAFFIC',
+        status: 'DRAFT',
         special_ad_category: 'NONE',
         budget_type: 'LIFETIME',
         budget_amount: 30,
@@ -372,6 +400,7 @@ describe('publishCampaign', () => {
     });
     mockEq.mockReturnValue({
       eq: mockEq,
+      select: vi.fn().mockReturnThis(),
       single: mockSingle,
       maybeSingle: mockMaybeSingle,
       data: [
@@ -415,6 +444,7 @@ describe('publishCampaign', () => {
         account_id: 'account-123',
         name: 'Test',
         objective: 'OUTCOME_TRAFFIC',
+        status: 'DRAFT',
         special_ad_category: 'NONE',
         budget_type: 'LIFETIME',
         budget_amount: 100,
@@ -438,6 +468,7 @@ describe('publishCampaign', () => {
     });
     mockEq.mockReturnValue({
       eq: mockEq,
+      select: vi.fn().mockReturnThis(),
       single: mockSingle,
       maybeSingle: mockMaybeSingle,
       data: [
@@ -506,6 +537,7 @@ describe('publishCampaign', () => {
         account_id: 'account-123',
         name: 'Test',
         objective: 'OUTCOME_TRAFFIC',
+        status: 'DRAFT',
         special_ad_category: 'NONE',
         budget_type: 'LIFETIME',
         budget_amount: 100,
@@ -533,6 +565,7 @@ describe('publishCampaign', () => {
     });
     mockEq.mockReturnValue({
       eq: mockEq,
+      select: vi.fn().mockReturnThis(),
       single: mockSingle,
       maybeSingle: mockMaybeSingle,
       data: [
@@ -603,6 +636,7 @@ describe('publishCampaign', () => {
         account_id: 'account-123',
         name: 'Test',
         objective: 'OUTCOME_TRAFFIC',
+        status: 'DRAFT',
         special_ad_category: 'NONE',
         budget_type: 'LIFETIME',
         budget_amount: 30,
@@ -628,6 +662,7 @@ describe('publishCampaign', () => {
     });
     mockEq.mockReturnValue({
       eq: mockEq,
+      select: vi.fn().mockReturnThis(),
       single: mockSingle,
       maybeSingle: mockMaybeSingle,
       data: [
@@ -696,6 +731,7 @@ describe('publishCampaign', () => {
         account_id: 'account-123',
         name: 'Test',
         objective: 'OUTCOME_TRAFFIC',
+        status: 'DRAFT',
         special_ad_category: 'NONE',
         budget_type: 'LIFETIME',
         budget_amount: 30,
@@ -721,6 +757,7 @@ describe('publishCampaign', () => {
     });
     mockEq.mockReturnValue({
       eq: mockEq,
+      select: vi.fn().mockReturnThis(),
       single: mockSingle,
       maybeSingle: mockMaybeSingle,
       data: [
@@ -767,6 +804,7 @@ describe('publishCampaign', () => {
         account_id: 'account-123',
         name: 'Test',
         objective: 'OUTCOME_TRAFFIC',
+        status: 'DRAFT',
         special_ad_category: 'NONE',
         budget_type: 'LIFETIME',
         budget_amount: 40,
@@ -788,6 +826,7 @@ describe('publishCampaign', () => {
     mockMaybeSingle.mockResolvedValueOnce({ data: { venue_location: 'Leatherhead' } });
     mockEq.mockReturnValue({
       eq: mockEq,
+      select: vi.fn().mockReturnThis(),
       single: mockSingle,
       maybeSingle: mockMaybeSingle,
       data: ['Run-up', 'Day Before', 'Day Of'].map((phase, index) => ({
@@ -853,6 +892,7 @@ describe('publishCampaign', () => {
         account_id: 'account-123',
         name: 'Test',
         objective: 'OUTCOME_TRAFFIC',
+        status: 'DRAFT',
         special_ad_category: 'NONE',
         budget_type: 'DAILY',
         budget_amount: 10,
@@ -874,6 +914,7 @@ describe('publishCampaign', () => {
     mockMaybeSingle.mockResolvedValueOnce({ data: { venue_location: 'Leatherhead' } });
     mockEq.mockReturnValue({
       eq: mockEq,
+      select: vi.fn().mockReturnThis(),
       single: mockSingle,
       maybeSingle: mockMaybeSingle,
       data: ['Warm-up', 'Closeout'].map((phase, index) => ({
@@ -931,6 +972,7 @@ describe('publishCampaign', () => {
         account_id: 'account-123',
         name: 'Test',
         objective: 'OUTCOME_TRAFFIC',
+        status: 'DRAFT',
         special_ad_category: 'NONE',
         budget_type: 'DAILY',
         budget_amount: 10,
@@ -952,6 +994,7 @@ describe('publishCampaign', () => {
     mockMaybeSingle.mockResolvedValueOnce({ data: { venue_location: 'Leatherhead' } });
     mockEq.mockReturnValue({
       eq: mockEq,
+      select: vi.fn().mockReturnThis(),
       single: mockSingle,
       maybeSingle: mockMaybeSingle,
       data: ['Warm-up', 'Closeout'].map((phase, index) => ({
@@ -1007,6 +1050,7 @@ describe('publishCampaign', () => {
         account_id: 'account-123',
         name: 'Test',
         objective: 'OUTCOME_TRAFFIC',
+        status: 'DRAFT',
         special_ad_category: 'NONE',
         budget_type: 'LIFETIME',
         budget_amount: 40,
@@ -1028,6 +1072,7 @@ describe('publishCampaign', () => {
     mockMaybeSingle.mockResolvedValueOnce({ data: null });
     mockEq.mockReturnValue({
       eq: mockEq,
+      select: vi.fn().mockReturnThis(),
       single: mockSingle,
       maybeSingle: mockMaybeSingle,
       data: [
@@ -1072,6 +1117,7 @@ describe('publishCampaign', () => {
         account_id: 'account-123',
         name: 'Test',
         objective: 'OUTCOME_TRAFFIC',
+        status: 'DRAFT',
         special_ad_category: 'NONE',
         budget_type: 'LIFETIME',
         budget_amount: 40,
@@ -1093,6 +1139,7 @@ describe('publishCampaign', () => {
     mockMaybeSingle.mockResolvedValueOnce({ data: { venue_location: 'Surrey' } });
     mockEq.mockReturnValue({
       eq: mockEq,
+      select: vi.fn().mockReturnThis(),
       single: mockSingle,
       maybeSingle: mockMaybeSingle,
       data: [
@@ -1139,6 +1186,7 @@ describe('publishCampaign', () => {
         account_id: 'account-123',
         name: 'Test',
         objective: 'OUTCOME_LEADS',
+        status: 'DRAFT',
         special_ad_category: 'NONE',
         budget_type: 'DAILY',
         budget_amount: 10,
@@ -1159,6 +1207,7 @@ describe('publishCampaign', () => {
     });
     mockEq.mockReturnValue({
       eq: mockEq,
+      select: vi.fn().mockReturnThis(),
       single: mockSingle,
       maybeSingle: mockMaybeSingle,
       data: [
@@ -1211,6 +1260,7 @@ describe('publishCampaign', () => {
         account_id: 'account-123',
         name: 'Test',
         objective: 'OUTCOME_TRAFFIC',
+        status: 'DRAFT',
         special_ad_category: 'NONE',
         budget_type: 'DAILY',
         budget_amount: 10,
@@ -1238,8 +1288,9 @@ describe('publishCampaign', () => {
 
 describe('pauseCampaign', () => {
   it('should return error if campaign has no meta_campaign_id', async () => {
-    mockSingle.mockResolvedValueOnce({
-      data: { meta_campaign_id: null, account_id: 'account-123' },
+    mockEq.mockReturnValue({
+      eq: mockEq,
+      is: vi.fn(() => ({ maybeSingle: vi.fn().mockResolvedValue({ data: { meta_campaign_id: null }, error: null }) })),
     });
     const result = await pauseCampaign('campaign-123');
     expect(result.error).toBeDefined();

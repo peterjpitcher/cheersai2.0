@@ -8,6 +8,7 @@ import { toLoggableError } from '@/lib/logging/to-error';
 const logger = createLogger('sync-meta-campaigns');
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
 
 async function handle(request: Request) {
   const auth = verifyCronAuth(request);
@@ -17,12 +18,17 @@ async function handle(request: Request) {
 
   const supabase = createServiceSupabaseClient();
 
-  // Fetch all active/paused campaigns that have been published (have meta_campaign_id)
-  const { data: published } = await supabase
+  // Fetch the published campaigns that are on, paused or need checking. Removed ones are
+  // left out.
+  const { data: published, error: publishedError } = await supabase
     .from('meta_campaigns')
     .select('id, account_id')
+    .is('archived_at', null)
     .not('meta_campaign_id', 'is', null)
-    .in('status', ['ACTIVE', 'PAUSED']);
+    .in('status', ['ACTIVE', 'PAUSED', 'NEEDS_ATTENTION']);
+  if (publishedError) {
+    return NextResponse.json({ error: `meta_campaigns lookup failed: ${publishedError.message}` }, { status: 500 });
+  }
 
   // Offboarded brands have had their ads token deleted on purpose, so their
   // campaigns cannot sync; skip them rather than log a failure every day.
@@ -56,11 +62,13 @@ async function handle(request: Request) {
   }
 
   let synced = 0;
+  let failedObjects = 0;
   const failedCampaignIds: string[] = [];
 
   for (const campaign of campaigns) {
     try {
-      await syncMetaCampaignPerformance(campaign.id, { supabase });
+      const result = await syncMetaCampaignPerformance(campaign.id, { supabase });
+      failedObjects += result?.failed ?? 0;
       synced++;
     } catch (err) {
       logger.error(`Failed for campaign ${campaign.id}`, toLoggableError(err));
@@ -73,7 +81,7 @@ async function handle(request: Request) {
   // scheduler/monitor sees a broken run instead of an implicit 200.
   const allFailed = synced === 0 && failedCampaignIds.length > 0;
   return NextResponse.json(
-    { synced, failed: failedCampaignIds.length, failedCampaignIds },
+    { synced, failed: failedCampaignIds.length, failedCampaignIds, failedObjects },
     { status: allFailed ? 500 : 200 },
   );
 }

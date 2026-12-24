@@ -17,11 +17,13 @@ const ASSET_B = '22222222-2222-4222-8222-222222222222';
 const context = () => ({
   accountId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   user: { id: 'user-a' },
+  role: 'owner',
   features: { paidAds: true },
 });
 
 vi.mock('@/lib/auth/server', () => ({ requireAuthContext: async () => context() }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceSupabaseClient: () => state.db.client }));
+vi.mock('@/lib/billing/entitlement-server', () => ({ assertEntitled: vi.fn(), EntitlementError: class extends Error {} }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/publishing/audit', () => ({ logPublishAuditEvent: vi.fn() }));
 vi.mock('@/lib/meta/ad-account-tokens', () => ({
@@ -263,9 +265,11 @@ describe('publishing a campaign', () => {
           campaign_kind: 'evergreen',
           start_date: '2027-04-01',
           end_date: '2027-04-10',
+          status: 'DRAFT',
           destination_url: 'https://vip-club.uk/ma123',
         },
       ],
+      ads: [{ id: 'ad-1', adset_id: 'adset-1' }],
       ad_sets: [
         {
           ...adSetFor([{ ...adFor(assetId), id: 'ad-1', utm_content_key: 'lunch-1' }]),
@@ -277,7 +281,7 @@ describe('publishing a campaign', () => {
       ],
     });
     const { publishCampaign } = await import('@/app/(app)/campaigns/[id]/actions');
-    return publishCampaign('campaign-1');
+    return publishCampaign('campaign-1', { budgetType: 'DAILY', budgetAmount: 10, startDate: '2027-04-01', endDate: '2027-04-10' });
   };
 
   it("sends the brand's own image to Meta", async () => {

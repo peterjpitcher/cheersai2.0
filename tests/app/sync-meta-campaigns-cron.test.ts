@@ -23,6 +23,7 @@ vi.mock('@/lib/supabase/service', () => ({
       if (table === 'meta_campaigns') {
         const query = {
           select: () => query,
+          is: () => query,
           not: () => query,
           in: async () => ({
             data: [
@@ -62,7 +63,7 @@ describe('sync-meta-campaigns cron', () => {
     const response = await GET(new Request('https://example.test/api/cron/sync-meta-campaigns'));
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ synced: 1, failed: 0, failedCampaignIds: [] });
+    expect(await response.json()).toEqual({ synced: 1, failed: 0, failedObjects: 0, failedCampaignIds: [] });
     expect(mocks.syncMetaCampaignPerformance).toHaveBeenCalledTimes(1);
     expect(mocks.syncMetaCampaignPerformance).toHaveBeenCalledWith('camp-live', expect.anything());
   });
@@ -70,7 +71,7 @@ describe('sync-meta-campaigns cron', () => {
   it("skips a brand that disconnected Meta Ads, so its campaigns do not fail every day", async () => {
     const response = await GET(new Request('https://example.test/api/cron/sync-meta-campaigns'));
 
-    expect(await response.json()).toEqual({ synced: 1, failed: 0, failedCampaignIds: [] });
+    expect(await response.json()).toEqual({ synced: 1, failed: 0, failedObjects: 0, failedCampaignIds: [] });
     expect(mocks.syncMetaCampaignPerformance).not.toHaveBeenCalledWith('camp-disconnected', expect.anything());
   });
 

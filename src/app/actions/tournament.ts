@@ -7,6 +7,7 @@ import { actionFailure } from '@/lib/actions/result';
 import { requireFeatureContext } from '@/lib/auth/features';
 import { OwnerError } from '@/lib/errors/owner-message';
 import { mustRead } from '@/lib/supabase/read';
+import { assertEntitled } from '@/lib/billing/entitlement-server';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { MEDIA_BUCKET } from '@/lib/constants';
 import {
@@ -105,6 +106,7 @@ export async function createTournament(
   try {
     const parsed = tournamentCreateSchema.parse(input);
     const { supabase, accountId } = await requireFeatureContext('tournaments');
+    await assertEntitled({ supabase, accountId }, 'create');
 
     const nowIso = new Date().toISOString();
 
@@ -153,6 +155,7 @@ export async function updateTournament(
   try {
     const parsed = tournamentUpdateSchema.parse(input);
     const { supabase, accountId } = await requireFeatureContext('tournaments');
+    await assertEntitled({ supabase, accountId }, 'create');
 
     const tournament = await getTournamentById(supabase, tournamentId, accountId);
     if (!tournament) return { success: false, error: 'Tournament not found' };
@@ -233,6 +236,7 @@ export async function createFixture(
   try {
     const parsed = fixtureCreateSchema.parse(input);
     const { supabase, accountId } = await requireFeatureContext('tournaments');
+    await assertEntitled({ supabase, accountId }, 'create');
 
     const tournament = await getTournamentById(supabase, tournamentId, accountId);
     if (!tournament) return { success: false, error: 'Tournament not found' };
@@ -349,6 +353,7 @@ export async function updateFixture(
   try {
     const parsed = fixtureUpdateSchema.parse(input);
     const { supabase, accountId } = await requireFeatureContext('tournaments');
+    await assertEntitled({ supabase, accountId }, 'create');
 
     const tournament = await getTournamentById(supabase, tournamentId, accountId);
     if (!tournament) return { success: false, error: 'Tournament not found' };
@@ -417,6 +422,7 @@ export async function saveAndGenerateFixture(
   try {
     const parsed = fixtureUpdateSchema.parse(input);
     const { supabase, accountId } = await requireFeatureContext('tournaments');
+    await assertEntitled({ supabase, accountId }, 'create');
 
     const tournament = await getTournamentById(supabase, tournamentId, accountId);
     if (!tournament) return { success: false, error: 'Tournament not found' };
@@ -535,6 +541,7 @@ export async function bulkGenerateAction(
 
   try {
     const { supabase, accountId } = await requireFeatureContext('tournaments');
+    await assertEntitled({ supabase, accountId }, 'create');
     tournamentDebug('action.bulk-generate.auth-ok', {
       tournamentId: redactId(tournamentId),
       accountId: redactId(accountId),
@@ -615,6 +622,7 @@ export async function publishNowFixture(
 ): Promise<{ success: boolean; error?: string; enqueuedCount?: number }> {
   try {
     const { supabase, accountId } = await requireFeatureContext('tournaments');
+    await assertEntitled({ supabase, accountId }, 'publish');
 
     const tournament = await getTournamentById(supabase, tournamentId, accountId);
     if (!tournament) return { success: false, error: 'Tournament not found' };
@@ -1083,6 +1091,7 @@ export async function importFixtures(
 ): Promise<{ success: boolean; imported: number; skipped: number; errors: ImportError[] }> {
   try {
     const { supabase, accountId } = await requireFeatureContext('tournaments');
+    await assertEntitled({ supabase, accountId }, 'create');
 
     const tournament = await getTournamentById(supabase, tournamentId, accountId);
     if (!tournament) return { success: false, imported: 0, skipped: 0, errors: [{ row: 0, error: 'Tournament not found' }] };

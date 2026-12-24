@@ -17,7 +17,7 @@ vi.mock('@/lib/meta/ad-account-tokens', () => ({
 // ---------------------------------------------------------------------------
 
 vi.mock('@/lib/auth/server', () => ({
-  requireAuthContext: vi.fn().mockResolvedValue({ features: { paidAds: true, tournaments: true, managementImport: true, googlePosts: false }, accountId: 'account-123' }),
+  requireAuthContext: vi.fn().mockResolvedValue({ features: { paidAds: true, tournaments: true, managementImport: true, googlePosts: false }, accountId: 'account-123', role: 'owner' }),
 }));
 
 vi.mock('@/lib/supabase/service', () => ({
@@ -50,6 +50,28 @@ vi.mock('@/lib/management-app/client', () => ({
     constructor(public code: string, message: string, public status?: number) { super(message); }
   },
 }));
+
+// The lock, checked writes, stop-and-read-back and spend confirmation are covered in
+// tests/lib/campaigns/publish-safety.test.ts, against a database that applies filters.
+vi.mock('@/lib/billing/entitlement-server', () => ({
+  assertEntitled: vi.fn(),
+  EntitlementError: class EntitlementError extends Error {},
+}));
+vi.mock('@/lib/campaigns/publish-lock', () => ({
+  claimPublish: async () => '2026-01-01T00:00:00.000Z',
+  releasePublish: async () => undefined,
+}));
+vi.mock('@/lib/campaigns/writes', () => ({ mustWrite: async () => undefined }));
+vi.mock('@/lib/campaigns/spend', () => ({ spendMatches: () => true }));
+vi.mock('@/lib/campaigns/meta-state', async () => {
+  const marketing = await import('@/lib/meta/marketing');
+  return {
+    stopOnMeta: async (id: string, token: string) => {
+      await marketing.pauseMetaObject(id, token);
+      return { stopped: true, gone: false };
+    },
+  };
+});
 
 vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
@@ -100,6 +122,7 @@ function evergreenCampaignRow(over: Record<string, unknown> = {}) {
     meta_campaign_id: null,
     name: 'Weekday Lunch',
     objective: 'OUTCOME_TRAFFIC',
+    status: 'DRAFT',
     special_ad_category: 'NONE',
     budget_type: 'LIFETIME',
     budget_amount: 180,
@@ -176,6 +199,7 @@ function queuePublishLookups(opts: {
   });
   mockEq.mockReturnValue({
     eq: mockEq,
+    select: vi.fn().mockReturnThis(),
     single: mockSingle,
     maybeSingle: mockMaybeSingle,
     data: adSets,
@@ -229,7 +253,7 @@ beforeEach(() => {
   mockEq.mockReset();
   vi.mocked(createServiceSupabaseClient).mockReturnValue(mockSupabase as unknown as ReturnType<typeof createServiceSupabaseClient>);
   mockUpdate.mockReturnValue({ eq: mockEq });
-  mockEq.mockReturnValue({ eq: mockEq, single: mockSingle, maybeSingle: mockMaybeSingle, data: [] });
+  mockEq.mockReturnValue({ eq: mockEq, select: vi.fn().mockReturnThis(), single: mockSingle, maybeSingle: mockMaybeSingle, data: [] });
   mockSingle.mockResolvedValue({ data: { storage_path: 'asset.jpg' } });
   mockMaybeSingle.mockResolvedValue({ data: null });
   vi.mocked(getManagementConnectionConfig).mockResolvedValue({
@@ -410,7 +434,7 @@ describe('publishCampaign rolls back when Meta does not confirm the schedule', (
     // The existing rollback: pause every object created in this attempt, reset to draft.
     expect(marketing.pauseMetaObject).toHaveBeenCalledWith('meta_camp_123', 'token');
     expect(marketing.pauseMetaObject).toHaveBeenCalledWith('meta_adset_123', 'token');
-    expect(mockUpdate).toHaveBeenCalledWith({ status: 'DRAFT', meta_status: null });
+    expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ status: 'DRAFT', meta_status: null }));
     expect(mockUpdate).toHaveBeenCalledWith({ publish_error: result.error });
     const ops = vi.mocked(logPublishAuditEvent).mock.calls.map((call) => call[0].operationType);
     expect(ops).toEqual(['publish_attempt', 'publish_failure']);
@@ -426,6 +450,6 @@ describe('publishCampaign rolls back when Meta does not confirm the schedule', (
     expect(result.error).toBe('Meta read timed out');
     expect(marketing.setMetaObjectStatus).not.toHaveBeenCalled();
     expect(marketing.pauseMetaObject).toHaveBeenCalledWith('meta_adset_123', 'token');
-    expect(mockUpdate).toHaveBeenCalledWith({ status: 'DRAFT', meta_status: null });
+    expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ status: 'DRAFT', meta_status: null }));
   });
 });

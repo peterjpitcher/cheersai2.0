@@ -13,7 +13,7 @@ vi.mock('@/lib/meta/ad-account-tokens', () => ({
 // --- Mocks must be declared before imports ---
 
 vi.mock('@/lib/auth/server', () => ({
-  requireAuthContext: vi.fn().mockResolvedValue({ features: { paidAds: true, tournaments: true, managementImport: true, googlePosts: false }, accountId: 'account-123', user: { id: 'user-123' } }),
+  requireAuthContext: vi.fn().mockResolvedValue({ features: { paidAds: true, tournaments: true, managementImport: true, googlePosts: false }, accountId: 'account-123', role: 'owner', user: { id: 'user-123' } }),
 }));
 
 vi.mock('@/lib/supabase/service', () => ({
@@ -51,6 +51,11 @@ vi.mock('@/lib/management-app/client', () => ({
       super(message);
     }
   },
+}));
+
+vi.mock('@/lib/billing/entitlement-server', () => ({
+  assertEntitled: vi.fn(),
+  EntitlementError: class EntitlementError extends Error {},
 }));
 
 // next/cache is not available in the test environment
@@ -93,6 +98,7 @@ const mockSupabase = {
   from: vi.fn().mockReturnThis(),
   select: vi.fn().mockReturnThis(),
   eq: vi.fn().mockReturnThis(),
+  is: vi.fn().mockReturnThis(),
   gte: vi.fn().mockReturnThis(),
   not: vi.fn().mockReturnThis(),
   in: vi.fn().mockReturnThis(),
@@ -299,6 +305,7 @@ function mockCampaignTreeLoad(row: ReturnType<typeof campaignTreeRow>) {
       treeEqCalls.push({ column, value });
       return treeBuilder;
     }),
+    is: vi.fn(() => treeBuilder),
     single: vi.fn(async () => ({ data: row, error: null })),
   };
   const listBuilder = {
@@ -721,7 +728,7 @@ describe('runCampaignDashboardOptimisation', () => {
     mockSupabase.in.mockResolvedValueOnce({ data: [{ id: 'campaign-1' }], error: null });
     vi.mocked(syncMetaCampaignPerformance).mockImplementationOnce(async () => {
       callOrder.push('sync');
-      return { campaignSynced: true, adSetsSynced: 1, adsSynced: 1 };
+      return { campaignSynced: true, adSetsSynced: 1, adsSynced: 1, failed: 0 };
     });
     vi.mocked(runMetaCampaignOptimisation).mockImplementationOnce(async () => {
       callOrder.push('optimise');

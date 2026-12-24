@@ -884,7 +884,7 @@ describe('runMetaCampaignOptimisation action recording', () => {
   /** Chainable, awaitable Supabase query stub: filters return the chain, awaiting resolves `result`. */
   function thenableChain(result: MockResult) {
     const chain: Record<string, unknown> = {};
-    for (const method of ['select', 'eq', 'gte', 'in', 'not', 'order']) {
+    for (const method of ['select', 'eq', 'is', 'gte', 'in', 'not', 'order']) {
       chain[method] = vi.fn(() => chain);
     }
     chain.single = vi.fn(async () => result);

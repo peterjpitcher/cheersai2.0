@@ -8,6 +8,7 @@ function recordingService(result: { count: number | null; error: { message: stri
   const q = {
     select: (...args: unknown[]) => (calls.push(['select', ...args]), q),
     eq: (...args: unknown[]) => (calls.push(['eq', ...args]), q),
+    is: (...args: unknown[]) => (calls.push(['is', ...args]), q),
     or: (...args: unknown[]) => (calls.push(['or', ...args]), q),
     then: (resolve: (value: unknown) => unknown) => resolve({ data: null, ...result }),
   };
@@ -27,8 +28,9 @@ describe('countCampaignsThatCanSpend', () => {
       ['from', 'meta_campaigns'],
       ['select', 'id', { count: 'exact', head: true }],
       ['eq', 'account_id', 'brand-1'],
-      ['or', 'status.eq.ACTIVE,meta_status.eq.ACTIVE'],
-      ['or', 'end_date.is.null,end_date.gte.2026-10-01'],
+      ['is', 'archived_at', null],
+      ['or', 'status.eq.ACTIVE,status.eq.NEEDS_ATTENTION,meta_status.eq.ACTIVE,meta_status.eq.IN_PROCESS,meta_status.eq.WITH_ISSUES'],
+      ['or', 'end_date.is.null,end_date.gte.2026-10-01,status.eq.NEEDS_ATTENTION,campaign_kind.eq.food_booking'],
     ]);
   });
 
@@ -37,7 +39,7 @@ describe('countCampaignsThatCanSpend', () => {
 
     await countCampaignsThatCanSpend(service, 'brand-1', new Date('2026-12-31T23:30:00Z'));
 
-    expect(calls.at(-1)).toEqual(['or', 'end_date.is.null,end_date.gte.2026-12-31']);
+    expect(calls.at(-1)).toEqual(['or', 'end_date.is.null,end_date.gte.2026-12-31,status.eq.NEEDS_ATTENTION,campaign_kind.eq.food_booking']);
   });
 
   it('treats a missing count as zero', async () => {

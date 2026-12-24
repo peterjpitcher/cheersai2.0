@@ -8,7 +8,10 @@ import { DEFAULT_TIMEZONE } from '@/lib/constants';
  * Ads and offboarding a brand both refuse while this is above zero, because
  * once the ads token is deleted the app could no longer pause them.
  *
- * A campaign can still spend when:
+ * Removed campaigns are left out: they were only hidden once Meta confirmed they were
+ * stopped. A campaign can still spend when:
+ * - it needs attention, whatever its dates, because nobody knows what Meta is doing; or
+ * - it is a food booking campaign that is on, because weeks are added past its end date; or
  * - either view says it is on: `status` is the app's view and `meta_status` is
  *   what Meta last reported, which differs when a campaign is switched on or off
  *   in Ads Manager until the next sync brings `status` into line; and
@@ -34,8 +37,9 @@ export async function countCampaignsThatCanSpend(
     .from('meta_campaigns')
     .select('id', { count: 'exact', head: true })
     .eq('account_id', accountId)
-    .or('status.eq.ACTIVE,meta_status.eq.ACTIVE')
-    .or(`end_date.is.null,end_date.gte.${today}`);
+    .is('archived_at', null)
+    .or('status.eq.ACTIVE,status.eq.NEEDS_ATTENTION,meta_status.eq.ACTIVE,meta_status.eq.IN_PROCESS,meta_status.eq.WITH_ISSUES')
+    .or(`end_date.is.null,end_date.gte.${today},status.eq.NEEDS_ATTENTION,campaign_kind.eq.food_booking`);
   if (error) throw new Error(`meta_campaigns lookup failed: ${error.message}`);
 
   return count ?? 0;

@@ -5,123 +5,95 @@ import { useRouter } from 'next/navigation';
 
 import { useToast } from '@/components/providers/toast-provider';
 import { publishCampaign, pauseCampaign, syncCampaignPerformance } from '@/app/(app)/campaigns/[id]/actions';
+import { checkCampaignOnMeta, resumeCampaign } from '@/app/(app)/campaigns/[id]/lifecycle-actions';
+import { describeSpend, type SpendTerms } from '@/lib/campaigns/spend';
 
 interface CampaignActionsProps {
   campaignId: string;
   status: string;
-  publishError: string | null;
   hasMetaCampaign: boolean;
+  /** Publishing, pausing and resuming are for owners; members see the campaign only. */
+  isOwner: boolean;
+  /** What publishing or resuming would spend. */
+  terms: SpendTerms;
+  campaignKind: string;
 }
 
-export function CampaignActions({ campaignId, status, publishError, hasMetaCampaign }: CampaignActionsProps) {
+type ActionName = 'sync' | 'pause' | 'publish' | 'resume' | 'check';
+type ActionResult = { success?: boolean; error?: string; message?: string };
+
+const BUTTON = 'min-h-11 rounded-full px-4 py-2 text-sm font-semibold transition disabled:opacity-60';
+const QUIET = { border: '1px solid var(--c-line)', backgroundColor: 'var(--c-card)', color: 'var(--c-ink-2)' };
+const STOP = { border: '1px solid var(--c-orange)', backgroundColor: 'var(--c-orange-soft)', color: 'var(--c-orange-hi)' };
+const GO = { backgroundColor: 'var(--c-orange)', color: 'white' };
+
+export function CampaignActions({ campaignId, status, hasMetaCampaign, isOwner, terms, campaignKind }: CampaignActionsProps) {
   const toast = useToast();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [pendingAction, setPendingAction] = useState<'sync' | 'pause' | 'publish' | null>(null);
+  const [pendingAction, setPendingAction] = useState<ActionName | null>(null);
   const isBusy = isPending || pendingAction !== null;
 
-  const syncButton = hasMetaCampaign ? (
-    <button
-      type="button"
-      disabled={isBusy}
-      onClick={() => {
-        setPendingAction('sync');
-        startTransition(async () => {
-          try {
-            const result = await syncCampaignPerformance(campaignId);
-            if ('success' in result) {
-              toast.success('Performance synced');
-              router.refresh();
-            } else {
-              toast.error('Sync failed', { description: result.error });
-            }
-          } finally {
-            setPendingAction(null);
-          }
-        });
-      }}
-      className="rounded-full px-4 py-2 text-sm font-semibold transition disabled:opacity-60"
-      style={{
-        border: '1px solid var(--c-line)',
-        backgroundColor: 'var(--c-card)',
-        color: 'var(--c-ink-2)',
-      }}
-    >
-      {pendingAction === 'sync' ? 'Syncing…' : 'Sync performance'}
+  function run(name: ActionName, action: () => Promise<ActionResult>, done: string, failed: string) {
+    setPendingAction(name);
+    startTransition(async () => {
+      try {
+        const result = await action();
+        if (result.success) {
+          toast.success(result.message ?? done);
+        } else {
+          toast.error(failed, { description: result.error });
+        }
+        // Always refresh: a failed action may have changed the status or saved a reason.
+        router.refresh();
+      } catch {
+        toast.error(failed, { description: 'Something went wrong. Refresh the page to see where the campaign is.' });
+      } finally {
+        setPendingAction(null);
+      }
+    });
+  }
+
+  function confirmSpend(verb: 'Publish' | 'Resume'): boolean {
+    const note = verb === 'Resume' ? ' Any ad paused in Ads Manager is switched back on.' : '';
+    return window.confirm(`This will spend ${describeSpend(terms, campaignKind)}${note}\n\n${verb}?`);
+  }
+
+  const button = (name: ActionName, label: string, busyLabel: string, style: React.CSSProperties, onClick: () => void) => (
+    <button type="button" disabled={isBusy} onClick={onClick} className={BUTTON} style={style}>
+      {pendingAction === name ? busyLabel : label}
     </button>
-  ) : null;
+  );
 
-  if (status === 'ACTIVE') {
-    return (
-      <div className="flex flex-wrap justify-end gap-2">
-        {syncButton}
-        <button
-          type="button"
-          disabled={isBusy}
-          onClick={() => {
-            setPendingAction('pause');
-            startTransition(async () => {
-              try {
-                const result = await pauseCampaign(campaignId);
-                if (result.success) {
-                  toast.success('Campaign paused');
-                  router.refresh();
-                } else {
-                  toast.error('Pause failed', { description: result.error });
-                }
-              } finally {
-                setPendingAction(null);
-              }
-            });
-          }}
-          className="rounded-full px-4 py-2 text-sm font-semibold transition disabled:opacity-60"
-          style={{
-            border: '1px solid var(--c-orange)',
-            backgroundColor: 'var(--c-orange-soft)',
-            color: 'var(--c-orange-hi)',
-          }}
-        >
-          {pendingAction === 'pause' ? 'Pausing…' : 'Pause Campaign'}
-        </button>
-      </div>
-    );
-  }
+  const canPause = isOwner && hasMetaCampaign && ['ACTIVE', 'NEEDS_ATTENTION', 'DRAFT'].includes(status);
+  const canCheck = hasMetaCampaign && ['NEEDS_ATTENTION', 'DRAFT'].includes(status);
 
-  if (status === 'DRAFT' && publishError) {
-    return (
-      <div className="flex flex-wrap justify-end gap-2">
-        {syncButton}
-        <button
-          type="button"
-          disabled={isBusy}
-          onClick={() => {
-            setPendingAction('publish');
-            startTransition(async () => {
-              try {
-                const result = await publishCampaign(campaignId);
-                if (result.success) {
-                  toast.success('Campaign published to Meta');
-                } else {
-                  toast.error('Publish failed', { description: result.error });
-                }
-                // Always refresh — publishCampaign updates publish_error in DB.
-                router.refresh();
-              } finally {
-                setPendingAction(null);
-              }
-            });
-          }}
-          className="rounded-full px-4 py-2 text-sm font-semibold transition disabled:opacity-60"
-          style={{
-            backgroundColor: 'var(--c-orange)',
-            color: 'white',
-          }}
-        >
-          {pendingAction === 'publish' ? 'Retrying…' : 'Retry Publish'}
-        </button>
-      </div>
-    );
-  }
-
-  return syncButton;
+  return (
+    <div className="flex flex-wrap justify-end gap-2">
+      {hasMetaCampaign &&
+        button('sync', 'Sync performance', 'Syncing…', QUIET, () =>
+          run('sync', () => syncCampaignPerformance(campaignId) as Promise<ActionResult>, 'Performance synced', 'Sync failed'))}
+      {canCheck &&
+        button('check', 'Check on Meta', 'Checking…', QUIET, () =>
+          run('check', () => checkCampaignOnMeta(campaignId), 'Checked', 'Check failed'))}
+      {canPause &&
+        button('pause', 'Pause campaign', 'Pausing…', STOP, () =>
+          run('pause', () => pauseCampaign(campaignId), 'Campaign paused', 'Pause failed'))}
+      {isOwner && status === 'PAUSED' && hasMetaCampaign &&
+        button('resume', 'Resume campaign', 'Resuming…', GO, () => {
+          if (confirmSpend('Resume')) {
+            run('resume', () => resumeCampaign(campaignId, terms), 'Campaign resumed', 'Resume failed');
+          }
+        })}
+      {isOwner && status === 'DRAFT' &&
+        button('publish', 'Publish', 'Publishing…', GO, () => {
+          if (confirmSpend('Publish')) {
+            run('publish', () => publishCampaign(campaignId, terms), 'Campaign published to Meta', 'Publish failed');
+          }
+        })}
+      {!isOwner && status === 'DRAFT' && (
+        <p className="text-sm" style={{ color: 'var(--c-ink-3)' }}>Only an owner can publish this campaign.</p>
+      )}
+    </div>
+  );
 }

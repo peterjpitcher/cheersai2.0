@@ -5,7 +5,12 @@ export type CampaignObjective =
   | 'OUTCOME_LEADS'
   | 'OUTCOME_SALES';
 
-export type CampaignStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'ARCHIVED';
+/**
+ * `meta_campaigns.status`. NEEDS_ATTENTION: Cheers cannot be sure what Meta is doing, so the
+ * campaign is treated as able to spend. COMPLETED: the end date has passed and the final
+ * figures are in.
+ */
+export type CampaignStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'ARCHIVED' | 'NEEDS_ATTENTION' | 'COMPLETED';
 export type AdSetStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED';
 export type AdStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED';
 export type BudgetType = 'DAILY' | 'LIFETIME';
@@ -301,6 +306,8 @@ export interface Campaign {
   status: CampaignStatus;
   metaStatus: string | null;
   publishError: string | null;
+  /** Set when the campaign was removed: stopped on Meta and hidden, with its history kept. */
+  archivedAt?: Date | null;
   specialAdCategory: SpecialAdCategory;
   campaignKind: PaidCampaignKind;
   sourceType: string | null;

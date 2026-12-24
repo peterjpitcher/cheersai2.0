@@ -236,6 +236,7 @@ export async function runMetaCampaignOptimisation({
         ].join(', '),
       )
       .eq('account_id', accountId)
+      .is('archived_at', null)
       .eq('status', 'ACTIVE')
       .not('meta_campaign_id', 'is', null);
 
@@ -1373,7 +1374,7 @@ function hasCampaignFinished(
 ): boolean {
   const status = campaign.status.trim().toUpperCase();
   const metaStatus = campaign.meta_status?.trim().toUpperCase() ?? null;
-  if (status === 'ARCHIVED' || metaStatus === 'ARCHIVED' || metaStatus === 'DELETED') return true;
+  if (status === 'ARCHIVED' || status === 'COMPLETED' || metaStatus === 'ARCHIVED' || metaStatus === 'DELETED') return true;
   if (!campaign.end_date || status === 'DRAFT') return false;
   return campaign.end_date < dateOnly(new Date());
 }

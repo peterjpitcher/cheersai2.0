@@ -27,6 +27,7 @@ beforeEach(() => {
     activeAccountId: 'new-venue',
     isSuperAdmin: false,
     user: { id: 'owner-1' },
+    role: 'owner',
     features: OFF,
     supabase: { from: () => { throw new Error('database must not be touched'); } },
   });

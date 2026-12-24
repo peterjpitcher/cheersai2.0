@@ -26,6 +26,7 @@ import {
   createFoodBookingCampaign,
   generateCampaignAction,
   saveAndPublishCampaign,
+  saveCampaignDraft,
 } from '@/app/(app)/campaigns/actions';
 import {
   listManagementEventOptions,
@@ -45,6 +46,7 @@ import {
 import { DEFAULT_FOOD_SERVICE_HOURS } from '@/lib/campaigns/food-schedule';
 import { buildBriefFromEvent, deriveStartDate } from './event-import-utils';
 import { CampaignTree } from './CampaignTree';
+import { describeSpend, type SpendTerms } from '@/lib/campaigns/spend';
 import { FoodBookingSchedulePreview } from './FoodBookingSchedulePreview';
 
 type FormState = 'brief' | 'generating' | 'review';
@@ -166,6 +168,8 @@ interface ImportEventOption {
 
 interface CampaignBriefFormProps {
   mediaLibrary: MediaAssetSummary[];
+  /** Only an owner can publish; anyone else saves a draft for an owner. */
+  isOwner?: boolean;
 }
 
 const inputStyle = {
@@ -184,9 +188,11 @@ function handleInputBlur(e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElem
   e.currentTarget.style.boxShadow = 'none';
 }
 
-export function CampaignBriefForm({ mediaLibrary }: CampaignBriefFormProps) {
+export function CampaignBriefForm({ mediaLibrary, isOwner = false }: CampaignBriefFormProps) {
   const router = useRouter();
   const toast = useToast();
+  // State updates too late to stop a second tap, which would save and publish twice.
+  const submittingRef = useRef(false);
 
   const kindOptions: PaidCampaignKind[] = featureFlags.foodBooking
     ? ['event', 'evergreen', 'food_booking']
@@ -466,8 +472,7 @@ export function CampaignBriefForm({ mediaLibrary }: CampaignBriefFormProps) {
       return;
     }
 
-    setIsSubmitting(true);
-    const result = await saveAndPublishCampaign(aiPayload, {
+    const meta: Parameters<typeof saveCampaignDraft>[1] = {
       campaignKind,
       promotionName: promotionName.trim(),
       budgetAmount,
@@ -485,15 +490,34 @@ export function CampaignBriefForm({ mediaLibrary }: CampaignBriefFormProps) {
       sourceId,
       sourceSnapshot: resolvedSourceSnapshot ?? sourceSnapshot ?? {},
       deliverySchedule,
-    });
+    };
+    const terms: SpendTerms = { budgetType, budgetAmount, startDate, endDate: endDate || null };
+    if (submittingRef.current) return;
+    if (isOwner && !window.confirm(`This will spend ${describeSpend(terms, campaignKind)}\n\nPublish?`)) return;
 
-    if ('error' in result) {
-      toast.error(result.error);
+    submittingRef.current = true;
+    setIsSubmitting(true);
+    try {
+      const result: { campaignId: string; publishError?: string } | { error: string } = isOwner
+        ? await saveAndPublishCampaign(aiPayload, meta, terms)
+        : await saveCampaignDraft(aiPayload, meta);
+
+      if ('error' in result) {
+        toast.error(result.error);
+        submittingRef.current = false;
+        setIsSubmitting(false);
+        return;
+      }
+
+      if (result.publishError) {
+        toast.error('Saved, but not published', { description: result.publishError });
+      }
+      router.push(`/campaigns/${result.campaignId}`);
+    } catch {
+      toast.error('Something went wrong. Check the campaigns list before trying again.');
+      submittingRef.current = false;
       setIsSubmitting(false);
-      return;
     }
-
-    router.push(`/campaigns/${result.campaignId}`);
   }
 
   const loadImportOptions = () => {
@@ -1215,6 +1239,9 @@ export function CampaignBriefForm({ mediaLibrary }: CampaignBriefFormProps) {
           <p className="eyebrow mb-1">Campaign checks</p>
           <div className="space-y-1 text-sm" style={{ color: 'var(--c-ink)' }}>
             <p>{campaignKind === 'event' ? 'Event campaign' : 'Evergreen campaign'} · {startDate} to {endDate}</p>
+            <p className="font-semibold">
+              {`Spend: ${describeSpend({ budgetType, budgetAmount, startDate, endDate: endDate || null }, campaignKind)}`}
+            </p>
             <p>Geo: {geoRadiusMiles} mi from venue location</p>
             <p>
               Audience: {audienceMode === 'local_interests' ? 'Local + interests' : 'Local only'}
@@ -1265,11 +1292,11 @@ export function CampaignBriefForm({ mediaLibrary }: CampaignBriefFormProps) {
           <p className="text-sm" style={{ color: 'var(--c-ink)' }}>{aiPayload.rationale}</p>
         </div>
 
-        <div className="h-[500px] overflow-hidden">
+        <div className="lg:h-[500px] lg:overflow-hidden">
           <CampaignTree payload={aiPayload} onChange={setAiPayload} mediaLibrary={mediaLibrary} />
         </div>
 
-        <div className="flex items-center gap-3 pt-2">
+        <div className="flex flex-wrap items-center gap-3 pt-2">
           <Btn
             variant="outline"
             type="button"
@@ -1282,7 +1309,9 @@ export function CampaignBriefForm({ mediaLibrary }: CampaignBriefFormProps) {
             onClick={handleSaveAndPublish}
             disabled={isSubmitting || missingCreativeCount > 0 || (audienceMode === 'local_interests' && resolvedInterests.length === 0)}
           >
-            {isSubmitting ? 'Publishing to Meta...' : 'Save & Publish'}
+            {isOwner
+              ? (isSubmitting ? 'Publishing to Meta...' : 'Save & Publish')
+              : (isSubmitting ? 'Saving...' : 'Save draft for an owner')}
           </Btn>
         </div>
       </div>

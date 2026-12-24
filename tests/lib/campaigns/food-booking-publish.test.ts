@@ -17,7 +17,7 @@ vi.mock('@/lib/meta/ad-account-tokens', () => ({
 // ---------------------------------------------------------------------------
 
 vi.mock('@/lib/auth/server', () => ({
-  requireAuthContext: vi.fn().mockResolvedValue({ features: { paidAds: true, tournaments: true, managementImport: true, googlePosts: false }, accountId: 'account-123' }),
+  requireAuthContext: vi.fn().mockResolvedValue({ features: { paidAds: true, tournaments: true, managementImport: true, googlePosts: false }, accountId: 'account-123', role: 'owner' }),
 }));
 
 vi.mock('@/lib/supabase/service', () => ({
@@ -49,6 +49,28 @@ vi.mock('@/lib/management-app/client', () => ({
     constructor(public code: string, message: string, public status?: number) { super(message); }
   },
 }));
+
+// The lock, checked writes, stop-and-read-back and spend confirmation are covered in
+// tests/lib/campaigns/publish-safety.test.ts, against a database that applies filters.
+vi.mock('@/lib/billing/entitlement-server', () => ({
+  assertEntitled: vi.fn(),
+  EntitlementError: class EntitlementError extends Error {},
+}));
+vi.mock('@/lib/campaigns/publish-lock', () => ({
+  claimPublish: async () => '2026-01-01T00:00:00.000Z',
+  releasePublish: async () => undefined,
+}));
+vi.mock('@/lib/campaigns/writes', () => ({ mustWrite: async () => undefined }));
+vi.mock('@/lib/campaigns/spend', () => ({ spendMatches: () => true }));
+vi.mock('@/lib/campaigns/meta-state', async () => {
+  const marketing = await import('@/lib/meta/marketing');
+  return {
+    stopOnMeta: async (id: string, token: string) => {
+      await marketing.pauseMetaObject(id, token);
+      return { stopped: true, gone: false };
+    },
+  };
+});
 
 vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
@@ -95,7 +117,7 @@ const mockSupabase = {
 };
 
 mockUpdate.mockReturnValue({ eq: mockEq });
-mockEq.mockReturnValue({ eq: mockEq, single: mockSingle, maybeSingle: mockMaybeSingle, data: [] });
+mockEq.mockReturnValue({ eq: mockEq, select: vi.fn().mockReturnThis(), single: mockSingle, maybeSingle: mockMaybeSingle, data: [] });
 
 // A trackable Anchor booking URL with attribution so the publish destination check passes.
 const FOOD_DESTINATION_URL =
@@ -154,6 +176,7 @@ function foodCampaignRow(over: Record<string, unknown> = {}) {
     meta_campaign_id: null,
     name: 'Sunday Roast Bookings',
     objective: 'OUTCOME_SALES',
+    status: 'DRAFT',
     special_ad_category: 'NONE',
     budget_type: 'LIFETIME',
     budget_amount: 200,
@@ -196,6 +219,7 @@ function queueFoodPublishLookups(opts: {
   }); // posting defaults
   mockEq.mockReturnValue({
     eq: mockEq,
+    select: vi.fn().mockReturnThis(),
     single: mockSingle,
     maybeSingle: mockMaybeSingle,
     data: opts.adSets,
@@ -227,7 +251,7 @@ beforeEach(() => {
   mockEq.mockReset();
   vi.mocked(createServiceSupabaseClient).mockReturnValue(mockSupabase as unknown as ReturnType<typeof createServiceSupabaseClient>);
   mockUpdate.mockReturnValue({ eq: mockEq });
-  mockEq.mockReturnValue({ eq: mockEq, single: mockSingle, maybeSingle: mockMaybeSingle, data: [] });
+  mockEq.mockReturnValue({ eq: mockEq, select: vi.fn().mockReturnThis(), single: mockSingle, maybeSingle: mockMaybeSingle, data: [] });
   // Benign default for any unqueued .single() (e.g. trailing media-asset lookups) so a
   // missing queue entry never throws a destructure error mid-publish.
   mockSingle.mockResolvedValue({ data: { storage_path: 'asset.jpg' } });
@@ -537,6 +561,7 @@ describe('publishCampaign — event/evergreen unchanged by PR4', () => {
         account_id: 'account-123',
         name: 'Evergreen',
         objective: 'OUTCOME_TRAFFIC',
+        status: 'DRAFT',
         special_ad_category: 'NONE',
         budget_type: 'LIFETIME',
         budget_amount: 40,
@@ -556,6 +581,7 @@ describe('publishCampaign — event/evergreen unchanged by PR4', () => {
     });
     mockEq.mockReturnValue({
       eq: mockEq,
+      select: vi.fn().mockReturnThis(),
       single: mockSingle,
       maybeSingle: mockMaybeSingle,
       data: [

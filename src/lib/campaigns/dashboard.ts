@@ -136,20 +136,26 @@ export function buildCampaignDashboard(
     };
   });
 
+  const listed = dashboardCampaigns.filter((campaign) => !campaign.archivedAt);
   const bestAds = sortAdsByPerformance(
-    dashboardCampaigns.flatMap((campaign) => flattenCampaignAds(campaign)),
+    listed.flatMap((campaign) => flattenCampaignAds(campaign)),
   ).slice(0, 8);
-  const attentionItems = dashboardCampaigns.flatMap((campaign) => campaign.attentionItems);
+  const attentionItems = listed.flatMap((campaign) => campaign.attentionItems);
   const openCampaignIds = new Set(
-    dashboardCampaigns
+    listed
       .filter((campaign) => !campaign.deliveryStatus.finished)
       .map((campaign) => campaign.id),
   );
   const openOptimisationActions = optimisationActions.filter((action) => openCampaignIds.has(action.campaignId));
 
   return {
-    totals: buildDashboardTotals(dashboardCampaigns),
-    campaigns: dashboardCampaigns,
+    // Spend and bookings are history, so removed campaigns stay in the totals; they are left
+    // out of every list and count.
+    totals: {
+      ...buildDashboardTotals(dashboardCampaigns),
+      ...campaignCounts(listed),
+    },
+    campaigns: listed,
     attentionItems,
     bestAds,
     optimisationActions: openOptimisationActions,
@@ -193,6 +199,31 @@ export function getCampaignDeliveryStatus(
   const metaStatus = normaliseMetaStatus(campaign.metaStatus);
   const metaLabel = metaStatus ? formatStatusLabel(metaStatus) : null;
   const localLabel = formatStatusLabel(campaign.status);
+
+  // Cheers cannot be sure what Meta is doing, so this outranks dates and the last sync.
+  if (campaign.status === 'NEEDS_ATTENTION') {
+    return {
+      kind: 'attention',
+      source: 'local',
+      label: 'Needs attention',
+      detail: 'Check on Meta or pause it: it may still be spending',
+      active: false,
+      finished: false,
+      priority: 1,
+    };
+  }
+
+  if (campaign.status === 'COMPLETED') {
+    return {
+      kind: 'finished',
+      source: 'schedule',
+      label: 'Finished',
+      detail: `Ended ${campaign.endDate}`,
+      active: false,
+      finished: true,
+      priority: 4,
+    };
+  }
 
   if (campaignHasFinished(campaign, now)) {
     return {
@@ -312,6 +343,12 @@ function buildDashboardTotals(campaigns: CampaignDashboardCampaign[]): CampaignD
     ctr: totals.impressions > 0 ? (totals.clicks / totals.impressions) * 100 : 0,
     costPerConversion: totals.conversions > 0 ? totals.spend / totals.conversions : 0,
     conversionRate: totals.clicks > 0 ? (totals.conversions / totals.clicks) * 100 : 0,
+    ...campaignCounts(campaigns),
+  };
+}
+
+function campaignCounts(campaigns: CampaignDashboardCampaign[]) {
+  return {
     campaigns: campaigns.length,
     activeCampaigns: campaigns.filter((campaign) => campaign.deliveryStatus.kind === 'active').length,
     draftCampaigns: campaigns.filter((campaign) => campaign.deliveryStatus.kind === 'draft').length,

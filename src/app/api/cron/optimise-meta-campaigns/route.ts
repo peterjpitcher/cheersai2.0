@@ -11,6 +11,7 @@ import { toLoggableError } from '@/lib/logging/to-error';
 const logger = createLogger('optimise-meta-campaigns');
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
 
 async function handle(request: Request) {
   const auth = verifyCronAuth(request);
@@ -95,12 +96,14 @@ async function syncAccountCampaignPerformance(
   supabase: ReturnType<typeof createServiceSupabaseClient>,
   accountId: string,
 ) {
-  const { data: campaigns } = await supabase
+  const { data: campaigns, error } = await supabase
     .from('meta_campaigns')
     .select('id')
     .eq('account_id', accountId)
+    .is('archived_at', null)
     .not('meta_campaign_id', 'is', null)
-    .in('status', ['ACTIVE', 'PAUSED']);
+    .in('status', ['ACTIVE', 'PAUSED', 'NEEDS_ATTENTION']);
+  if (error) throw new Error(`meta_campaigns lookup failed: ${error.message}`);
 
   let synced = 0;
   let failed = 0;

@@ -3,6 +3,8 @@ import { Suspense } from 'react';
 
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Btn } from '@/components/ui/button';
+import { requireAuthContext } from '@/lib/auth/server';
+import { isOwner } from '@/lib/auth/roles';
 import { CampaignDashboard } from '@/features/campaigns/CampaignDashboard';
 import { MetaConversionSetup } from '@/features/campaigns/MetaConversionSetup';
 import { MetaBookingsWarning } from '@/features/notifications/meta-bookings-warning';
@@ -10,7 +12,8 @@ import { getCampaignDashboard } from './actions';
 import { getAdAccountSetupStatus } from '../connections/actions-ads';
 
 export default async function CampaignsPage() {
-  const [dashboard, adStatus] = await Promise.all([
+  const [ctx, dashboard, adStatus] = await Promise.all([
+    requireAuthContext(),
     getCampaignDashboard(),
     getAdAccountSetupStatus(),
   ]);
@@ -60,7 +63,7 @@ export default async function CampaignsPage() {
         <MetaConversionSetup status={adStatus} compact />
       )}
 
-      <CampaignDashboard dashboard={dashboard} />
+      <CampaignDashboard dashboard={dashboard} isOwner={isOwner(ctx)} />
     </div>
   );
 }

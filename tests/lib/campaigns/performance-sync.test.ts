@@ -20,6 +20,7 @@ function selectBuilder(data: unknown, error: { message: string } | null = null) 
   const builder = {
     select: vi.fn(() => builder),
     eq: vi.fn(() => builder),
+    is: vi.fn(() => builder),
     maybeSingle: vi.fn(async () => ({ data, error })),
     single: vi.fn(async () => ({ data, error })),
   };
@@ -97,7 +98,7 @@ describe('syncMetaCampaignPerformance', () => {
       supabase: supabase as never,
     });
 
-    expect(result).toEqual({ campaignSynced: true, adSetsSynced: 1, adsSynced: 1 });
+    expect(result).toEqual({ campaignSynced: true, adSetsSynced: 1, adsSynced: 1, failed: 0, });
     expect(fetchMetaObjectInsights).toHaveBeenNthCalledWith(1, 'meta-campaign-1', 'token', {
       since: '2026-04-01',
       until: '2026-04-10',
@@ -238,7 +239,7 @@ describe('syncMetaCampaignPerformance', () => {
         supabase: supabase as never,
       });
 
-      expect(result).toEqual({ campaignSynced: true, adSetsSynced: 1, adsSynced: 2 });
+      expect(result).toEqual({ campaignSynced: true, adSetsSynced: 1, adsSynced: 2, failed: 0, });
       // Both ads still had their snapshot metrics updated…
       expect(updates.filter((update) => update.table === 'ads')).toHaveLength(2);
       // …and both history appends were attempted (the second succeeded).
@@ -313,7 +314,7 @@ describe('a campaign paused or switched back on in Ads Manager', () => {
           meta_campaign_id: 'meta-campaign-1',
           status: appStatus,
           start_date: '2026-09-11',
-          end_date: '2026-10-16',
+          end_date: '2999-10-16',
           ad_sets: [],
         }),
         updateBuilder('meta_campaigns', updates),

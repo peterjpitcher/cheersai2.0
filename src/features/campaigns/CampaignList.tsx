@@ -20,6 +20,8 @@ const STATUS_STYLES: Record<CampaignStatus, { bg: string; fg: string }> = {
   DRAFT: { bg: 'var(--c-status-draft-bg)', fg: 'var(--c-status-draft-fg)' },
   ACTIVE: { bg: 'var(--c-status-posted-bg)', fg: 'var(--c-status-posted-fg)' },
   PAUSED: { bg: 'var(--c-status-scheduled-bg)', fg: 'var(--c-status-scheduled-fg)' },
+  NEEDS_ATTENTION: { bg: 'var(--c-claret-soft)', fg: 'var(--c-claret)' },
+  COMPLETED: { bg: 'var(--c-paper-2)', fg: 'var(--c-ink-3)' },
   ARCHIVED: { bg: 'var(--c-paper-2)', fg: 'var(--c-ink-3)' },
 };
 

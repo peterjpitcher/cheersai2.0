@@ -38,6 +38,13 @@ import {
   toMetaAdSetSchedule,
   validateDeliverySchedule,
 } from '@/lib/campaigns/delivery-schedule';
+import { allocateAdSetBudgets, hasSequentialNonOverlappingSchedule } from '@/lib/campaigns/budget-allocation';
+import { refusePaidAction } from '@/lib/campaigns/guards';
+import { pauseOnMeta } from '@/lib/campaigns/lifecycle';
+import { stopOnMeta } from '@/lib/campaigns/meta-state';
+import { claimPublish, releasePublish } from '@/lib/campaigns/publish-lock';
+import { spendMatches, type SpendTerms } from '@/lib/campaigns/spend';
+import { mustWrite } from '@/lib/campaigns/writes';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { logPublishAuditEvent } from '@/lib/publishing/audit';
 import { syncMetaCampaignPerformance } from '@/lib/campaigns/performance-sync';
@@ -77,6 +84,9 @@ interface CampaignRow {
   destination_url: string | null;
   // jsonb, untrusted until validateDeliverySchedule passes; null means no schedule.
   delivery_schedule?: unknown;
+  status: string;
+  archived_at?: string | null;
+  publish_started_at?: string | null;
 }
 
 interface AdRow {
@@ -535,104 +545,6 @@ function buildPublishTargeting(
   return applyInterestTargeting(localTargeting, interests);
 }
 
-function weightAdSet(adSet: AdSetRow): number {
-  const name = adSet.name.toLowerCase();
-  if (name.includes('run-up') || name.includes('run up')) return 3;
-  if (name.includes('day before')) return 1;
-  if (name.includes('day of')) return 1;
-  return 1;
-}
-
-function resolveAdSetBudgetRange(adSet: AdSetRow, campaign: CampaignRow): { start: string; end: string } {
-  const start = adSet.phase_start ?? campaign.start_date;
-  const end = adSet.phase_end ?? adSet.phase_start ?? campaign.end_date ?? start;
-  return { start, end };
-}
-
-function hasSequentialNonOverlappingSchedule(campaign: CampaignRow, adSets: AdSetRow[]): boolean {
-  if (adSets.length <= 1) return true;
-
-  const ranges = adSets
-    .map((adSet) => resolveAdSetBudgetRange(adSet, campaign))
-    .sort((a, b) => a.start.localeCompare(b.start));
-
-  return ranges.every((range, index) => {
-    if (index === 0) return true;
-    const previous = ranges[index - 1]!;
-    return previous.end < range.start;
-  });
-}
-
-function allocateAdSetBudgets(campaign: CampaignRow, adSets: AdSetRow[]): Map<string, number> {
-  const budgets = new Map<string, number>();
-  const campaignBudgetPence = Math.max(0, Math.round(Number(campaign.budget_amount) * 100));
-
-  if (adSets.length === 0 || campaignBudgetPence <= 0) return budgets;
-
-  let explicitPence = 0;
-  const implicitAdSets: AdSetRow[] = [];
-
-  for (const adSet of adSets) {
-    if (adSet.budget_amount !== null && adSet.budget_amount !== undefined) {
-      const budgetPence = Math.max(0, Math.round(Number(adSet.budget_amount) * 100));
-      budgets.set(adSet.id, budgetPence / 100);
-      explicitPence += budgetPence;
-    } else {
-      implicitAdSets.push(adSet);
-    }
-  }
-
-  if (implicitAdSets.length === 0) return budgets;
-
-  if (campaign.budget_type === 'DAILY' && hasSequentialNonOverlappingSchedule(campaign, implicitAdSets)) {
-    for (const adSet of implicitAdSets) {
-      budgets.set(adSet.id, campaignBudgetPence / 100);
-    }
-    return budgets;
-  }
-
-  const remainingPence = Math.max(0, campaignBudgetPence - explicitPence);
-  const penceToAllocate = remainingPence > 0 ? remainingPence : campaignBudgetPence;
-  const weights = implicitAdSets.map(weightAdSet);
-  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0) || implicitAdSets.length;
-
-  // Work entirely in pence so the stored ad-set budgets sum to exactly penceToAllocate and never
-  // exceed the campaign budget, while each ad set still gets Meta's per-ad-set minimum.
-  const MIN_AD_SET_PENCE = 100; // £1 — Meta's documented per-ad-set floor.
-
-  // If the budget can't give every ad set the minimum, fall back to an even split. Meta enforces
-  // its own minimum at create time and surfaces a clear error if the budget is genuinely too small
-  // for this many ad sets.
-  if (penceToAllocate < MIN_AD_SET_PENCE * implicitAdSets.length) {
-    const evenPence = Math.max(MIN_AD_SET_PENCE, Math.floor(penceToAllocate / implicitAdSets.length));
-    for (const adSet of implicitAdSets) {
-      budgets.set(adSet.id, evenPence / 100);
-    }
-    return budgets;
-  }
-
-  let allocatedPence = 0;
-  implicitAdSets.forEach((adSet, index) => {
-    const isLast = index === implicitAdSets.length - 1;
-    if (isLast) {
-      // Remainder — guaranteed >= MIN because earlier shares reserved the minimum for the rest.
-      budgets.set(adSet.id, Math.max(MIN_AD_SET_PENCE, penceToAllocate - allocatedPence) / 100);
-      return;
-    }
-    // Reserve the minimum for every remaining ad set so the last can never underflow, and account
-    // the floored amount actually stored — a raw un-floored share would let the total drift above
-    // the campaign budget once small shares are floored up to £1.
-    const remainingAfterThis = implicitAdSets.length - index - 1;
-    const maxThisPence = penceToAllocate - allocatedPence - remainingAfterThis * MIN_AD_SET_PENCE;
-    const weightedPence = Math.floor((penceToAllocate * weights[index]!) / totalWeight);
-    const sharePence = Math.min(Math.max(MIN_AD_SET_PENCE, weightedPence), maxThisPence);
-    allocatedPence += sharePence;
-    budgets.set(adSet.id, sharePence / 100);
-  });
-
-  return budgets;
-}
-
 /**
  * Resolve an ad set's Meta `start_time`. food_booking ad sets carry an intra-day
  * `ads_start_time` (HH:MM London-local) so the window opens mid-day; everything else
@@ -713,54 +625,119 @@ async function ensureAdAttributionKeys(
       ad.creative_variant_key = creativeVariantKey;
       ad.utm_content_key = utmContentKey;
 
-      await supabase
-        .from('ads')
-        .update({
-          creative_format: creativeFormat,
-          creative_variant_key: creativeVariantKey,
-          utm_content_key: utmContentKey,
-        })
-        .eq('id', ad.id);
+      await mustWrite(
+        supabase
+          .from('ads')
+          .update({
+            creative_format: creativeFormat,
+            creative_variant_key: creativeVariantKey,
+            utm_content_key: utmContentKey,
+          })
+          .eq('id', ad.id)
+          .select('id'),
+        'the ad tracking keys',
+      );
     }
   }
 }
 
+const PUBLISH_BUSY = 'This campaign is already being published. Wait a few minutes, then check again.';
+const INTERRUPTED =
+  'Publishing was interrupted while the ads were being switched on. Press Check on Meta, or Pause campaign.';
+
+/**
+ * Publish a draft to Meta. Owners only. `confirmed` is the spend the owner was shown and
+ * agreed to, and must match what is saved. One publish at a time per campaign.
+ */
 export async function publishCampaign(
   campaignId: string,
+  confirmed?: SpendTerms,
 ): Promise<{ success?: boolean; error?: string }> {
-  const { accountId } = await requireFeatureContext('paidAds');
+  const ctx = await requireFeatureContext('paidAds');
+  const refused = await refusePaidAction(ctx, { owner: true, capability: 'publish' });
+  if (refused) return { error: refused };
+  const { accountId } = ctx;
   const supabase = createServiceSupabaseClient();
 
-  // Track every Meta object id we successfully create so we can roll back.
-  const createdMetaObjects: string[] = [];
-  const activatedMetaObjects: string[] = [];
-
-  // ── 1. Fetch campaign ─────────────────────────────────────────────────────
+  // ── 1. Fetch campaign ─────────────────────────────────────────────────
 
   const { data: campaign, error: campaignError } = await supabase
     .from('meta_campaigns')
     .select(
-      'id, account_id, meta_campaign_id, name, objective, special_ad_category, budget_type, budget_amount, geo_radius_miles, audience_mode, resolved_interests, campaign_kind, source_snapshot, start_date, end_date, destination_url, delivery_schedule',
+      'id, account_id, meta_campaign_id, name, objective, special_ad_category, budget_type, budget_amount, geo_radius_miles, audience_mode, resolved_interests, campaign_kind, source_snapshot, start_date, end_date, destination_url, delivery_schedule, status, archived_at, publish_started_at',
     )
     .eq('id', campaignId)
     .eq('account_id', accountId)
     .single<CampaignRow>();
 
-  if (campaignError || !campaign) {
+  if (campaignError || !campaign || campaign.archived_at) {
     return { error: campaignError?.message ?? 'Campaign not found.' };
   }
+  if (campaign.status !== 'DRAFT') {
+    return { error: 'Only a draft can be published. Refresh the page to see where this campaign is.' };
+  }
+  const saved: SpendTerms = {
+    budgetType: campaign.budget_type,
+    budgetAmount: Number(campaign.budget_amount),
+    startDate: campaign.start_date,
+    endDate: campaign.end_date,
+  };
+  if (!spendMatches(confirmed, saved)) {
+    return { error: 'The budget or dates do not match what you confirmed. Refresh the page and publish again.' };
+  }
 
-  // Helper: persist publish_error to DB. Best-effort — swallow any DB error.
+  let claim: string | null;
+  try {
+    claim = await claimPublish(supabase, campaignId, accountId);
+  } catch (claimError) {
+    return { error: claimError instanceof Error ? claimError.message : 'Could not start publishing.' };
+  }
+  if (!claim) return { error: PUBLISH_BUSY };
+
+  // Helper: persist publish_error to DB. A failure is logged: we are already on an error path.
   const setPublishError = async (message: string) => {
     try {
-      await supabase
+      const { error } = await supabase
         .from('meta_campaigns')
         .update({ publish_error: message })
-        .eq('id', campaignId);
-    } catch {
-      // Swallow — we're already in an error path.
+        .eq('id', campaignId)
+        .eq('account_id', accountId);
+      if (error) console.error('[publishCampaign] Failed to save the publish error:', error.message);
+    } catch (error) {
+      console.error('[publishCampaign] Failed to save the publish error:', error);
     }
   };
+
+  try {
+    const result = await runPublish({ supabase, accountId, campaignId, campaign, claim });
+    if (result.error) await setPublishError(result.error);
+    return result;
+  } catch (error) {
+    // A sign-in redirect goes through without being saved as the publish error.
+    unstable_rethrow(error);
+    console.error('[publishCampaign] Publish failed:', getRawErrorMessage(error));
+    const message = mapMetaErrorToUserMessage(error);
+    await setPublishError(message);
+    return { error: message };
+  } finally {
+    await releasePublish(supabase, campaignId, accountId, claim);
+    revalidatePath('/campaigns');
+    revalidatePath(`/campaigns/${campaignId}`);
+  }
+}
+
+async function runPublish(args: {
+  supabase: ReturnType<typeof createServiceSupabaseClient>;
+  accountId: string;
+  campaignId: string;
+  campaign: CampaignRow;
+  claim: string;
+}): Promise<{ success?: boolean; error?: string }> {
+  const { supabase, accountId, campaignId, campaign, claim } = args;
+
+  // Track every Meta object id we successfully create so we can roll back.
+  const createdMetaObjects: string[] = [];
+  const activatedMetaObjects: string[] = [];
 
   // ── 2. Fetch ad account (access token + account id) ──────────────────────
 
@@ -784,6 +761,24 @@ export async function publishCampaign(
   }
 
   const { meta_account_id: adAccountId } = adAccount;
+
+  // A claim left behind means an earlier run died part way. Nothing carries on until Meta
+  // confirms that what it created is paused.
+  if (campaign.publish_started_at && campaign.meta_campaign_id) {
+    const stop = await stopOnMeta(campaign.meta_campaign_id, accessToken, adAccountId);
+    if (!stop.stopped) {
+      await mustWrite(
+        supabase
+          .from('meta_campaigns')
+          .update({ status: 'NEEDS_ATTENTION' })
+          .eq('id', campaignId)
+          .eq('account_id', accountId)
+          .select('id'),
+        'the campaign status',
+      );
+      return { error: `An earlier publish did not finish and Meta did not confirm the campaign is paused. ${stop.reason}` };
+    }
+  }
   const conversionSetup = buildPublishConversionSetup(campaign, adAccount);
   // A draft generated while conversion optimisation was on still carries OUTCOME_SALES and
   // OFFSITE_CONVERSIONS. Publishing that after the switch would ask Meta to optimise for
@@ -841,6 +836,7 @@ export async function publishCampaign(
     )
     .eq('campaign_id', campaignId);
 
+  if (adSetsResult?.error) return { error: `Could not load the ad sets: ${adSetsResult.error.message}` };
   const adSets: AdSetRow[] = Array.isArray(adSetsResult?.data) ? (adSetsResult.data as unknown as AdSetRow[]) : [];
   await ensureAdAttributionKeys(supabase, campaign, adSets);
 
@@ -857,15 +853,19 @@ export async function publishCampaign(
         }),
       });
       campaign.source_snapshot = trackedSourceSnapshot;
-      await supabase
-        .from('meta_campaigns')
-        .update({ source_snapshot: trackedSourceSnapshot })
-        .eq('id', campaignId);
+      await mustWrite(
+        supabase
+          .from('meta_campaigns')
+          .update({ source_snapshot: trackedSourceSnapshot })
+          .eq('id', campaignId)
+          .eq('account_id', accountId)
+          .select('id'),
+        'the campaign click links',
+      );
     } catch (error) {
       // A sign-in redirect goes through without being saved as the publish error.
       unstable_rethrow(error);
       const message = error instanceof Error ? error.message : 'Failed to create central campaign click links.';
-      await setPublishError(message);
       return { error: message };
     }
   }
@@ -873,9 +873,9 @@ export async function publishCampaign(
   const preflightError =
     validatePublishPreflight(campaign, adSets) ??
     validateBookingConversionPreflight(campaign, adAccount, conversionSetup) ??
-    validateDeliverySchedulePreflight(campaign, adAccount);
+    validateDeliverySchedulePreflight(campaign, adAccount) ??
+    validateSpendWithinBudget(campaign, adSets);
   if (preflightError) {
-    await setPublishError(preflightError);
     return { error: preflightError };
   }
 
@@ -887,6 +887,8 @@ export async function publishCampaign(
     ? normaliseDeliverySchedule(campaign.delivery_schedule)
     : null;
   const metaAdSetSchedule = deliverySchedule ? toMetaAdSetSchedule(deliverySchedule) : null;
+
+  let metaCampaignId: string | null = campaign.meta_campaign_id ?? null;
 
   try {
     // Audit: a genuine publish attempt begins here (after all pre-publish validation has
@@ -933,7 +935,6 @@ export async function publishCampaign(
         campaignBudget: Number(campaign.budget_amount),
       });
       if (capResult.error) {
-        await setPublishError(capResult.error);
         return { error: capResult.error };
       }
       for (const cap of capResult.caps) {
@@ -943,12 +944,8 @@ export async function publishCampaign(
 
     // ── 6. Create Meta campaign (or resume if already created) ────────────────
 
-    let metaCampaignId: string;
-
-    if (campaign.meta_campaign_id) {
-      // Resuming after partial failure — reuse existing Meta campaign.
-      metaCampaignId = campaign.meta_campaign_id;
-    } else {
+    // Resuming after a partial failure reuses the existing Meta campaign.
+    if (!metaCampaignId) {
       // food_booking uses campaign-level CBO: the campaign owns one budget and Meta shares
       // it across the many short, overlapping ad-set windows. The campaign budget field must
       // match budget_type (DAILY→daily_budget, LIFETIME→lifetime_budget); a lifetime budget
@@ -977,10 +974,15 @@ export async function publishCampaign(
       createdMetaObjects.push(metaCampaignId);
 
       // Persist meta_campaign_id immediately.
-      await supabase
-        .from('meta_campaigns')
-        .update({ meta_campaign_id: metaCampaignId, objective: publishObjective })
-        .eq('id', campaignId);
+      await mustWrite(
+        supabase
+          .from('meta_campaigns')
+          .update({ meta_campaign_id: metaCampaignId, objective: publishObjective })
+          .eq('id', campaignId)
+          .eq('account_id', accountId)
+          .select('id'),
+        `the Meta campaign id ${metaCampaignId}`,
+      );
     }
 
     // ── 7. Process each ad set ────────────────────────────────────────────────
@@ -1052,7 +1054,7 @@ export async function publishCampaign(
         createdMetaObjects.push(metaAdSetId);
         successfulAdSets++; // Fix D5: increment on successful ad set creation
 
-        await supabase
+        await mustWrite(supabase
           .from('ad_sets')
           .update({
             meta_adset_id: metaAdSetId,
@@ -1063,7 +1065,8 @@ export async function publishCampaign(
             budget_amount: usesCampaignBudget ? null : budgetAmount,
             optimisation_goal: optimisationGoal,
           })
-          .eq('id', adSet.id);
+          .eq('id', adSet.id)
+          .select('id'), `the Meta ad set id ${metaAdSetId}`);
       }
 
       // Scheduled campaigns: confirm Meta holds the schedule before this ad set gets ads or
@@ -1168,10 +1171,10 @@ export async function publishCampaign(
             // lets a retry reuse this creative instead of orphaning it.
             creativeId = creative.id;
 
-            await supabase
-              .from('ads')
-              .update({ meta_creative_id: creativeId })
-              .eq('id', ad.id);
+            await mustWrite(
+              supabase.from('ads').update({ meta_creative_id: creativeId }).eq('id', ad.id).select('id'),
+              `the Meta creative id ${creativeId}`,
+            );
           }
 
           // Create the ad itself.
@@ -1181,15 +1184,20 @@ export async function publishCampaign(
             name: ad.name,
             adsetId: metaAdSetId,
             creativeId,
-            status: 'ACTIVE',
+            // Paused until everything is built, so an ad whose id is never saved stays off.
+            status: 'PAUSED',
           });
 
           createdMetaObjects.push(metaAd.id);
 
-          await supabase
-            .from('ads')
-            .update({ meta_ad_id: metaAd.id, status: 'ACTIVE', meta_status: 'ACTIVE' })
-            .eq('id', ad.id);
+          await mustWrite(
+            supabase
+              .from('ads')
+              .update({ meta_ad_id: metaAd.id, status: 'ACTIVE', meta_status: 'ACTIVE' })
+              .eq('id', ad.id)
+              .select('id'),
+            `the Meta ad id ${metaAd.id}`,
+          );
 
           metaAdIdsToActivate.add(metaAd.id);
         } catch (adError) {
@@ -1206,14 +1214,26 @@ export async function publishCampaign(
     if (adSets.length > 0 && successfulAdSets === 0) {
       const noAdSetsMsg =
         'Campaign created on Meta but no ad sets could be published. This may be a configuration issue — please retry or contact support.';
-      await setPublishError(noAdSetsMsg);
-      return { error: 'No ad sets published' };
+      return { error: noAdSetsMsg };
     }
 
     // ── 9. Activate Meta objects ──────────────────────────────────────────────
 
     // Campaign/ad sets are created paused while the object tree is incomplete.
-    // Only switch delivery on after all required ads exist.
+    // Only switch delivery on after all required ads exist. The row is marked first, so a run
+    // killed here never leaves a campaign that is on at Meta and shown as a draft. A pause
+    // pressed meanwhile clears the claim, which stops this write and rolls back.
+    await mustWrite(
+      supabase
+        .from('meta_campaigns')
+        .update({ status: 'NEEDS_ATTENTION', publish_error: INTERRUPTED })
+        .eq('id', campaignId)
+        .eq('account_id', accountId)
+        .eq('publish_started_at', claim)
+        .select('id'),
+      'the publish progress',
+    );
+
     for (const metaAdId of metaAdIdsToActivate) {
       await setMetaObjectStatus(metaAdId, accessToken, 'ACTIVE');
       activatedMetaObjects.push(metaAdId);
@@ -1229,10 +1249,16 @@ export async function publishCampaign(
 
     // ── 10. Mark campaign ACTIVE ──────────────────────────────────────────────
 
-    await supabase
-      .from('meta_campaigns')
-      .update({ status: 'ACTIVE', meta_status: 'ACTIVE', publish_error: null })
-      .eq('id', campaignId);
+    await mustWrite(
+      supabase
+        .from('meta_campaigns')
+        .update({ status: 'ACTIVE', meta_status: 'ACTIVE', publish_error: null, publish_started_at: null })
+        .eq('id', campaignId)
+        .eq('account_id', accountId)
+        .eq('publish_started_at', claim)
+        .select('id'),
+      'the live campaign',
+    );
 
     await logPublishAuditEvent({
       accountId,
@@ -1241,9 +1267,6 @@ export async function publishCampaign(
       resourceId: campaignId,
       details: { campaignKind: campaign.campaign_kind, metaCampaignId },
     });
-
-    revalidatePath('/campaigns');
-    revalidatePath(`/campaigns/${campaignId}`);
 
     return { success: true };
   } catch (err) {
@@ -1263,31 +1286,52 @@ export async function publishCampaign(
       console.error('[publishCampaign] Failed to write publish_failure audit event:', auditErr);
     }
 
-    // Write the error to DB so the detail page can surface it.
-    await setPublishError(message);
-
-    // Best-effort rollback: pause all created Meta objects.
+    // Roll back: the campaign first, proved by a read, because paused there nothing delivers.
+    const stop = metaCampaignId ? await stopOnMeta(metaCampaignId, accessToken, adAccountId) : null;
     for (const metaObjectId of Array.from(new Set([...activatedMetaObjects, ...createdMetaObjects]))) {
+      if (metaObjectId === metaCampaignId) continue;
       try {
         await pauseMetaObject(metaObjectId, accessToken);
       } catch (rollbackErr) {
-        // Ignore rollback errors — continue trying remaining objects.
         console.error(`[publishCampaign] Rollback failed for ${metaObjectId}:`, rollbackErr);
       }
     }
 
-    // Reset campaign status to DRAFT — swallow any update error.
+    const stopped = !stop || stop.stopped;
+    const failure = stopped
+      ? message
+      : `${message} Meta also did not confirm that the campaign is paused, so it may be spending. Press Pause campaign, or check Ads Manager.`;
+
     try {
-      await supabase
+      const { error } = await supabase
         .from('meta_campaigns')
-        .update({ status: 'DRAFT', meta_status: null })
-        .eq('id', campaignId);
+        .update({
+          status: stopped ? 'DRAFT' : 'NEEDS_ATTENTION',
+          meta_status: null,
+          ...(metaCampaignId ? { meta_campaign_id: metaCampaignId } : {}),
+        })
+        .eq('id', campaignId)
+        .eq('account_id', accountId);
+      if (error) console.error('[publishCampaign] Failed to reset campaign status after error:', error.message);
     } catch (updateErr) {
       console.error('[publishCampaign] Failed to reset campaign status after error:', updateErr);
     }
 
-    return { error: message }; // Fix D7: already mapped to user-friendly text
+    return { error: failure }; // Fix D7: already mapped to user-friendly text
   }
+}
+
+/**
+ * A total budget must not be split into ad set budgets that add up to more than the total,
+ * which the minimum of one pound per ad set would otherwise do on a very small budget.
+ */
+function validateSpendWithinBudget(campaign: CampaignRow, adSets: AdSetRow[]): string | null {
+  if (isFoodBookingCampaign(campaign)) return null;
+  if (campaign.budget_type === 'DAILY' && hasSequentialNonOverlappingSchedule(campaign, adSets)) return null;
+  const allocatedPence = Array.from(allocateAdSetBudgets(campaign, adSets).values())
+    .reduce((total, pounds) => total + Math.round(pounds * 100), 0);
+  if (allocatedPence <= Math.round(Number(campaign.budget_amount) * 100)) return null;
+  return 'The budget is too small to share between the ad sets without spending more than it. Raise the budget.';
 }
 
 function validatePublishPreflight(campaign: CampaignRow, adSets: AdSetRow[]): string | null {
@@ -1354,7 +1398,8 @@ function validatePublishDestination(value: string | null, sourceSnapshot: Record
 // ---------------------------------------------------------------------------
 
 /**
- * Pauses a live campaign by calling the Meta API and updating local status.
+ * Pauses a campaign on Meta, reads it back and records it. Owners only, and never held back
+ * by billing: it stops spend.
  */
 export async function pauseCampaign(
   campaignId: string,
@@ -1362,55 +1407,14 @@ export async function pauseCampaign(
   // Deliberately NOT gated on the paidAds switch: Meta keeps serving a live
   // campaign whatever this app shows, so a brand must always be able to stop
   // spend, even after its paid-ads switch is turned off.
-  const { accountId } = await requireAuthContext();
-  const supabase = createServiceSupabaseClient();
+  const ctx = await requireAuthContext();
+  const refused = await refusePaidAction(ctx, { owner: true });
+  if (refused) return { error: refused };
 
-  // 1. Fetch campaign — verify ownership and get meta_campaign_id.
-  const { data: campaign, error: campaignError } = await supabase
-    .from('meta_campaigns')
-    .select('meta_campaign_id, account_id')
-    .eq('id', campaignId)
-    .eq('account_id', accountId)
-    .single<{ meta_campaign_id: string | null; account_id: string }>();
-
-  if (campaignError || !campaign) {
-    return { error: campaignError?.message ?? 'Campaign not found.' };
-  }
-
-  if (!campaign.meta_campaign_id) {
-    return { error: 'Campaign has not been published to Meta yet.' };
-  }
-
-  // 2. Fetch access token.
-  let pauseAccessToken: string | null;
-  try {
-    ({ accessToken: pauseAccessToken } = await getMetaAdAccountTokens(supabase, accountId));
-  } catch (tokenError) {
-    return { error: tokenError instanceof Error ? tokenError.message : 'Could not load the Meta Ads token.' };
-  }
-
-  if (!pauseAccessToken) {
-    return { error: 'Meta Ads account not connected. Please reconnect in Connections.' };
-  }
-
-  // 3. Pause via Meta API.
-  try {
-    await pauseMetaObject(campaign.meta_campaign_id, pauseAccessToken);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to pause campaign on Meta.';
-    return { error: message };
-  }
-
-  // 4. Update local status.
-  await supabase
-    .from('meta_campaigns')
-    .update({ status: 'PAUSED', meta_status: 'PAUSED' })
-    .eq('id', campaignId);
-
+  const result = await pauseOnMeta(createServiceSupabaseClient(), ctx.accountId, campaignId);
   revalidatePath('/campaigns');
   revalidatePath(`/campaigns/${campaignId}`);
-
-  return { success: true };
+  return result;
 }
 
 export async function syncCampaignPerformance(
@@ -1418,8 +1422,11 @@ export async function syncCampaignPerformance(
 ): Promise<{ success: true } | { error: string }> {
   try {
     const { accountId } = await requireFeatureContext('paidAds');
-    await syncMetaCampaignPerformance(campaignId, { accountId });
+    const result = await syncMetaCampaignPerformance(campaignId, { accountId });
     revalidatePath(`/campaigns/${campaignId}`);
+    if (result?.failed) {
+      return { error: `The campaign synced, but ${result.failed} of its ad sets or ads could not be read from Meta.` };
+    }
     return { success: true };
   } catch (err) {
     unstable_rethrow(err);

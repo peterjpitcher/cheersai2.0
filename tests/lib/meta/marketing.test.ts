@@ -732,7 +732,7 @@ describe('readMetaAdForLaunch', () => {
 
     expect(vi.mocked(global.fetch)).toHaveBeenCalledTimes(1);
     const [url, init] = vi.mocked(global.fetch).mock.calls[0];
-    expect(init).toEqual({ method: 'GET' });
+    expect(init).toEqual(expect.objectContaining({ method: 'GET' }));
     const parsed = new URL(String(url));
     expect(parsed.pathname).toBe('/v24.0/ad_1');
     const fields = parsed.searchParams.get('fields') ?? '';
@@ -1143,6 +1143,7 @@ describe('fetchMetaObjectInsights', () => {
       } as Response);
 
     await expect(fetchMetaObjectInsights('object_123', 'token')).resolves.toEqual({
+      effectiveStatus: 'PAUSED',
       spend: 12,
       impressions: 500,
       reach: 400,

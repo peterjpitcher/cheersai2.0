@@ -51,6 +51,8 @@ import { DeleteCampaignButton } from './DeleteCampaignButton';
 
 interface CampaignDashboardProps {
   dashboard: CampaignDashboardModel;
+  /** Deleting a campaign is for owners. */
+  isOwner?: boolean;
 }
 
 type ActionTone = DashboardAttentionSeverity | 'success';
@@ -112,7 +114,7 @@ const SEVERITY_RANK: Record<DashboardAttentionSeverity, number> = {
   info: 2,
 };
 
-export function CampaignDashboard({ dashboard }: CampaignDashboardProps) {
+export function CampaignDashboard({ dashboard, isOwner = false }: CampaignDashboardProps) {
   if (dashboard.campaigns.length === 0) {
     return (
       <div
@@ -136,7 +138,7 @@ export function CampaignDashboard({ dashboard }: CampaignDashboardProps) {
   return (
     <div className="space-y-5">
       <SummaryMetrics dashboard={dashboard} />
-      <CampaignScoreboard dashboard={dashboard} />
+      <CampaignScoreboard dashboard={dashboard} isOwner={isOwner} />
       <CommandCentre dashboard={dashboard} />
 
       <section className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]">
@@ -588,7 +590,7 @@ function MiniStat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function CampaignScoreboard({ dashboard }: { dashboard: CampaignDashboardModel }) {
+function CampaignScoreboard({ dashboard, isOwner }: { dashboard: CampaignDashboardModel; isOwner: boolean }) {
   const [showFinished, setShowFinished] = useState(false);
   const sortedCampaigns = [...dashboard.campaigns].sort(compareCampaignScoreboard);
   const openCampaigns = sortedCampaigns.filter((campaign) => !campaign.deliveryStatus.finished);
@@ -707,7 +709,7 @@ function CampaignScoreboard({ dashboard }: { dashboard: CampaignDashboardModel }
                         <Link href={`/campaigns/${campaign.id}`} className="text-xs font-semibold hover:underline" style={{ color: 'var(--c-orange-hi)' }}>
                           Open
                         </Link>
-                        <DeleteCampaignButton campaignId={campaign.id} campaignName={campaign.name} />
+                        {isOwner && <DeleteCampaignButton campaignId={campaign.id} campaignName={campaign.name} />}
                       </div>
                     </td>
                   </tr>

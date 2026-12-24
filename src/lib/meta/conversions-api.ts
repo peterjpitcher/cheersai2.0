@@ -1,5 +1,6 @@
 import { getMetaAdAccountTokens } from '@/lib/meta/ad-account-tokens';
 import { getMetaGraphApiBase } from '@/lib/meta/graph';
+import { META_TIMEOUT_MS } from '@/lib/meta/graph-client';
 import type { createServiceSupabaseClient } from '@/lib/supabase/service';
 
 type SupabaseClientLike = ReturnType<typeof createServiceSupabaseClient>;
@@ -122,6 +123,7 @@ export async function forwardBookingConversionToMetaCapi(args: {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(META_TIMEOUT_MS),
     });
     const body = await response.json().catch(() => null) as { error?: { message?: string } } | null;
 
