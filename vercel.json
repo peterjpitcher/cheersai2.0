@@ -1,4 +1,5 @@
 {
+  "buildCommand": "rm -rf .next/cache/webpack && npm run build",
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": [
     "lhr1"
