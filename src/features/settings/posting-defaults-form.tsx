@@ -12,11 +12,6 @@ import {
   PostingDefaultsFormValues,
   postingDefaultsFormSchema,
 } from "@/features/settings/schema";
-import {
-  BANNER_PALETTES,
-  paletteFromColours,
-  type BannerPaletteId,
-} from "@/lib/banner/palette";
 import { updatePostingDefaults } from "@/app/(app)/settings/actions";
 import { Button } from "@/components/ui/button";
 
@@ -294,10 +289,10 @@ export function PostingDefaultsForm({ data }: PostingDefaultsFormProps) {
           Banner defaults
         </legend>
         <p className="mb-4 text-sm" style={{ color: "var(--c-ink-3)" }}>
-          Account-wide defaults for the proximity banner that appears over post
-          imagery. Per-post overrides take precedence when set.
+          The banner is the strip over an event post&apos;s picture that says when it is.
+          Text typed on a single post still shows.
         </p>
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4">
           <Controller
             control={form.control}
             name="bannerDefaults.bannersEnabled"
@@ -314,132 +309,10 @@ export function PostingDefaultsForm({ data }: PostingDefaultsFormProps) {
                     Banners on by default
                   </span>
                   <span className="text-xs" style={{ color: "var(--c-ink-3)" }}>
-                    New scheduled posts inherit this setting.
+                    Event posts scheduled from now get the date banner.
                   </span>
                 </span>
               </label>
-            )}
-          />
-          <Controller
-            control={form.control}
-            name="bannerDefaults.bannerPosition"
-            render={({ field }) => (
-              <div className="p-4" style={checkboxCardStyle}>
-                <span className="block text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>
-                  Default position
-                </span>
-                <div className="mt-2 grid grid-cols-4 gap-2">
-                  {(["top", "bottom", "left", "right"] as const).map((position) => (
-                    <label
-                      key={position}
-                      className="cursor-pointer px-3 py-2 text-center text-xs font-semibold uppercase tracking-wide"
-                      style={{
-                        borderRadius: "var(--r-lg)",
-                        border: field.value === position
-                          ? "1px solid var(--c-ink)"
-                          : "1px solid var(--c-line)",
-                        backgroundColor: field.value === position
-                          ? "var(--c-ink)"
-                          : "var(--c-card)",
-                        color: field.value === position
-                          ? "white"
-                          : "var(--c-ink-3)",
-                      }}
-                    >
-                      <input
-                        type="radio"
-                        name={field.name}
-                        value={position}
-                        checked={field.value === position}
-                        onChange={() => field.onChange(position)}
-                        className="sr-only"
-                      />
-                      {position}
-                    </label>
-                  ))}
-                </div>
-              </div>
-            )}
-          />
-          <Controller
-            control={form.control}
-            name="bannerDefaults.bannerBg"
-            render={({ field: bgField }) => (
-              <Controller
-                control={form.control}
-                name="bannerDefaults.bannerTextColour"
-                render={({ field: textField }) => {
-                  const selected = paletteFromColours(
-                    bgField.value ?? BANNER_PALETTES.bronze.bg,
-                    textField.value ?? BANNER_PALETTES.bronze.text,
-                  );
-                  return (
-                    <div className="p-4" style={checkboxCardStyle}>
-                      <span className="block text-sm font-medium" style={{ color: "var(--c-ink-2)" }}>
-                        Default colour
-                      </span>
-                      <p className="mt-1 text-xs" style={{ color: "var(--c-ink-3)" }}>
-                        Choose between the two brand presets. Both background
-                        and text colours update together.
-                      </p>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {(Object.keys(BANNER_PALETTES) as BannerPaletteId[]).map(
-                          (id) => {
-                            const preset = BANNER_PALETTES[id];
-                            const isSelected = selected === id;
-                            return (
-                              <button
-                                key={id}
-                                type="button"
-                                aria-pressed={isSelected}
-                                aria-label={`${preset.label} banner colour`}
-                                onClick={() => {
-                                  bgField.onChange(preset.bg);
-                                  textField.onChange(preset.text);
-                                }}
-                                className="flex items-center gap-2 px-3 py-2 text-xs font-semibold uppercase tracking-wide"
-                                style={{
-                                  borderRadius: "var(--r-lg)",
-                                  border: isSelected
-                                    ? "1px solid var(--c-ink)"
-                                    : "1px solid var(--c-line)",
-                                  backgroundColor: isSelected
-                                    ? "var(--c-ink)"
-                                    : "var(--c-card)",
-                                  color: isSelected
-                                    ? "white"
-                                    : "var(--c-ink-3)",
-                                }}
-                              >
-                                <span
-                                  className="inline-block h-4 w-4 rounded"
-                                  style={{ backgroundColor: preset.bg, border: "1px solid rgba(255,255,255,0.4)" }}
-                                  aria-hidden="true"
-                                />
-                                <span>{preset.label}</span>
-                              </button>
-                            );
-                          },
-                        )}
-                      </div>
-                      {form.formState.errors.bannerDefaults?.bannerBg?.message ? (
-                        <p className="mt-1 text-xs" style={{ color: "var(--c-claret)" }}>
-                          {form.formState.errors.bannerDefaults.bannerBg.message}
-                        </p>
-                      ) : null}
-                      {form.formState.errors.bannerDefaults?.bannerTextColour
-                        ?.message ? (
-                        <p className="mt-1 text-xs" style={{ color: "var(--c-claret)" }}>
-                          {
-                            form.formState.errors.bannerDefaults.bannerTextColour
-                              .message
-                          }
-                        </p>
-                      ) : null}
-                    </div>
-                  );
-                }}
-              />
             )}
           />
         </div>

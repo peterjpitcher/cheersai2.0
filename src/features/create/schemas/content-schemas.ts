@@ -12,6 +12,7 @@
 import { DateTime } from 'luxon';
 import { z } from 'zod';
 
+import { BRIEF_PROMPT_MAX_CHARS, PROOF_POINT_MAX_CHARS, PROOF_POINTS_MAX } from '@/lib/ai/limits';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
 import { EVENT_FACT_LIMITS } from '@/lib/management-app/event-facts';
 import { CREATABLE_PLATFORMS, META_PLATFORMS } from '@/lib/platforms/registry';
@@ -79,7 +80,10 @@ const eventFactSheetSchema = z.object({
 
 const baseContentSchema = z.object({
   title: z.string().min(1, 'Title is required').max(200),
-  prompt: z.string().default(''),
+  prompt: z
+    .string()
+    .max(BRIEF_PROMPT_MAX_CHARS, `The brief is too long. Keep it under ${BRIEF_PROMPT_MAX_CHARS} characters.`)
+    .default(''),
   platforms: z
     .array(z.enum(CREATABLE_PLATFORMS))
     .min(1, 'Select at least one platform'),
@@ -107,7 +111,10 @@ const baseContentSchema = z.object({
   ctaStyle: z
     .enum(['default', 'direct', 'urgent', 'none'])
     .default('default'),
-  proofPoints: z.array(z.string()).default([]),
+  proofPoints: z
+    .array(z.string().max(PROOF_POINT_MAX_CHARS, `Keep each proof point under ${PROOF_POINT_MAX_CHARS} characters.`))
+    .max(PROOF_POINTS_MAX, `Use no more than ${PROOF_POINTS_MAX} proof points.`)
+    .default([]),
   ctaLinks: z
     .object({
       facebook: z
@@ -122,6 +129,13 @@ const baseContentSchema = z.object({
         .optional(),
     })
     .partial()
+    .optional(),
+  // Optional custom CTA button text (e.g. "Order online"). Used for the Facebook
+  // copy CTA and the link-in-bio card button.
+  ctaLabel: z
+    .string()
+    .max(40, 'Keep the button text under 40 characters')
+    .transform((value) => value.trim() || undefined)
     .optional(),
 });
 
@@ -237,13 +251,6 @@ export const weeklyCampaignBriefSchema = baseContentSchema.extend({
   endDate: z.string().date(),
   // Whether each occurrence posts to the feed or as a story (Facebook/Instagram only).
   placement: z.enum(['feed', 'story']).default('feed'),
-  // Optional custom CTA button text (e.g. "Order online"). Used for the Facebook
-  // copy CTA and the link-in-bio card button; defaults to "Book a table" when unset.
-  ctaLabel: z
-    .string()
-    .max(40, 'Keep the button text under 40 characters')
-    .transform((value) => value.trim() || undefined)
-    .optional(),
 });
 
 // ---------------------------------------------------------------------------

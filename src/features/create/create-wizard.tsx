@@ -16,7 +16,10 @@ import { reportBrowserError } from '@/lib/sentry/browser';
 import { unstable_rethrow } from 'next/navigation';
 import { createDraft, getDraft, createScheduledBatch } from '@/app/actions/content';
 import { attachMediaToContent } from '@/app/actions/media';
-import { getCreateModalData } from '@/features/create/create-modal-actions';
+import { getCreateModalData, getCreateModalSettings } from '@/features/create/create-modal-actions';
+import { useConfirm } from '@/components/ui/confirm-dialog';
+import { noTimeLeftOn, slotForDate } from '@/features/create/initial-date';
+import { firstErrorMessage } from '@/features/create/forms/first-error';
 import { getContentTypeDefaults } from '@/features/create/content-type-defaults';
 import type { MediaAssetSummary } from '@/lib/library/data';
 import type { AccountBannerDefaults } from '@/lib/banner/config';
@@ -39,7 +42,7 @@ import {
   mergeLibraryItems,
   type ArtworkAttribution,
 } from '@/features/create/artwork-selection';
-import { isGenerationContextStale } from '@/features/create/generation-context';
+import { isGenerationContextStale, POST_NOW_SLOT_KEY } from '@/features/create/generation-context';
 import type { ArtworkUiState, ArtworkUiStatus } from '@/features/create/artwork-status';
 import { GenerateStep } from '@/features/create/steps/generate-step';
 import { MediaStep } from '@/features/create/steps/media-step';
@@ -77,6 +80,8 @@ interface CreateWizardProps {
   onClose: () => void;
   /** After "Save as Draft"; without it the wizard just closes. */
   onDraftSaved?: () => void;
+  /** The London day (yyyy-MM-dd) a new post was asked for. Ignored when resuming a draft. */
+  initialDate?: string;
   /** The id of a draft this wizard made, before it goes in the address. */
   onDraftCreated?: (draftId: string) => void;
 }
@@ -96,13 +101,18 @@ const AUTOSAVE_DELAY_MS = 800;
  * Media and schedule context collected before AI generation so copy can be
  * written with the actual publishing context in mind.
  */
-export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved, onDraftCreated }: CreateWizardProps): React.JSX.Element {
+export function CreateWizard({ initialDraftId, initialDate, accountId, onClose, onDraftSaved, onDraftCreated }: CreateWizardProps): React.JSX.Element {
   const [currentStep, setCurrentStep] = useState(0);
   const [direction, setDirection] = useState(1);
   const [draftId, setDraftId] = useState<string | null>(initialDraftId ?? null);
   const [isCreatingDraft, setIsCreatingDraft] = useState(false);
   // A second press of Next before the first draft exists must not make another.
   const creatingDraftRef = useRef(false);
+  // Held for the whole of a move forward, so a double press cannot skip a step.
+  const advancingRef = useRef(false);
+  const [isAdvancing, setIsAdvancing] = useState(false);
+  const { confirm, confirmDialog } = useConfirm();
+  const openedForDate = initialDraftId ? undefined : initialDate;
   // Read once: putting the new draft's id in the address later hands it back as
   // a prop, which must not reload the draft over what is being typed.
   const resumeIdRef = useRef(initialDraftId);
@@ -115,7 +125,10 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
   const finishedRef = useRef(false);
   const unsavedRef = useRef(false);
   const [selectedMediaIds, setSelectedMediaIds] = useState<string[]>([]);
-  const [selectedSlots, setSelectedSlots] = useState<ScheduleSlot[]>([]);
+  const [selectedSlots, setSelectedSlots] = useState<ScheduleSlot[]>(() => {
+    const slot = slotForDate(openedForDate, 'instant_post');
+    return slot ? [slot] : [];
+  });
   const [generatedSlotCopies, setGeneratedSlotCopies] = useState<SlotGeneratedCopy[]>([]);
   const [lastGenerationContext, setLastGenerationContext] = useState<GenerationBatchContext | null>(null);
   const [isSubmitting] = useState(false);
@@ -129,6 +142,14 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
   const defaultEventVenueRef = useRef('');
   const [bannerDefaults, setBannerDefaults] = useState<AccountBannerDefaults | null>(null);
   const toast = useToast();
+
+  // Opened from today with no time left to post: say so, and start on tomorrow.
+  const toldTomorrowRef = useRef(false);
+  useEffect(() => {
+    if (toldTomorrowRef.current || !noTimeLeftOn(openedForDate, 'instant_post')) return;
+    toldTomorrowRef.current = true;
+    toast.info('There is no time left to post today, so this starts on tomorrow.');
+  }, [openedForDate, toast]);
 
   const { save, adopt, isSaving, lastError: saveError, conflict } = useAutoSaveDraft(draftId);
   /** Set by a load: the next state built is what is already stored. */
@@ -162,7 +183,7 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
       includeEmojis: true,
       ctaStyle: 'default',
       proofPoints: [],
-      publishMode: 'now',
+      publishMode: slotForDate(openedForDate, 'instant_post') ? 'schedule' : 'now',
     },
     mode: 'onTouched',
   });
@@ -256,11 +277,30 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
   }, [form, loadAttempt]);
 
   // -----------------------------------------------------------------------
-  // Load media library on mount
+  // Load settings on open, and the media library when a step needs it
   // -----------------------------------------------------------------------
 
   useEffect(() => {
     if (!accountId || loadState !== 'ready') return;
+    getCreateModalSettings()
+      .then((data) => {
+        if (data.bannerDefaults) setBannerDefaults(data.bannerDefaults);
+        defaultEventVenueRef.current = data.defaultEventVenue ?? '';
+      })
+      .catch((error) => {
+        console.error('[create-wizard] failed to load posting settings', error);
+        toast.error('Couldn’t load your posting settings', { description: 'Try refreshing before you schedule.' });
+      });
+  }, [accountId, toast, loadState]);
+
+  const needsLibrary = currentStep >= 1;
+  const libraryRequestedRef = useRef(false);
+  const [isLibraryLoading, setIsLibraryLoading] = useState(false);
+
+  useEffect(() => {
+    if (!accountId || loadState !== 'ready' || !needsLibrary || libraryRequestedRef.current) return;
+    libraryRequestedRef.current = true;
+    setIsLibraryLoading(true);
     getCreateModalData(resumedMediaIdsRef.current)
       .then((data) => {
         // Merge, never replace. This resolves after mount, and an event-artwork
@@ -268,20 +308,18 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
         // imported asset while its id stayed selected, leaving the later steps
         // showing a selection they cannot render.
         setLibraryItems((current) => mergeLibraryItems(current, data.mediaAssets));
-        if (data.bannerDefaults) {
-          setBannerDefaults(data.bannerDefaults);
-        }
-        defaultEventVenueRef.current = data.defaultEventVenue ?? '';
       })
       .catch((error) => {
-        // Non-blocking — uploads still work — but surface it: a silent failure here
+        // Non-blocking, as uploads still work, but shown: a silent failure here
         // leaves the library empty and every preview reads "No media attached".
         console.error('[create-wizard] failed to load media library', error);
+        libraryRequestedRef.current = false;
         toast.error('Couldn’t load your media library', {
           description: 'You can still upload, but existing media may not appear. Try refreshing.',
         });
-      });
-  }, [accountId, toast, loadState]);
+      })
+      .finally(() => setIsLibraryLoading(false));
+  }, [accountId, toast, loadState, needsLibrary, loadAttempt]);
 
   // -----------------------------------------------------------------------
   // Auto-save helper
@@ -468,10 +506,22 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
   }, [artworkReplacement]);
 
   const handleContentTypeChange = useCallback(
-    (type: ContentType) => {
+    async (type: ContentType) => {
+      // Pressing the type already chosen clears nothing.
+      if (generatedSlotCopies.some((copy) => copy.copy)) {
+        if (type === form.getValues('contentType')) return;
+        const sure = await confirm({
+          title: 'Change the type of post?',
+          description: 'The posts written for this one, and your edits to them, will be cleared.',
+          confirmLabel: 'Change and clear',
+        });
+        if (!sure) return;
+      }
+
       // Switching content type invalidates any slots/copy derived for the old
       // type (e.g. weekly's auto-derived occurrences must not leak onto an event).
-      setSelectedSlots([]);
+      const openedSlot = slotForDate(openedForDate, type);
+      setSelectedSlots(openedSlot ? [openedSlot] : []);
       setGeneratedSlotCopies([]);
       setLastGenerationContext(null);
       setWeeklySeed(null);
@@ -497,16 +547,22 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
         contentType: type,
         ...sharedFields,
         ...getContentTypeDefaults(type, { defaultEventVenue: defaultEventVenueRef.current }),
+        ...(openedSlot && type === 'instant_post' ? { publishMode: 'schedule' } : {}),
       } as ContentBriefInput);
     },
-    [form],
+    [form, generatedSlotCopies, confirm, openedForDate],
   );
 
-  const goNext = useCallback(async () => {
+  const advance = useCallback(async () => {
+    const target = Math.min(currentStep + 1, STEP_LABELS.length - 1);
     // Step 0 → 1 (Brief → Media): validate brief, create draft if needed
     if (currentStep === 0) {
       const valid = await form.trigger();
-      if (!valid) return;
+      if (!valid) {
+        // Always said: the field at fault may be off screen or not show its own message.
+        toast.error(firstErrorMessage(form.control._formState.errors) ?? 'Check the brief and try again.');
+        return;
+      }
 
       // Weekly recurring: block progression when the day/end-date settings
       // produce zero occurrences or more than the 12-post cap (the pure Zod
@@ -612,8 +668,20 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
     }
 
     setDirection(1);
-    setCurrentStep((prev) => Math.min(prev + 1, STEP_LABELS.length - 1));
+    setCurrentStep(target);
   }, [currentStep, draftId, form, save, buildDraftState, selectedMediaIds, selectedSlots, toast, onDraftCreated, callUnconfirmed]);
+
+  const goNext = useCallback(async () => {
+    if (advancingRef.current) return;
+    advancingRef.current = true;
+    setIsAdvancing(true);
+    try {
+      await advance();
+    } finally {
+      advancingRef.current = false;
+      setIsAdvancing(false);
+    }
+  }, [advance]);
 
   const goBack = useCallback(() => {
     save(buildDraftState());
@@ -625,9 +693,34 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
   const reloadDraft = useCallback(() => {
     resumeIdRef.current = draftId ?? undefined;
     unsavedRef.current = false;
+    libraryRequestedRef.current = false;
     setLoadState('loading');
     setLoadAttempt((n) => n + 1);
   }, [draftId]);
+
+  /**
+   * The approved posts for the dates chosen now, each at its date's time. A
+   * removed date's words are kept on the draft but never sent.
+   */
+  const approvedSlotCopies = (postNowAt: string | null) =>
+    generatedSlotCopies.flatMap((sc) => {
+      // A story carries no words, so its empty copy is made here and never stored.
+      const copy = sc.storyOnly ? { facebook: { body: '' }, instagram: { body: '' } } : sc.copy;
+      if (sc.approved !== true || sc.status !== 'ready' || !copy) return [];
+      const slot = selectedSlots.find((candidate) => candidate.key === sc.slotKey);
+      if (!slot && (selectedSlots.length > 0 || sc.slotKey !== POST_NOW_SLOT_KEY)) return [];
+      const scheduledAt = slot
+        ? DateTime.fromISO(`${slot.date}T${slot.time}`, { zone: DEFAULT_TIMEZONE }).toISO()
+        : sc.scheduledAt ?? postNowAt;
+      return [{
+        slotKey: sc.slotKey,
+        scheduledAt: scheduledAt!,
+        label: sc.label,
+        copy,
+        mediaIds: sc.mediaIds ?? selectedMediaIds,
+        bannerTextOverride: sc.bannerTextOverride,
+      }];
+    });
 
   // -----------------------------------------------------------------------
   // Progress fraction
@@ -844,6 +937,7 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
                 publishMode={watchedContentType === 'instant_post' ? watchedPublishMode : 'schedule'}
                 accountId={accountId}
                 libraryItems={libraryItems}
+                isLibraryLoading={isLibraryLoading}
                 onLibraryUpdate={setLibraryItems}
                 bannerDefaults={bannerDefaults}
                 isContextStale={isGenerationContextStale(lastGenerationContext, selectedMediaIds, selectedSlots)}
@@ -861,16 +955,7 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
                 }}
                 onScheduleAll={async () => {
                   if (!draftId) return;
-                  const readySlotCopies = generatedSlotCopies
-                    .filter(sc => sc.approved === true && sc.status === 'ready' && sc.copy !== null)
-                    .map(sc => ({
-                      slotKey: sc.slotKey,
-                      scheduledAt: sc.scheduledAt!,
-                      label: sc.label,
-                      copy: sc.copy!,
-                      mediaIds: sc.mediaIds ?? selectedMediaIds,
-                      bannerTextOverride: sc.bannerTextOverride,
-                    }));
+                  const readySlotCopies = approvedSlotCopies(null);
                   if (!readySlotCopies.length) return;
                   // Saved first: a draft changed somewhere else is not scheduled.
                   if ((await save(buildDraftState()))?.conflict) return;
@@ -899,21 +984,13 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
                     void save(buildDraftState());
                   } else {
                     toast.success(`${readySlotCopies.length} post${readySlotCopies.length === 1 ? '' : 's'} scheduled`);
+                    if ('notice' in result && result.notice) toast.info(result.notice);
                     onClose();
                   }
                 }}
                 onQueueAll={async () => {
                   if (!draftId) return;
-                  const readySlotCopies = generatedSlotCopies
-                    .filter(sc => sc.approved === true && sc.status === 'ready' && sc.copy !== null)
-                    .map(sc => ({
-                      slotKey: sc.slotKey,
-                      scheduledAt: sc.scheduledAt ?? new Date().toISOString(),
-                      label: sc.label,
-                      copy: sc.copy!,
-                      mediaIds: sc.mediaIds ?? selectedMediaIds,
-                      bannerTextOverride: sc.bannerTextOverride,
-                    }));
+                  const readySlotCopies = approvedSlotCopies(new Date().toISOString());
                   if (!readySlotCopies.length) return;
                   // Saved first: a draft changed somewhere else is not scheduled.
                   if ((await save(buildDraftState()))?.conflict) return;
@@ -942,6 +1019,7 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
                     void save(buildDraftState());
                   } else {
                     toast.success('Content queued for publishing');
+                    if ('notice' in result && result.notice) toast.info(result.notice);
                     onClose();
                   }
                 }}
@@ -954,7 +1032,8 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
 
       {/* Navigation buttons — sticky on mobile for reachability */}
       <div
-        className="sticky bottom-0 z-10 -mx-4 px-4 sm:static sm:mx-0 sm:px-0"
+        // Above the 44px phone navigation, which shows below the sm breakpoint.
+        className="sticky bottom-[44px] z-10 -mx-4 px-4 sm:static sm:mx-0 sm:px-0"
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -969,7 +1048,8 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
           type="button"
           variant="ghost"
           onClick={currentStep === 0 ? onClose : goBack}
-          disabled={isCreatingDraft}
+          className="max-md:min-h-11"
+          disabled={isCreatingDraft || isAdvancing}
         >
           <ChevronLeft className="size-4 mr-1" aria-hidden="true" />
           {currentStep === 0 ? 'Cancel' : 'Back'}
@@ -980,7 +1060,8 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
             type="button"
             variant="amber"
             onClick={goNext}
-            disabled={isCreatingDraft}
+            className="max-md:min-h-11"
+            disabled={isCreatingDraft || isAdvancing}
           >
             {isCreatingDraft ? (
               <Loader2 className="size-4 mr-1 animate-spin" aria-hidden="true" />
@@ -989,6 +1070,7 @@ export function CreateWizard({ initialDraftId, accountId, onClose, onDraftSaved,
           </Button>
         ) : null}
       </div>
+      {confirmDialog}
     </div>
   );
 }

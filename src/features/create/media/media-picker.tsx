@@ -2,7 +2,7 @@
 
 import { GripVertical, X } from 'lucide-react';
 import Image from 'next/image';
-import { useCallback, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 
 import { MediaUploadPanel } from '@/features/library/media-upload-panel';
 import { updateMediaAsset } from '@/app/(app)/library/actions';
@@ -55,19 +55,26 @@ export function MediaPicker({
   onLibraryItemsChange,
   singleImage = false,
 }: MediaPickerProps): React.JSX.Element {
-  const [allItems, setAllItems] = useState<MediaAssetSummary[]>(libraryItems);
+  // The parent's list is the list, so media that arrives after this opens is shown.
+  // A copy of its own is kept only when there is no parent to keep one.
+  const [ownItems, setOwnItems] = useState<MediaAssetSummary[]>(libraryItems);
+  const allItems = onLibraryItemsChange ? libraryItems : ownItems;
+  // Several uploads finish one after another: each adds to the last choice, not
+  // to the choice there was when the upload started.
+  const selectedRef = useRef(selectedMediaIds);
+  useEffect(() => {
+    selectedRef.current = selectedMediaIds;
+  }, [selectedMediaIds]);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Apply a library change locally AND mirror it to the parent so both copies
-  // stay in sync. The generate-step preview resolves selected media against the
-  // wizard's library, so an upload that only updated this component's local copy
-  // would render as "No media attached" downstream.
+  // The generate-step preview resolves selected media against the wizard's
+  // library, so a change goes there.
   const applyLibraryChange = useCallback<Dispatch<SetStateAction<MediaAssetSummary[]>>>(
     (action) => {
-      setAllItems(action);
-      onLibraryItemsChange?.(action);
+      if (onLibraryItemsChange) onLibraryItemsChange(action);
+      else setOwnItems(action);
     },
     [onLibraryItemsChange],
   );
@@ -86,7 +93,8 @@ export function MediaPicker({
         return;
       }
       setNotice(null);
-      onMediaChange(singleImage ? [item.id] : [...selectedMediaIds, item.id]);
+      selectedRef.current = singleImage ? [item.id] : [...selectedRef.current, item.id];
+      onMediaChange(selectedRef.current);
 
       // Auto-tag with campaign name (D-13)
       if (campaignName?.trim()) {
@@ -100,7 +108,7 @@ export function MediaPicker({
         }
       }
     },
-    [selectedMediaIds, onMediaChange, campaignName, applyLibraryChange, singleImage],
+    [onMediaChange, campaignName, applyLibraryChange, singleImage],
   );
 
   // Handle selecting from library tab

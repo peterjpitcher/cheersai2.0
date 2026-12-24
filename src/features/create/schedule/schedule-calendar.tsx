@@ -278,7 +278,7 @@ export function ScheduleCalendar({
           <button
             type="button"
             onClick={() => goToMonth(-1)}
-            className="rounded-full border px-3 py-1 text-xs font-semibold transition hover:opacity-80"
+            className="rounded-full border px-3 py-1 text-xs max-sm:min-h-11 max-sm:text-sm font-semibold transition hover:opacity-80"
             style={{ borderColor: 'var(--c-line)', color: 'var(--c-ink)' }}
           >
             Previous
@@ -289,7 +289,7 @@ export function ScheduleCalendar({
           <button
             type="button"
             onClick={() => goToMonth(1)}
-            className="rounded-full border px-3 py-1 text-xs font-semibold transition hover:opacity-80"
+            className="rounded-full border px-3 py-1 text-xs max-sm:min-h-11 max-sm:text-sm font-semibold transition hover:opacity-80"
             style={{ borderColor: 'var(--c-line)', color: 'var(--c-ink)' }}
           >
             Next
@@ -320,11 +320,14 @@ export function ScheduleCalendar({
           });
 
           const hasSelected = day.selected.length > 0;
+          // Nothing can be added to a day that has gone, so a phone leaves an empty one out.
+          const isPast = day.date < today;
+          const hideOnPhone = !hasSelected && (!day.isCurrentMonth || (isPast && !day.existing.length));
 
           return (
             <div
               key={isoDate}
-              className={`${day.isCurrentMonth || hasSelected ? "flex" : "hidden sm:flex"} min-h-[220px] flex-col gap-3 rounded-2xl border p-4 transition`}
+              className={`${hideOnPhone ? "hidden sm:flex" : "flex"} min-h-[220px] flex-col gap-3 rounded-2xl border p-4 transition`}
               style={
                 hasSelected
                   ? { borderColor: 'var(--c-claret)', backgroundColor: 'var(--c-claret-soft)' }
@@ -447,7 +450,7 @@ export function ScheduleCalendar({
                         <button
                           type="button"
                           onClick={() => onRemoveSlot(slot.key)}
-                          className="rounded-full border px-2.5 py-1 text-[10px] font-semibold text-white transition hover:opacity-90"
+                          className="rounded-full border px-2.5 py-1 text-[10px] max-sm:min-h-11 max-sm:px-4 max-sm:text-sm font-semibold text-white transition hover:opacity-90"
                           style={{ borderColor: 'var(--c-claret)', backgroundColor: 'var(--c-claret)' }}
                         >
                           Remove
@@ -479,7 +482,7 @@ export function ScheduleCalendar({
                         key={suggestion.id}
                         type="button"
                         onClick={() => onAddSlot({ date: suggestion.date, time: suggestion.time ?? DEFAULT_POST_TIME })}
-                        className="w-full rounded-xl border px-3 py-2 text-left text-[11px] font-semibold text-white transition hover:opacity-90"
+                        className="w-full rounded-xl border px-3 py-2 text-left text-[11px] font-semibold text-white transition hover:opacity-90 max-sm:min-h-11 max-sm:text-sm"
                         style={{ borderColor: 'var(--c-orange)', backgroundColor: 'var(--c-orange)' }}
                       >
                         Add {showTimes ? "suggested slot" : "suggested date"} · {suggestion.label}
@@ -492,7 +495,7 @@ export function ScheduleCalendar({
                   <div className="rounded-xl border border-dashed bg-white px-3 py-2 text-[11px] font-semibold" style={{ borderColor: 'var(--c-line)', color: 'var(--c-ink-3)' }}>
                     Enable manual editing to add custom {showTimes ? "slots" : "dates"}.
                   </div>
-                ) : isPending ? (
+                ) : isPast ? null : isPending ? (
                   <div className="relative space-y-1.5 rounded-xl border bg-white px-3 py-2 text-[11px]" style={{ borderColor: 'var(--c-line)' }}>
                     <div className="flex flex-wrap gap-1.5">
                       {canShowSoonSlot ? (
@@ -503,7 +506,7 @@ export function ScheduleCalendar({
                             onAddSlot({ date: isoDate, time: soonSlotTime });
                             setPendingSlot(null);
                           }}
-                          className="rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+                          className="rounded-full border px-3 py-1 text-[11px] max-sm:min-h-11 max-sm:text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40"
                           style={{
                             borderColor: 'var(--c-orange)',
                             color: 'white',
@@ -527,7 +530,7 @@ export function ScheduleCalendar({
                               onAddSlot({ date: isoDate, time: preset.time });
                               setPendingSlot(null);
                             }}
-                            className="rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+                            className="rounded-full border px-3 py-1 text-[11px] max-sm:min-h-11 max-sm:text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40"
                             style={{
                               borderColor: 'var(--c-line)',
                               color: 'var(--c-ink)',
@@ -546,7 +549,7 @@ export function ScheduleCalendar({
                       type="button"
                       onClick={cancelPending}
                       aria-label="Close time presets"
-                      className="absolute right-2 top-2 rounded-full p-0.5 transition hover:bg-black/5"
+                      className="absolute right-2 top-2 rounded-full p-0.5 max-sm:flex max-sm:size-11 max-sm:items-center max-sm:justify-center transition hover:bg-black/5"
                       style={{ color: 'var(--c-ink-3)' }}
                     >
                       <X className="size-3.5" />
@@ -557,7 +560,7 @@ export function ScheduleCalendar({
                     type="button"
                     onClick={() => handleAdd(isoDate)}
                     aria-label={`${showTimes ? "Add custom slot" : "Add reminder date"} for ${day.date.toFormat("d MMM")}`}
-                    className="w-full rounded-xl border px-3 py-2 text-[11px] font-semibold text-white transition hover:opacity-90"
+                    className="w-full rounded-xl border px-3 py-2 text-[11px] font-semibold text-white transition hover:opacity-90 max-sm:min-h-11 max-sm:text-sm"
                     style={{ borderColor: 'var(--c-orange)', backgroundColor: 'var(--c-orange)' }}
                   >
                     {showTimes ? "Add custom slot" : "Add reminder date"}

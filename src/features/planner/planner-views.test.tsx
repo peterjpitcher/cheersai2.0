@@ -139,7 +139,10 @@ describe("the month shown by default", () => {
   it("is the whole of the current month, with today marked", () => {
     render(<PlannerCalendar items={[]} showImages />);
 
-    expect(screen.getByLabelText("Create post for 1 December")).toBeInTheDocument();
+    // Five full weeks from Monday 30 November, though a post can only be started from today on.
+    const grid = document.querySelector('[aria-current="date"]')?.parentElement;
+    expect(grid?.children.length).toBeGreaterThanOrEqual(35);
+    expect(screen.queryByLabelText("Create post for 1 December")).toBeNull();
     expect(screen.getByLabelText("Create post for 31 December")).toBeInTheDocument();
     expect(within(screen.getByTestId("planner-phone-list")).getByText("Today")).toBeInTheDocument();
     expect(document.querySelector('[aria-current="date"]')).toHaveTextContent("24");

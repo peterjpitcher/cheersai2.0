@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import net from 'node:net';
 
 import { env } from '@/env';
+import { AI_DAILY_GENERATIONS_PER_BRAND } from '@/lib/ai/limits';
 import { reportAuthFailure } from '@/lib/auth/alerts';
 import { clientIp } from '@/lib/client-ip';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
@@ -26,6 +27,7 @@ export type AuthRateLimitAction =
   | 'signup_email_site'
   | 'signup_widget_report'
   | 'signup_venue'
+  | 'ai_post_generation'
   | 'owner_data_export'
   | 'owner_data_export_lock'
   | 'owner_data_export_attempt'
@@ -90,6 +92,8 @@ export const AUTH_RATE_LIMIT_RULES: Record<AuthRateLimitAction, readonly LimitRu
   signup_widget_report: [{ scope: 'ip', limit: 3, windowSeconds: 60 * 60 }],
   // Venue creation at /signup/venue (spec §4.4): 10 an hour per signed-in login.
   signup_venue: [{ scope: 'user', limit: 10, windowSeconds: 60 * 60 }],
+  // AI writing from the create wizard, per brand: a ceiling on spend.
+  ai_post_generation: [{ scope: 'account', limit: AI_DAILY_GENERATIONS_PER_BRAND, windowSeconds: 24 * 60 * 60 }],
   // An owner's "Download my data" in Settings (spec section 5, "Later (P10)"):
   // 3 per brand per 24-hour window, whoever in the brand asks. Each one reads
   // every post and signs every media link, so the cap keeps one brand from

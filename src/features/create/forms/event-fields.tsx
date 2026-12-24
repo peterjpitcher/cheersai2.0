@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
+import { DateTime } from 'luxon';
 import type { UseFormReturn, FieldValues } from 'react-hook-form';
 
 import { useAuth } from '@/components/providers/auth-provider';
@@ -69,6 +70,15 @@ function EventFactsSummary({ facts }: { facts: EventFactSheet }): React.JSX.Elem
   );
 }
 
+const SEARCH_PAUSE_MS = 300;
+
+/** "Thu 31 Dec 2026, 19:30" for the list; whatever arrived if it is not a date. */
+function eventWhen(date: string, time?: string): string {
+  const day = DateTime.fromISO(date.slice(0, 10));
+  const shown = day.isValid ? day.toFormat('ccc d LLL yyyy') : date;
+  return time ? `${shown}, ${time.slice(0, 5)}` : shown;
+}
+
 interface EventOption {
   id: string;
   name: string;
@@ -96,6 +106,12 @@ export function EventFields({
     () => (getValues('facts') as EventFactSheet | undefined) ?? null,
   );
   const [isPending, startTransition] = useTransition();
+  // Searched after a pause in typing; a slower, older answer is dropped.
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchRunRef = useRef(0);
+  useEffect(() => () => {
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+  }, []);
 
   function handleOpenImport(): void {
     setImportOpen(true);
@@ -112,12 +128,20 @@ export function EventFields({
 
   function handleSearch(query: string): void {
     setSearch(query);
-    startTransition(async () => {
-      const result = await listManagementEventOptions({ query: query || undefined });
-      if (result.ok) {
-        setEvents(result.data);
-      }
-    });
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    const run = ++searchRunRef.current;
+    searchTimerRef.current = setTimeout(() => {
+      startTransition(async () => {
+        const result = await listManagementEventOptions({ query: query || undefined });
+        if (run !== searchRunRef.current) return;
+        if (result.ok) {
+          setImportError(null);
+          setEvents(result.data);
+        } else {
+          setImportError(result.error.message);
+        }
+      });
+    }, SEARCH_PAUSE_MS);
   }
 
   function handleSelectEvent(event: EventOption): void {
@@ -237,8 +261,7 @@ export function EventFields({
                       <span className="font-medium">{event.name}</span>
                       {event.date && (
                         <span className="ml-2 text-muted-foreground">
-                          {event.date}
-                          {event.time ? ` ${event.time}` : ''}
+                          {eventWhen(event.date, event.time)}
                         </span>
                       )}
                     </button>

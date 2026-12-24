@@ -12,15 +12,17 @@ interface CreatePageProps {
  * /create route — launcher grid for choosing a create flow.
  * Supports ?flow=instant|event|promotion|weekly to jump straight into a form.
  * Supports ?draft=<uuid> to resume an existing draft.
+ * Supports ?date=yyyy-MM-dd to start a new post on that day.
  */
 export default async function CreatePage({ searchParams }: CreatePageProps): Promise<React.JSX.Element> {
   const resolvedParams = searchParams ? await searchParams : undefined;
   const draft = resolveQueryParam(resolvedParams, 'draft');
   const flow = resolveQueryParam(resolvedParams, 'flow');
+  const date = resolveQueryParam(resolvedParams, 'date');
 
   return (
     <div className="w-full py-8">
-      <CreatePageClient initialDraftId={draft} initialFlow={flow} />
+      <CreatePageClient initialDraftId={draft} initialFlow={flow} initialDate={date} />
     </div>
   );
 }

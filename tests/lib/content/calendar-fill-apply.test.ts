@@ -340,3 +340,40 @@ describe('parseCalendarPlan', () => {
     expect(() => parseCalendarPlan({ version: 1, slots: [] })).toThrow(/Not a calendar plan/);
   });
 });
+
+describe('applyCalendarPlan: a run that was cut off', () => {
+  const slot = planSlot('2026-10-21');
+  const plan = basePlan({
+    batches: [{
+      key: 'lunch', title: 'Lunch', contentType: 'weekly_recurring', brief: {}, slots: [slot],
+    } as unknown as CalendarPlan['batches'][number]],
+  });
+  const row = (status: string): Row => ({
+    id: ids[0], account_id: ACCOUNT, status, deleted_at: null, scheduled_for: slot.scheduledAt,
+    platform: 'facebook', placement: 'feed', prompt_context: { slotKey: slot.slotKey },
+  });
+  const apply = async (rows: Row[]) => {
+    const schedule = vi.fn<typeof scheduleContentBatch>(async () => ({ success: true, contentItemIds: [ids[1]!] }));
+    const outcome = await applyCalendarPlan({ db: fakeDb({ content_items: rows }), schedule, now: () => NOW }, plan);
+    return { outcome, schedule };
+  };
+
+  it('makes a post again when only drafts of it were left, and puts those in Trash', async () => {
+    const rows = [row('draft')];
+
+    const { schedule } = await apply(rows);
+
+    expect(schedule).toHaveBeenCalledTimes(1);
+    expect(rows[0]!.deleted_at).toBe(NOW.toISOString());
+  });
+
+  it('leaves a post that was released', async () => {
+    const rows = [row('scheduled'), row('draft')];
+
+    const { schedule, outcome } = await apply(rows);
+
+    expect(schedule).not.toHaveBeenCalled();
+    expect(outcome.skipped[0]?.reason).toBe('already created');
+    expect(rows[1]!.deleted_at).toBeNull();
+  });
+});

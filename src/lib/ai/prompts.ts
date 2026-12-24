@@ -724,6 +724,8 @@ export function buildUserPrompt(
     campaign?: CampaignSlotPlan;
     /** The brand is not a hospitality venue, so no event or venue examples. */
     generalBusiness?: boolean;
+    /** The post as it reads now, per platform, when it is being edited rather than written. */
+    currentCopy?: Partial<Record<string, string>>;
   },
 ): string {
   const sections: string[] = [];
@@ -857,6 +859,16 @@ export function buildUserPrompt(
     });
     sections.push(
       `Attached media (${context.media.length} item${context.media.length === 1 ? '' : 's'}):\n${mediaLines.join('\n')}\nUse media metadata only when it is explicit; do not invent visual details that are not present in the filename or tags.`
+    );
+  }
+
+  const current = Object.entries(context?.currentCopy ?? {}).filter(([, text]) => text?.trim());
+  if (current.length) {
+    sections.push(
+      [
+        'Edit the current post below; do not write a new one. Keep its facts, names, prices, times and wording except where the instruction needs a change. Leave web addresses out of the body and put hashtags in the hashtags field.',
+        ...current.map(([platform, text]) => `Current ${platform} post:\n<<<\n${text!.trim()}\n>>>`),
+      ].join('\n'),
     );
   }
 

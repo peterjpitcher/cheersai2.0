@@ -41,8 +41,12 @@ export interface WriteCopyInput {
   slotLabel?: string;
   media?: MediaMetadata[];
   modifier?: string;
+  /** The post as it reads now, per platform, to be edited rather than written afresh. */
+  currentCopy?: Partial<Record<string, string>>;
   /** This post's job and its campaign's earlier posts (B3). */
   campaign?: CampaignSlotPlan;
+  /** Aborted when whoever asked has gone away: the model calls stop. */
+  signal?: AbortSignal;
 }
 
 export interface WriteCopyResult {
@@ -155,20 +159,17 @@ export async function writeCopy(input: WriteCopyInput): Promise<WriteCopyResult>
 
   // The Meta call is given exactly the brief it would have had without the others.
   const metaPlatforms = input.brief.platforms.filter((platform) => platform !== 'linkedin' && platform !== 'pinterest');
-  const meta = metaPlatforms.length
-    ? await writeMetaCopy({ ...input, brief: { ...input.brief, platforms: metaPlatforms } as ContentBrief })
-    : null;
-  const temporal =
-    meta?.temporal ??
-    buildGenerationTemporalContext({
-      contentType: input.brief.contentType,
-      brief: input.brief as unknown as Record<string, unknown>,
-      scheduledAt: input.scheduledAt,
-    });
-  const temperature = meta?.temperature ?? getTemperature(input.brief.contentType);
+  // Both are worked out from the brief and the slot's time alone, so the calls can run side by side.
+  const temporal = buildGenerationTemporalContext({
+    contentType: input.brief.contentType,
+    brief: input.brief as unknown as Record<string, unknown>,
+    scheduledAt: input.scheduledAt,
+  });
+  const temperature = getTemperature(input.brief.contentType);
   const shared = (platform: 'linkedin' | 'pinterest') => ({
     brand: input.brand,
     accountId: input.accountId,
+    ...(input.signal ? { signal: input.signal } : {}),
     temperature,
     includeHashtags: input.brief.includeHashtags !== false,
     includeEmojis: input.brief.includeEmojis !== false,
@@ -179,10 +180,16 @@ export async function writeCopy(input: WriteCopyInput): Promise<WriteCopyResult>
       slotLabel: input.slotLabel,
       ...temporal,
       generalBusiness: !isHospitalityBusiness(input.brand.businessType),
+      currentCopy: input.currentCopy?.[platform] ? { [platform]: input.currentCopy[platform] } : undefined,
     }),
   });
-  const linkedIn = platforms.includes('linkedin') ? await generateLinkedInCopy(shared('linkedin')) : null;
-  const pinterest = platforms.includes('pinterest') ? await generatePinterestCopy(shared('pinterest')) : null;
+  const [meta, linkedIn, pinterest] = await Promise.all([
+    metaPlatforms.length
+      ? writeMetaCopy({ ...input, brief: { ...input.brief, platforms: metaPlatforms } as ContentBrief })
+      : null,
+    platforms.includes('linkedin') ? generateLinkedInCopy(shared('linkedin')) : null,
+    platforms.includes('pinterest') ? generatePinterestCopy(shared('pinterest')) : null,
+  ]);
   const copy = meta?.processed.copy ?? {
     facebook: { body: '', cta_text: null, hashtags: null },
     instagram: { body: '', hashtags: null, link_in_bio_line: null },
@@ -202,7 +209,7 @@ export async function writeCopy(input: WriteCopyInput): Promise<WriteCopyResult>
 }
 
 async function writeMetaCopy(input: WriteCopyInput): Promise<WriteCopyResult> {
-  const { brief, brand, accountId, scheduledAt, slotLabel, media, modifier, campaign } = input;
+  const { brief, brand, accountId, scheduledAt, slotLabel, media, modifier, campaign, currentCopy, signal } = input;
   const voiceConfig: BrandVoiceConfig = {
     tone: brief.tone,
     style: null,
@@ -230,6 +237,9 @@ async function writeMetaCopy(input: WriteCopyInput): Promise<WriteCopyResult> {
     ...temporal,
     campaign,
     generalBusiness,
+    currentCopy: currentCopy && Object.fromEntries(
+      (brief.platforms as readonly string[]).map((platform) => [platform, currentCopy[platform]]),
+    ),
   });
   const temperature = getTemperature(brief.contentType);
   const postprocessConfig: Parameters<typeof postprocessCopy>[1] = {
@@ -248,7 +258,7 @@ async function writeMetaCopy(input: WriteCopyInput): Promise<WriteCopyResult> {
   };
 
   const first = postprocessCopy(
-    await generatePlatformCopy({ systemPrompt, userPrompt, temperature, usageAccountId: accountId }),
+    await generatePlatformCopy({ systemPrompt, userPrompt, temperature, usageAccountId: accountId, ...(signal ? { signal } : {}) }),
     postprocessConfig,
   );
   const issues = findCopyIssues(first.copy, brief.platforms, campaign);
@@ -260,6 +270,7 @@ async function writeMetaCopy(input: WriteCopyInput): Promise<WriteCopyResult> {
       userPrompt: `${userPrompt}\n\nYour first draft broke these house-style rules. Write it again, fixing every one:\n${issues.map((issue) => `- ${issue}`).join('\n')}`,
       temperature,
       usageAccountId: accountId,
+      ...(signal ? { signal } : {}),
     }),
     postprocessConfig,
   );

@@ -67,6 +67,28 @@ function recordingDb({
       in: () => builder,
       returns: () => builder,
       delete: () => builder,
+      update: (next: Row) => {
+        writes.push({ table: `${table}:update`, rows: [next] });
+        // Answers with as many rows as the release should move.
+        const made = writes.filter((write) => write.table === table).at(-1)!.rows;
+        let platforms: unknown[] | null = null;
+        let asked: string[] | null = null;
+        const released = {
+          eq: () => released,
+          in: (column: string, wanted: string[]) => {
+            if (column === 'platform') platforms = wanted;
+            else asked = wanted;
+            return released;
+          },
+          select: async () => ({
+            data: asked
+              ? asked.map((id) => ({ id }))
+              : made.filter((row) => !platforms || platforms.includes((row as { platform?: unknown }).platform)),
+            error: null,
+          }),
+        };
+        return released;
+      },
       insert: write,
       upsert: write,
       single,
@@ -170,6 +192,7 @@ describe('a LinkedIn or Pinterest post before the brand has connected', () => {
     expect(result.success).toBe(true);
     expect(tables).toEqual([
       'social_connections', 'social_connections', 'media_assets', 'content_items', 'content_variants', 'content_media_attachments',
+      'content_items',
     ]);
   });
 });
@@ -264,7 +287,8 @@ describe('a pin', () => {
     const { result, rows, writes } = await schedule({});
 
     expect(result.success).toBe(true);
-    expect(rows('content_items')[0]).toMatchObject({ platform: 'pinterest', status: 'scheduled' });
+    expect(rows('content_items')[0]).toMatchObject({ platform: 'pinterest' });
+    expect(rows('content_items:update')).toEqual([{ status: 'scheduled' }]);
     expect(rows('content_variants')[0]).toMatchObject({
       banner_enabled: false,
       preview_data: expect.objectContaining({ pinTitle: 'Quiz night', pinBoardId: '999', pinLink: 'https://example.test', pinAltText: '' }),

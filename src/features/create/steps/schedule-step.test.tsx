@@ -416,4 +416,27 @@ describe("<ScheduleStep /> offer suggestions", () => {
 
     expect(screen.queryAllByRole("button", { name: /^Add suggested slot · / })).toEqual([]);
   });
+
+  it("says which suggested days were left out, and flags dates from an earlier event date", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-05-24T10:00:00.000Z"));
+    getCalendarItemsActionMock.mockResolvedValue({
+      data: [{ id: "taken", scheduledFor: "2026-06-08T11:00:00.000Z", platform: "facebook", status: "scheduled" }],
+    });
+
+    render(
+      <ScheduleStep
+        contentId="draft-1"
+        contentBrief={{ ...storyBrief, contentType: "event", eventName: "Quiz", eventDate: "2026-06-15", eventTime: "19:00", placements: ["feed"] } as ContentBrief}
+        publishMode="schedule"
+        selectedSlots={[{ key: "old", date: "2026-05-29", time: "09:00", source: "suggestion", suggestionId: "gone" }]}
+        onPublishModeChange={vi.fn()}
+        onSlotsChange={vi.fn()}
+        accountId="acc-1"
+      />,
+    );
+
+    expect(await screen.findByText(/Not suggested because something is already posted that day: 8 Jun/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("29 May: suggested from dates you have since changed");
+  });
 });

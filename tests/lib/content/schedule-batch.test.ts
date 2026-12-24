@@ -52,6 +52,29 @@ function fakeDb(rows: Record<string, Row[]>, { failUpsert = false } = {}) {
         op = 'delete';
         return builder;
       },
+      // The release of a finished batch.
+      update: (next: Row) => {
+        writes.push({ table, op: 'update', payload: next });
+        // Answers with as many rows as the release should move.
+        const made = writes.filter((write) => write.table === table && write.op === 'insert').at(-1)?.payload as Row[];
+        let platforms: unknown[] | null = null;
+        let asked: string[] | null = null;
+        const released = {
+          eq: () => released,
+          in: (column: string, wanted: string[]) => {
+            if (column === 'platform') platforms = wanted;
+            else asked = wanted;
+            return released;
+          },
+          select: async () => ({
+            data: asked
+              ? asked.map((id) => ({ id }))
+              : made.filter((row) => !platforms || platforms.includes((row as { platform?: unknown }).platform)),
+            error: null,
+          }),
+        };
+        return released;
+      },
       upsert: (next: Row[]) => {
         writes.push({ table, op: 'upsert', payload: next });
         return Promise.resolve({ error: failUpsert ? { message: 'variant write failed' } : null });
@@ -229,8 +252,7 @@ describe('scheduleContentBatch and the checks every other path makes', () => {
 
 describe('scheduleContentBatch rolling back while the sender is working', () => {
   it('keeps a post the sender has already taken, and says so', async () => {
-    enqueueAndDispatch.mockRejectedValue(new Error('queue down'));
-    const { db, writes } = fakeDb({ ...library, publish_jobs: [{ content_item_id: 'content_items-1', status: 'in_progress' }] });
+    const { db, writes } = fakeDb({ ...library, publish_jobs: [{ content_item_id: 'content_items-1', status: 'in_progress' }] }, { failUpsert: true });
 
     const result = await scheduleContentBatch(db, 'acc-1', {
       contentType: 'event',

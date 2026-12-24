@@ -45,9 +45,6 @@ export function WeeklyRecurringFields({ form }: WeeklyRecurringFieldsProps): Rea
   const time = (watch('time') as string) ?? DEFAULT_POST_TIME;
   const endDate = (watch('endDate') as string) ?? '';
   const placement = (watch('placement') as 'feed' | 'story') ?? 'feed';
-  const ctaLink = (watch('ctaLinks') as { facebook?: string } | undefined)?.facebook ?? '';
-  const ctaLabel = (watch('ctaLabel') as string | undefined) ?? '';
-  const isStory = placement === 'story';
 
   const setPlacement = (value: 'feed' | 'story') => {
     setValue('placement', value, { shouldValidate: true });
@@ -56,19 +53,6 @@ export function WeeklyRecurringFields({ form }: WeeklyRecurringFieldsProps): Rea
       setValue('ctaLinks', undefined, { shouldValidate: true });
       setValue('ctaLabel', undefined, { shouldValidate: true });
     }
-  };
-
-  const setCtaLink = (raw: string) => {
-    const url = raw.trim();
-    // Map to both platforms: Facebook appends the URL to copy; Instagram gets the
-    // "link in bio" line (the bio card holds the actual link).
-    setValue('ctaLinks', url ? { facebook: url, instagram: url } : undefined, {
-      shouldValidate: true,
-    });
-  };
-
-  const setCtaLabel = (raw: string) => {
-    setValue('ctaLabel', raw.length ? raw : undefined, { shouldValidate: true });
   };
 
   const today = DateTime.now().setZone(DEFAULT_TIMEZONE).toFormat('yyyy-MM-dd');
@@ -182,56 +166,6 @@ export function WeeklyRecurringFields({ form }: WeeklyRecurringFieldsProps): Rea
               ? `${occurrenceCount} posts — that’s over the limit of ${MAX_OCCURRENCES}. Shorten the range or remove a day.`
               : `${occurrenceCount} ${occurrenceCount === 1 ? 'post' : 'posts'} will be scheduled, one per selected day each week.`}
         </p>
-      </div>
-
-      <div className="space-y-1.5">
-        <Label htmlFor="ctaLink">Campaign link (optional)</Label>
-        <Input
-          id="ctaLink"
-          type="url"
-          inputMode="url"
-          placeholder="https://your-booking-link.com"
-          value={ctaLink}
-          disabled={isStory}
-          onChange={(e) => setCtaLink(e.target.value)}
-          aria-invalid={!!(errors.ctaLinks as unknown)}
-        />
-        {isStory ? (
-          <p className="text-xs text-muted-foreground">
-            Links aren’t available on story campaigns — switch to Feed to use one.
-          </p>
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            Added to your Facebook posts and shown on your link-in-bio page for the whole run.
-          </p>
-        )}
-        {errors.ctaLinks && (
-          <p className="text-sm text-destructive">Enter a valid URL (including https://).</p>
-        )}
-      </div>
-
-      <div className="space-y-1.5">
-        <Label htmlFor="ctaLabel">Button text (optional)</Label>
-        <Input
-          id="ctaLabel"
-          type="text"
-          maxLength={40}
-          placeholder="Book a table"
-          value={ctaLabel}
-          disabled={isStory || !ctaLink}
-          onChange={(e) => setCtaLabel(e.target.value)}
-          aria-invalid={!!errors.ctaLabel}
-        />
-        <p className="text-xs text-muted-foreground">
-          {isStory
-            ? 'Not available on story campaigns.'
-            : !ctaLink
-              ? 'Add a campaign link first to customise its button text.'
-              : 'Shown on the Facebook call-to-action and the link-in-bio button. Defaults to “Book a table”.'}
-        </p>
-        {errors.ctaLabel && (
-          <p className="text-sm text-destructive">{String(errors.ctaLabel.message)}</p>
-        )}
       </div>
     </fieldset>
   );

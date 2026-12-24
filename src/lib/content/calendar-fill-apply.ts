@@ -163,12 +163,13 @@ async function slotProblem(db: SupabaseClient, plan: CalendarPlan, slot: PlanSlo
   if (Date.parse(slot.scheduledAt) <= nowMs + LEAD_MINUTES * 60_000) return `due within ${LEAD_MINUTES} minutes`;
   const { data: existing, error } = await db
     .from('content_items')
-    .select('id')
+    .select('id, status')
     .eq('account_id', plan.accountId)
     .eq('prompt_context->>slotKey', slot.slotKey)
     .is('deleted_at', null);
   if (error) throw new Error(error.message);
-  if ((existing ?? []).length) return 'already created';
+  // Drafts alone are what a run that was cut off left behind: not done yet.
+  if ((existing ?? []).some((row) => (row as { status?: string }).status !== 'draft')) return 'already created';
   const day = await postsOnDay(db, plan.accountId, slot.date, plan.planId);
   for (const platform of FEED_PLATFORMS) {
     const feed = day.filter((row) => row.platform === platform && row.placement !== 'story').length;
@@ -178,6 +179,21 @@ async function slotProblem(db: SupabaseClient, plan: CalendarPlan, slot: PlanSlo
     return `another post now goes out at ${londonTime(slot.scheduledAt)} that day`;
   }
   return null;
+}
+
+/**
+ * Put an earlier, unfinished attempt's drafts in Trash before making them again,
+ * so there is only ever one set and nothing is lost for good.
+ */
+async function binUnfinished(db: SupabaseClient, accountId: string, slotKey: string, atIso: string): Promise<void> {
+  const { error } = await db
+    .from('content_items')
+    .update({ deleted_at: atIso })
+    .eq('account_id', accountId)
+    .eq('prompt_context->>slotKey', slotKey)
+    .eq('status', 'draft')
+    .is('deleted_at', null);
+  if (error) throw new Error(error.message);
 }
 
 /**
@@ -331,6 +347,7 @@ export async function applyCalendarPlan(deps: ApplyDeps, plan: CalendarPlan, pre
         else ready.push(slot);
       }
       if (!ready.length) continue;
+      for (const slot of ready) await binUnfinished(db, plan.accountId, slot.slotKey, new Date(nowMs).toISOString());
 
       const result = await schedule(db, plan.accountId, {
         contentType: batch.contentType,

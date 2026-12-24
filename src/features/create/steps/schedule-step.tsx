@@ -143,9 +143,10 @@ export function ScheduleStep({
   // Initial month derivation
   // -------------------------------------------------------------------------
 
-  const initialMonth = useMemo(() => {
-    return DateTime.now().setZone(timezone).toFormat('yyyy-MM');
-  }, [timezone]);
+  // Opens on the month of the first chosen date, then stays where the owner leaves it.
+  const [initialMonth] = useState(
+    () => selectedSlots[0]?.date.slice(0, 7) ?? DateTime.now().setZone(timezone).toFormat('yyyy-MM'),
+  );
 
   // The calendar fires onMonthChange on mount and on Previous/Next navigation,
   // so each visible month is fetched on demand (no separate mount effect).
@@ -207,6 +208,22 @@ export function ScheduleStep({
       timezone,
     );
   }, [rawSuggestions, existingItems, timezone, isWeeklyRecurring]);
+
+  // Suggested days that are not offered because something is already posted then.
+  const clashingDays = [...new Set(
+    rawSuggestions
+      .filter((raw) => !suggestions.some((shown) => shown.id === raw.id && shown.date === raw.date))
+      .map((raw) => raw.date),
+  )];
+  // Suggested dates chosen before the event or offer dates were changed.
+  const outdatedSlots = contentBrief.contentType === 'event' || contentBrief.contentType === 'promotion'
+    ? selectedSlots.filter(
+        (slot) => slot.source === 'suggestion'
+          && !rawSuggestions.some((raw) => raw.id === slot.suggestionId && raw.date === slot.date),
+      )
+    : [];
+  const dayNames = (days: string[]) =>
+    days.map((day) => DateTime.fromISO(day, { zone: timezone }).toFormat('d LLL')).join(', ');
 
   // -------------------------------------------------------------------------
   // Weekly recurring: seed the calendar once, then hand control to the user
@@ -387,6 +404,16 @@ export function ScheduleStep({
           {promotionWindow && (
             <p className="text-sm text-muted-foreground">
               Posts for {eventLabel} can start on {formatEventDateLong(promotionWindow.opensOn)}, after {promotionWindow.afterEvent} on {formatEventDateLong(promotionWindow.afterDate)}.
+            </p>
+          )}
+          {outdatedSlots.length > 0 && (
+            <p role="alert" className="rounded-lg border p-3 text-sm" style={{ background: 'var(--c-orange-soft)', borderColor: 'var(--c-orange)', color: 'var(--c-ink)' }}>
+              {dayNames(outdatedSlots.map((slot) => slot.date))}: suggested from dates you have since changed. Keep {outdatedSlots.length === 1 ? 'it' : 'them'} only if you still want to post then.
+            </p>
+          )}
+          {clashingDays.length > 0 && (
+            <p className="text-sm text-muted-foreground">
+              Not suggested because something is already posted that day: {dayNames(clashingDays)}. You can still add {clashingDays.length === 1 ? 'it' : 'them'} yourself.
             </p>
           )}
           {(slotNotice || earlySlotCount > 0) && (

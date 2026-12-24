@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { UseFormReturn, FieldValues } from 'react-hook-form';
 
 import { createDraft, createScheduledBatch, getDraft } from '@/app/actions/content';
+import { getCreateModalData } from '@/features/create/create-modal-actions';
 import { ToastProvider } from '@/components/providers/toast-provider';
 import { CreateWizard } from '@/features/create/create-wizard';
 import { contentBriefSubmissionSchema } from '@/features/create/schemas/content-schemas';
@@ -43,11 +44,12 @@ vi.mock('@/app/actions/content', () => ({
 vi.mock('@/app/actions/media', () => ({ attachMediaToContent: vi.fn(async () => ({})) }));
 vi.mock('@/features/create/create-modal-actions', () => ({
   getCreateModalData: vi.fn(async () => ({ mediaAssets: [] })),
+  getCreateModalSettings: vi.fn(async () => ({ defaultEventVenue: '' })),
 }));
 vi.mock('@/lib/content/draft-autosave', () => ({
   useAutoSaveDraft: () => ({ save: draftSave, adopt: vi.fn(), isSaving: false, ...autosave }),
 }));
-vi.mock('@/app/actions/ai-generate', () => ({
+vi.mock('@/features/create/generate-client', () => ({
   generateContent: vi.fn(async () => ({
     data: {
       copy: {
@@ -129,7 +131,7 @@ async function goToSchedule(): Promise<void> {
 }
 
 const staleBanner = (): HTMLElement | null =>
-  screen.queryByText('Your media or schedule has changed since generation');
+  screen.queryByText('Your brief or media has changed since these were written');
 
 describe('<CreateWizard /> instant post, Post Now', () => {
   it.each([
@@ -216,6 +218,40 @@ describe('<CreateWizard /> keeping the work', () => {
 
     expect(createDraft).toHaveBeenCalledTimes(1);
     expect(window.location.search).toBe('?draft=draft-1');
+  });
+
+  it('says what is wrong when Next cannot move on', async () => {
+    renderWizard();
+
+    next();
+
+    // The toast, since the brief step here shows no messages of its own.
+    expect(await screen.findByText('Title is required')).toBeInTheDocument();
+    expect(screen.getByText(/Step 1 of 4/)).toBeInTheDocument();
+  });
+
+  it('reads the library only once a step needs it', async () => {
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: 'Fill brief' }));
+    await Promise.resolve();
+    expect(getCreateModalData).not.toHaveBeenCalled();
+    next();
+    await screen.findByText(/Step 2 of 4/);
+    await waitFor(() => expect(getCreateModalData).toHaveBeenCalledTimes(1));
+  });
+
+  it('moves one step for two quick presses of Next on the media step', async () => {
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: 'Fill brief' }));
+    next();
+    await screen.findByText(/Step 2 of 4/);
+
+    next();
+    next();
+
+    await screen.findByText(/Step 3 of 4/);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByText(/Step 3 of 4/)).toBeInTheDocument();
   });
 
   it('resumes a saved draft at the step it reached', async () => {
@@ -403,5 +439,77 @@ describe('<CreateWizard /> resumed drafts', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load the newer one' }));
 
     await waitFor(() => expect(getDraft).toHaveBeenCalledWith('draft-9'));
+  });
+});
+
+describe('<CreateWizard /> reopened drafts', () => {
+  const slot = { key: 'manual:1', date: '2099-05-04', time: '07:00', source: 'manual' };
+  const open = (bodyDraft: object): void => {
+    vi.mocked(getDraft).mockResolvedValue({ data: { bodyDraft, aiGenerationParams: null } as never });
+    render(
+      <ToastProvider>
+        <CreateWizard accountId="acc-1" onClose={vi.fn()} initialDraftId="draft-9" />
+      </ToastProvider>,
+    );
+  };
+
+  it('sends a story with empty captions', async () => {
+    vi.mocked(getCreateModalData).mockResolvedValue({
+      mediaAssets: [{
+        id: 'media-1', fileName: 'a.jpg', mediaType: 'image', tags: [], processedStatus: 'ready',
+        derivedVariants: { story: 'derived/a.jpg' }, previewUrl: 'https://example.test/a.jpg',
+        storyPreviewUrl: 'https://example.test/a-story.jpg',
+      }],
+    } as never);
+    vi.mocked(createScheduledBatch).mockResolvedValue({ success: true });
+    open({
+      step: 3,
+      contentType: 'story',
+      brief: { contentType: 'story', title: 'Story', platforms: ['facebook'] },
+      selectedMediaIds: ['media-1'],
+      selectedSlots: [slot],
+    });
+
+    const button = await screen.findByRole('button', { name: /Schedule stories \(1\)/ });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+
+    await waitFor(() => expect(createScheduledBatch).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(createScheduledBatch).mock.calls[0]![0].slotCopies[0]!.copy).toEqual({
+      facebook: { body: '' },
+      instagram: { body: '' },
+    });
+  });
+
+  it('does not call an older post out of date when nothing has changed', async () => {
+    open({
+      step: 3,
+      contentType: 'instant_post',
+      brief: { contentType: 'instant_post', title: 'Saved', platforms: ['facebook'], publishMode: 'schedule', prompt: 'Quiz' },
+      selectedSlots: [slot],
+      generatedSlotCopies: [
+        { slotKey: slot.key, scheduledAt: '2099-05-04T07:00:00.000+01:00', status: 'ready', copy: { facebook: { body: 'Words.' }, instagram: { body: 'Words.' } } },
+      ],
+    });
+
+    await screen.findByText(/1 of 1 post ready/);
+    expect(screen.queryByText(/brief or media has changed/)).not.toBeInTheDocument();
+  });
+});
+
+describe('<CreateWizard /> opened late in the day', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('says today has no time left', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-05-20T22:20:00Z'));
+
+    render(
+      <ToastProvider>
+        <CreateWizard accountId="acc-1" onClose={vi.fn()} initialDate="2026-05-20" />
+      </ToastProvider>,
+    );
+
+    expect(await screen.findByText(/no time left to post today/)).toBeInTheDocument();
   });
 });

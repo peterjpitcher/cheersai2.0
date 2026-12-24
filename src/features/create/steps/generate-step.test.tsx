@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GenerateStep } from '@/features/create/steps/generate-step';
 import type { SlotGeneratedCopy } from '@/types/content';
 
-vi.mock('@/app/actions/ai-generate', () => ({ generateContent: vi.fn(), regenerateWithModifier: vi.fn() }));
+vi.mock('@/features/create/generate-client', () => ({ generateContent: vi.fn(), regenerateWithModifier: vi.fn() }));
 vi.mock('@/app/(app)/connections/pinterest-wizard-actions', () => ({ loadPinterestPinDefaults: vi.fn() }));
 vi.mock('@/features/create/media/media-picker', () => ({ MediaPicker: () => null }));
 vi.mock('@/components/providers/toast-provider', () => ({

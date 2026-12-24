@@ -255,19 +255,20 @@ describe('scheduling a batch', () => {
     } as Parameters<typeof createScheduledBatch>[0]);
   }
 
-  /** The second platform's job fails after the sender has taken the first. */
-  function failSecondJob(): void {
-    enqueueMock.mockReset();
-    enqueueMock
-      .mockImplementationOnce(async ({ contentItemId }: { contentItemId: string }) => {
-        (db.tables.publish_jobs ??= []).push({ content_item_id: contentItemId, account_id: ACCOUNT, status: 'in_progress' });
-        return { jobId: 'job-1' };
-      })
-      .mockRejectedValueOnce(new Error('queue unavailable'));
+  /** The sender takes the first post while the batch is being released. */
+  function senderTakesOne(then: () => void = () => undefined): void {
+    db.beforeWrite = (table, op) => {
+      const made = (db.tables.content_items ?? []).filter((item) => item.platform);
+      if (table !== 'content_items' || op !== 'update' || !made.length) return;
+      db.beforeWrite = undefined;
+      (db.tables.publish_jobs ??= []).push({ content_item_id: made[0]!.id, account_id: ACCOUNT, status: 'in_progress' });
+      made[0]!.status = 'publishing';
+      then();
+    };
   }
 
   it('names what was kept, and keeps the draft in Trash, when a batch fails part way', async () => {
-    failSecondJob();
+    senderTakesOne();
 
     const result = await schedule({ platforms: ['facebook', 'instagram'] });
 
@@ -276,14 +277,26 @@ describe('scheduling a batch', () => {
     expect(db.tables.content_items!.find((item) => item.id === 'draft-1')!.deleted_at).toEqual(expect.any(String));
   });
 
-  it('does not offer the draft again when the batch cannot be cleared up', async () => {
-    enqueueMock.mockReset();
-    enqueueMock.mockImplementation(async () => {
-      db.failing.add('publish_jobs');
-      throw new Error('queue unavailable');
-    });
+  it('puts released posts back to draft before clearing up their jobs', async () => {
+    const statuses: unknown[] = [];
+    let releases = 0;
+    db.beforeWrite = (table, op) => {
+      const made = (db.tables.content_items ?? []).filter((item) => item.platform);
+      // The first job delete of the undo: record what a sender would see.
+      if (table === 'publish_jobs' && op === 'delete' && !statuses.length) statuses.push(...made.map((item) => item.status));
+      // One row moves on during the release, so the release comes up short.
+      if (table === 'content_items' && op === 'update' && made.length && !releases++) made[0]!.status = 'failed';
+    };
 
-    const result = await schedule();
+    await schedule({ platforms: ['facebook', 'instagram'] });
+
+    expect(statuses).toEqual(['failed', 'draft']);
+  });
+
+  it('does not offer the draft again when the batch cannot be cleared up', async () => {
+    senderTakesOne(() => db.failing.add('publish_jobs'));
+
+    const result = await schedule({ platforms: ['facebook', 'instagram'] });
 
     expect(result).toMatchObject({ partial: true, error: expect.stringContaining('could not clear up') });
   });
@@ -932,5 +945,60 @@ describe('the trash with many posts that went out', () => {
     const overview = await getPlannerOverview();
 
     expect(overview.trash.map((item) => item.id)).toEqual(['never-sent']);
+  });
+});
+
+describe('scheduling some of the dates on a draft', () => {
+  const slot = (key: string, date: string) => ({ key, date, time: '12:00', source: 'manual' });
+  const card = (slotKey: string) => ({ slotKey, status: 'ready', copy: { facebook: { body: slotKey }, instagram: { body: slotKey } } });
+
+  async function scheduleFirstOf(draft: Row) {
+    db.tables.content_items = [draft];
+    db.tables.media_assets ??= [image(IMAGE_A)];
+    const { createScheduledBatch } = await import('@/app/actions/content');
+    return createScheduledBatch({
+      draftContentId: 'draft-1',
+      contentType: 'event',
+      brief: { title: 'Quiz', eventName: 'Quiz', platforms: ['facebook'], eventDate: '2026-10-15', eventTime: '19:00', placements: ['feed'] },
+      selectedMediaIds: [IMAGE_A],
+      slotCopies: [{ slotKey: 'one', scheduledAt: '2026-09-21T11:00:00.000Z', copy: { facebook: { body: 'One.' }, instagram: { body: 'One.' } } }],
+      platforms: ['facebook'],
+      mode: 'schedule',
+    } as Parameters<typeof createScheduledBatch>[0]);
+  }
+
+  const draft = (): Row => ({
+    id: 'draft-1',
+    account_id: ACCOUNT,
+    status: 'draft',
+    body_draft: {
+      revision: 'r1',
+      selectedSlots: [slot('one', '2026-09-21'), slot('two', '2026-09-22'), slot('three', '2026-09-23')],
+      generatedSlotCopies: [card('one'), card('two')],
+    },
+  });
+
+  it('keeps the draft in Drafts holding only the rest', async () => {
+    const result = (await scheduleFirstOf(draft())) as { success?: boolean; notice?: string };
+
+    expect(result.success).toBe(true);
+    expect(result.notice).toBe('2 dates you have not scheduled yet are still in Drafts.');
+    const kept = db.tables.content_items!.find((item) => item.id === 'draft-1')!;
+    expect(kept.deleted_at).toBeNull();
+    const body = kept.body_draft as { selectedSlots: Array<{ key: string }>; generatedSlotCopies: Array<{ slotKey: string }>; revision: string };
+    expect(body.selectedSlots.map((item) => item.key)).toEqual(['two', 'three']);
+    expect(body.generatedSlotCopies.map((item) => item.slotKey)).toEqual(['two']);
+    expect(body.revision).not.toBe('r1');
+  });
+
+  it('refuses a post already made from the draft, and leaves the draft where it was', async () => {
+    const stale = draft();
+    (stale.body_draft as Row).scheduledSlotKeys = ['one'];
+
+    const result = await scheduleFirstOf(stale);
+
+    expect(result.error).toContain('already been scheduled');
+    expect(db.tables.content_items).toHaveLength(1);
+    expect(db.tables.content_items![0]!.deleted_at).toBeNull();
   });
 });

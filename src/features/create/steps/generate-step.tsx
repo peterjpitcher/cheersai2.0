@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
 import { DateTime } from 'luxon';
 import {
@@ -20,14 +20,17 @@ import {
 import { Button } from '@/components/ui/button';
 import { MediaFrame, resolveMediaPlacement } from '@/components/media/media-frame';
 import { MediaPicker } from '@/features/create/media/media-picker';
-import { POST_NOW_SLOT_KEY } from '@/features/create/generation-context';
+import { POST_NOW_SLOT_KEY, generationBasis, isCopyOutOfDate } from '@/features/create/generation-context';
+import { useConfirm } from '@/components/ui/confirm-dialog';
+import { GENERATION_CONCURRENCY } from '@/lib/ai/limits';
 import { isStoryAssetSelectable } from '@/features/create/media-attachment-selector';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PlatformBadge } from '@/components/ui/platform-badge';
 import { PLATFORM_LABELS, isMetaPlatform, type CreatablePlatform } from '@/lib/platforms/registry';
 import { POST_MESSAGES, hasTimePassed, metaFeedPostIssues } from '@/lib/publishing/post-rules';
-import { generateContent, regenerateWithModifier } from '@/app/actions/ai-generate';
+import { generateContent, regenerateWithModifier, type GenerationResult } from '@/features/create/generate-client';
 import { campaignSlotPlan, planCampaignJobs } from '@/features/create/steps/campaign-plan';
+import { openingOf, sameOpening } from '@/lib/ai/slot-jobs';
 import { GENERATION_BATCH_SIZE, selectNextGenerationBatch } from '@/features/create/steps/generation-batch';
 import { defaultSlotMedia } from '@/features/create/steps/slot-media';
 import { SLOT_JOB_LABELS } from '@/lib/ai/slot-jobs';
@@ -95,13 +98,6 @@ function slotToIso(slot: ScheduleSlot): string {
   return DateTime.fromISO(`${slot.date}T${slot.time}`, { zone: DEFAULT_TIMEZONE }).toISO()!;
 }
 
-function createEmptyStoryCopy(): PlatformCopy {
-  return {
-    facebook: { body: '' },
-    instagram: { body: '' },
-  };
-}
-
 function storyCopySignature(copies: SlotGeneratedCopy[]): string {
   return JSON.stringify(
     copies.map((copy) => ({
@@ -110,6 +106,7 @@ function storyCopySignature(copies: SlotGeneratedCopy[]): string {
       label: copy.label ?? null,
       status: copy.status,
       approved: copy.approved === true,
+      storyOnly: copy.storyOnly === true,
       mediaIds: copy.mediaIds ?? null,
       bannerTextOverride: copy.bannerTextOverride ?? null,
       facebookBody: copy.copy?.facebook.body ?? null,
@@ -221,7 +218,7 @@ function SlotOverlayInput({
         }
         aria-invalid={invalid}
         aria-describedby={`overlay-help-${slotKey}`}
-        className="flex w-full rounded-md border border-input bg-card px-3 py-2 text-sm shadow-[0_1px_2px_0_rgb(0_0_0/0.04)] placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:bg-muted/40 disabled:text-muted-foreground"
+        className="flex w-full rounded-md border border-input bg-card px-3 py-2 text-sm max-md:min-h-11 max-md:text-base shadow-[0_1px_2px_0_rgb(0_0_0/0.04)] placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:bg-muted/40 disabled:text-muted-foreground"
       />
       {invalid ? (
         <p id={`overlay-help-${slotKey}`} className="text-xs text-destructive">
@@ -245,7 +242,10 @@ interface GenerateStepProps {
   contentBrief: ContentBrief;
   selectedSlots: ScheduleSlot[];
   generatedSlotCopies: SlotGeneratedCopy[];
-  onSlotCopiesChange: (copies: SlotGeneratedCopy[]) => void;
+  /** The wizard's own setter: every change is made to the latest cards, never a snapshot. */
+  onSlotCopiesChange: Dispatch<SetStateAction<SlotGeneratedCopy[]>>;
+  /** True while the media list is still arriving. */
+  isLibraryLoading?: boolean;
   selectedMediaIds: string[];
   publishMode: 'now' | 'schedule';
   isContextStale: boolean;
@@ -278,6 +278,7 @@ export function GenerateStep({
   selectedSlots,
   generatedSlotCopies,
   onSlotCopiesChange,
+  isLibraryLoading = false,
   selectedMediaIds,
   publishMode,
   isContextStale,
@@ -318,11 +319,18 @@ export function GenerateStep({
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [isScheduling, setIsScheduling] = useState(false);
   const [isQueueing, setIsQueueing] = useState(false);
-  const [isGeneratingBatch, setIsGeneratingBatch] = useState(false);
   const [expandedCards, setExpandedCards] = useState<Set<string>>(new Set());
   // slotKey of the card whose media is being swapped (null = no modal open)
   const [mediaTargetSlot, setMediaTargetSlot] = useState<string | null>(null);
   const toast = useToast();
+  const { confirm, confirmDialog } = useConfirm();
+  // The latest cards, for work that carries on after the render that started it.
+  const copiesRef = useRef(generatedSlotCopies);
+  useEffect(() => {
+    copiesRef.current = generatedSlotCopies;
+  }, [generatedSlotCopies]);
+  // Posts being written right now, so a second press cannot ask for them again.
+  const inFlightRef = useRef(new Set<string>());
 
   const bannerConfig = useMemo(() => {
     if (!bannerDefaults) return null;
@@ -356,9 +364,9 @@ export function GenerateStep({
       : [...selectedSlots].sort((a, b) => slotToIso(a).localeCompare(slotToIso(b))),
   [publishMode, selectedSlots]);
 
-  // Event campaigns: each slot's job, in send order (B3). Their slots are then
-  // written one at a time so each post knows how the others opened. Null for
-  // every other kind of post, which is still written three at a time.
+  // Event campaigns: each slot's job, in send order (B3). The first is written
+  // alone, then the rest side by side, each told its job and the openings known
+  // by then. Null for every other kind of post, which is written without a plan.
   const slotJobs = useMemo(
     () => (isStorySchedule ? null : planCampaignJobs(contentBrief, effectiveSlots.map((slot) => slotToIso(slot)))),
     [contentBrief, effectiveSlots, isStorySchedule],
@@ -382,20 +390,22 @@ export function GenerateStep({
     const nextCopies: SlotGeneratedCopy[] = effectiveSlots.map((slot) => {
       const existing = generatedSlotCopies.find((copy) => copy.slotKey === slot.key);
       return {
+        // Words written for a feed post stay, in case the feed is ticked again.
+        // Typed overlay text and pictures carry through too.
+        ...existing,
         slotKey: slot.key,
         scheduledAt: publishMode === 'now' && slot.key === POST_NOW_SLOT_KEY ? null : slotToIso(slot),
         label: slot.label,
-        copy: createEmptyStoryCopy(),
+        copy: existing?.copy ?? null,
         warnings: [],
         status: 'ready',
+        error: undefined,
         approved: true,
-        mediaIds: existing?.mediaIds,
-        // Carry typed overlay text through the rebuild. Without this, any change
-        // that shifts the signature (a retimed slot, replaced media) silently
-        // discards text the user has already typed.
-        bannerTextOverride: existing?.bannerTextOverride,
+        storyOnly: true,
       };
     });
+    // Words for a date taken off the schedule are kept in case it comes back.
+    nextCopies.push(...generatedSlotCopies.filter((copy) => !effectiveSlots.some((slot) => slot.key === copy.slotKey)));
 
     if (storyCopySignature(generatedSlotCopies) === storyCopySignature(nextCopies)) {
       return;
@@ -422,6 +432,14 @@ export function GenerateStep({
     selectedMediaIds,
   ]);
 
+  // Back on the feed: a story's automatic approval never carries to a feed post.
+  useEffect(() => {
+    if (isStorySchedule || !generatedSlotCopies.some((copy) => copy.storyOnly)) return;
+    onSlotCopiesChange((cards) => cards.map((card) => (
+      card.storyOnly ? { ...card, storyOnly: undefined, approved: false, status: card.copy ? 'ready' : 'pending' } : card
+    )));
+  }, [generatedSlotCopies, isStorySchedule, onSlotCopiesChange]);
+
   // Per-slot story readiness, keyed by slotKey. Computed for every slot so the
   // card and the final action button read the same verdict, and so a brief that
   // is not story-only still costs nothing to evaluate.
@@ -439,7 +457,22 @@ export function GenerateStep({
   const blockStoryScheduling =
     isStorySchedule && Array.from(storyReadinessBySlot.values()).some((readiness) => !readiness.ready);
 
-  const isBusy = isSubmitting || isSavingDraft || isScheduling || isQueueing || isGeneratingBatch;
+  const isGenerating = generatedSlotCopies.some((sc) => sc.status === 'generating');
+  // Actions on the whole run wait for every post; a card waits only for itself.
+  const isLocked = isSubmitting || isSavingDraft || isScheduling || isQueueing;
+  const isBusy = isLocked || isGenerating;
+
+  // The cards for the dates chosen now. A removed date's words are kept but never sent.
+  const liveCopies = effectiveSlots
+    .map((slot) => generatedSlotCopies.find((copy) => copy.slotKey === slot.key))
+    .filter((copy): copy is SlotGeneratedCopy => Boolean(copy));
+  const currentBasis = generationBasis(contentBrief, selectedMediaIds);
+  const staleKeys = new Set(
+    isStorySchedule
+      ? []
+      : liveCopies.filter((copy) => isCopyOutOfDate(copy, currentBasis, isContextStale)).map((copy) => copy.slotKey),
+  );
+  const hasStaleApproval = liveCopies.some((copy) => copy.approved && staleKeys.has(copy.slotKey));
 
   // The boards, default board and website a pin's fields start from.
   const [pinDefaults, setPinDefaults] = useState<PinterestPinDefaults | null>(null);
@@ -461,7 +494,7 @@ export function GenerateStep({
   // LinkedIn's and Pinterest's own rules, on the approved posts. The server checks them again.
   const sendProblems: string[] = [];
   if (!isStorySchedule) {
-    for (const sc of generatedSlotCopies) {
+    for (const sc of liveCopies) {
       if (!sc.approved || sc.status !== 'ready' || !sc.copy) continue;
       const types = (sc.mediaIds ?? selectedMediaIds).map(
         (id) => libraryItems?.find((item) => item.id === id)?.mediaType ?? 'image',
@@ -482,45 +515,52 @@ export function GenerateStep({
   }
   const sendBlockers = [...new Set(sendProblems)];
 
+  // The words a post goes out with, composed as the server composes them.
+  function composeBody(platform: CreatablePlatform, copy: NonNullable<PlatformCopy[CreatablePlatform]>): string {
+    return composePublishBody(platform, copy, {
+      ctaLinks: contentBrief.ctaLinks,
+      contentType: contentBrief.contentType,
+      ctaLabel: contentBrief.ctaLabel,
+    });
+  }
+
   // What would stop a Facebook or Instagram post being sent, shown on its card
   // before approval. The server checks the same rules again.
   const cardProblems = new Map<string, string[]>();
   for (const slot of effectiveSlots) {
     const sc = generatedSlotCopies.find((copy) => copy.slotKey === slot.key);
-    if (!sc || sc.status !== 'ready' || !sc.copy) continue;
+    if (!sc || sc.status !== 'ready' || (!sc.copy && !isStorySchedule)) continue;
     const problems: string[] = [];
-    if (!isStorySchedule) {
+    if (!isStorySchedule && sc.copy) {
       const types = (sc.mediaIds ?? selectedMediaIds).map(
         (id) => libraryItems?.find((item) => item.id === id)?.mediaType ?? 'image',
       );
       for (const platform of platforms.filter(isMetaPlatform)) {
         const copy = sc.copy[platform];
         if (!copy) continue;
-        const body = composePublishBody(platform, copy, {
-          ctaLinks: contentBrief.ctaLinks,
-          contentType: contentBrief.contentType,
-          ctaLabel: contentBrief.contentType === 'weekly_recurring' ? contentBrief.ctaLabel : undefined,
-        });
+        // A link or hashtags alone are not a caption.
+        const body = (copy.publishBodyOverride ?? copy.body).trim() ? composeBody(platform, copy) : '';
         problems.push(...metaFeedPostIssues(platform, types, body).map((issue) => issue.message));
       }
     }
     if (publishMode === 'schedule' && hasTimePassed(slotToIso(slot))) problems.push(POST_MESSAGES.timePassed);
     if (problems.length) cardProblems.set(slot.key, [...new Set(problems)]);
   }
-  const hasBlockedCard = generatedSlotCopies.some(
+  const hasBlockedCard = liveCopies.some(
     (sc) => sc.approved && sc.status === 'ready' && cardProblems.has(sc.slotKey),
   );
 
   // Count ready / approved vs total
-  const readyCount = generatedSlotCopies.filter(sc => sc.status === 'ready').length;
-  const approvedCount = generatedSlotCopies.filter(sc => sc.approved && sc.status === 'ready' && sc.copy).length;
+  const readyCount = liveCopies.filter(sc => sc.status === 'ready').length;
+  const writingCount = liveCopies.filter(sc => sc.status === 'generating').length;
+  const approvedCount = liveCopies.filter(sc => sc.approved && sc.status === 'ready' && (sc.copy || isStorySchedule)).length;
   const totalCount = effectiveSlots.length;
   // A platform ticked after the copy was written (or a LinkedIn caption emptied)
   // leaves an approved post with nothing to say there: block the final button.
   const platformsWithoutCopy = isStorySchedule
     ? []
     : platforms.filter((platform) =>
-        generatedSlotCopies.some(
+        liveCopies.some(
           (sc) =>
             sc.approved &&
             sc.status === 'ready' &&
@@ -531,10 +571,11 @@ export function GenerateStep({
             needsCopy(platform, sc.copy[platform]),
         ),
       );
-  const hasAnyGenerated = generatedSlotCopies.length > 0;
-  const ungeneratedCount = effectiveSlots.filter(
-    (s) => generatedSlotCopies.find((c) => c.slotKey === s.key)?.status !== 'ready',
-  ).length;
+  const hasAnyGenerated = liveCopies.length > 0;
+  const ungeneratedCount = effectiveSlots.filter((s) => {
+    const status = generatedSlotCopies.find((c) => c.slotKey === s.key)?.status;
+    return status !== 'ready' && status !== 'generating';
+  }).length;
 
   // -----------------------------------------------------------------------
   // Toggle card expand/collapse
@@ -553,232 +594,254 @@ export function GenerateStep({
   }, []);
 
   // -----------------------------------------------------------------------
-  // Batch generation: generate all slots with bounded concurrency
+  // One card changes at a time, always on top of the latest state
   // -----------------------------------------------------------------------
 
-  const runGeneration = useCallback(async (scope: 'all' | 'next') => {
-    if (!contentId) return;
-    if (isStorySchedule) return;
-    // Double-submit guard (F7): bail if a batch is already running so a rapid
-    // second click can't fire the generation server action twice.
-    if (isGeneratingBatch) return;
-
-    // Work from a slotKey-keyed map so we can generate a subset (one batch) while
-    // preserving copy already produced for other slots. Preserve any existing
-    // *explicit* per-slot media choice; leave mediaIds undefined otherwise so the
-    // slot inherits the live wizard-level selection at submit time (an empty array
-    // would freeze "no media" and defeat the `?? selectedMediaIds` fallback).
-    const byKey = new Map<string, SlotGeneratedCopy>(
-      generatedSlotCopies.map((c) => [c.slotKey, c] as const),
-    );
-    effectiveSlots.forEach((slot, index) => {
-      const existing = byKey.get(slot.key);
-      // A default picture only where the slot has none of its own: undefined, never an
-      // explicit choice (an empty array included).
-      const defaultMedia = slotMediaDefaults?.[index];
-      if (!existing) {
-        byKey.set(slot.key, {
-          slotKey: slot.key,
-          scheduledAt: publishMode === 'now' && slot.key === POST_NOW_SLOT_KEY ? null : slotToIso(slot),
-          label: slot.label,
-          copy: null,
-          warnings: [],
-          status: 'pending',
-          ...(defaultMedia ? { mediaIds: defaultMedia } : {}),
-        });
-      } else if (existing.mediaIds === undefined && defaultMedia) {
-        byKey.set(slot.key, { ...existing, mediaIds: defaultMedia });
-      }
-    });
-
-    // 'all' (Regenerate All) resets and regenerates every slot; 'next' generates
-    // the next page of not-yet-ready slots, up to GENERATION_BATCH_SIZE.
-    let targets: ScheduleSlot[];
-    if (scope === 'all') {
-      for (const slot of effectiveSlots) {
-        const prev = byKey.get(slot.key)!;
-        byKey.set(slot.key, { ...prev, copy: null, warnings: [], status: 'pending', error: undefined, approved: false, job: undefined });
-      }
-      targets = effectiveSlots;
-    } else {
-      const readyKeys = new Set(
-        effectiveSlots.filter((s) => byKey.get(s.key)?.status === 'ready').map((s) => s.key),
-      );
-      const targetKeys = new Set(
-        selectNextGenerationBatch(effectiveSlots.map((s) => s.key), readyKeys, GENERATION_BATCH_SIZE),
-      );
-      targets = effectiveSlots.filter((s) => targetKeys.has(s.key));
-    }
-
-    if (!targets.length) return;
-
-    setIsGeneratingBatch(true);
-    const emit = () => onSlotCopiesChange(effectiveSlots.map((s) => byKey.get(s.key)!));
-    // Expand the cards being generated so the user can watch progress.
-    setExpandedCards((prev) => {
-      const next = new Set(prev);
-      for (const slot of targets) next.add(slot.key);
-      return next;
-    });
-    emit();
-
-    const tasks = targets.map((slot) =>
-      async () => {
-        // Read before anything clears it, so the owner's pin choices survive.
-        const previousCopy = generatedSlotCopies.find((sc) => sc.slotKey === slot.key)?.copy;
-        byKey.set(slot.key, { ...byKey.get(slot.key)!, status: 'generating' });
-        emit();
-
-        try {
-          const slotIso = publishMode === 'now' && slot.key === POST_NOW_SLOT_KEY
-            ? null
-            : slotToIso(slot);
-          // Built when this slot's turn comes, so it sees the copy of every
-          // slot written before it in this run.
-          const campaign = slotJobs
-            ? campaignSlotPlan(
-                contentBrief,
-                slotJobs,
-                effectiveSlots.findIndex((s) => s.key === slot.key),
-                effectiveSlots.map((s) => (s.key === slot.key ? undefined : byKey.get(s.key))),
-              )
-            : undefined;
-          // Timing facts are derived server-side from the brief plus slotIso so
-          // the browser clock never decides what "now" means.
-          // Written from the slot's own pictures when it has them, so the words match what shows.
-          const result = await generateContent(contentId, contentBrief, {
-            mediaIds: byKey.get(slot.key)!.mediaIds ?? selectedMediaIds,
-            scheduledAt: slotIso,
-            slotLabel: slot.label,
-            campaign,
-          });
-
-          const prev = byKey.get(slot.key)!;
-          if (result.error) {
-            byKey.set(slot.key, { ...prev, status: 'failed', error: result.error });
-          } else if (result.data) {
-            byKey.set(slot.key, {
-              ...prev,
-              status: 'ready',
-              copy: keepPinFields(previousCopy, toPlatformCopy(result.data.copy)),
-              warnings: result.data.warnings,
-              error: undefined,
-              job: campaign?.job,
-            });
-          }
-        } catch {
-          // A thrown server action reaches the browser as technical text: never show it.
-          const prev = byKey.get(slot.key)!;
-          byKey.set(slot.key, {
-            ...prev,
-            status: 'failed',
-            error: GENERATION_FAILED,
-          });
-        }
-
-        emit();
-      },
-    );
-
-    // An event campaign's slots are written one at a time, in send order (B3).
-    await limitConcurrency(tasks, slotJobs ? 1 : 3);
-
-    // Surface batch generation failures (F8): allSettled swallows per-slot
-    // errors, so summarise any failed slots via toast without throwing.
-    const failedCount = targets.filter((s) => byKey.get(s.key)?.status === 'failed').length;
-    if (failedCount > 0) {
-      toast.error(`${failedCount} of ${targets.length} post${targets.length === 1 ? '' : 's'} couldn't be generated`);
-    }
-
-    // Record generation context
-    onGeneratedWithContext({
-      mediaIds: selectedMediaIds,
-      slots: effectiveSlots.map(s => ({
-        key: s.key,
-        date: s.date,
-        time: s.time,
-        label: s.label,
-      })),
-    });
-
-    setIsGeneratingBatch(false);
-  }, [contentId, contentBrief, effectiveSlots, slotJobs, slotMediaDefaults, selectedMediaIds, publishMode, onSlotCopiesChange, onGeneratedWithContext, generatedSlotCopies, isStorySchedule, isGeneratingBatch, toast]);
-
-  const handleGenerateAll = useCallback(() => runGeneration('all'), [runGeneration]);
-  const handleGenerateNext = useCallback(() => runGeneration('next'), [runGeneration]);
+  const updateSlot = useCallback(
+    (slotKey: string, change: (card: SlotGeneratedCopy) => SlotGeneratedCopy) => {
+      const apply = (cards: SlotGeneratedCopy[]) => cards.map((card) => (card.slotKey === slotKey ? change(card) : card));
+      // Kept here too, so a post that starts before the next render reads this one.
+      copiesRef.current = apply(copiesRef.current);
+      onSlotCopiesChange(apply);
+    },
+    [onSlotCopiesChange],
+  );
 
   // -----------------------------------------------------------------------
-  // Single-slot regeneration
+  // Writing one post, or changing the one that is there (modifier)
   // -----------------------------------------------------------------------
 
-  const handleRegenerateSlot = useCallback(async (slotKey: string, modifier?: string) => {
-    if (!contentId) return;
-    if (isStorySchedule) return;
-
-    const index = effectiveSlots.findIndex(s => s.key === slotKey);
-    const slot = effectiveSlots[index];
-    if (!slot) return;
-
-    // Mark slot as generating
-    const updated = generatedSlotCopies.map(sc =>
-      sc.slotKey === slotKey ? { ...sc, status: 'generating' as const, error: undefined } : sc,
-    );
-    onSlotCopiesChange(updated);
-
+  async function writeSlot(slot: ScheduleSlot, modifier?: string): Promise<boolean> {
+    if (!contentId) return false;
+    const index = effectiveSlots.findIndex((s) => s.key === slot.key);
+    const card = copiesRef.current.find((sc) => sc.slotKey === slot.key);
+    const basis = generationBasis(contentBrief, selectedMediaIds);
+    let result: GenerationResult;
+    let job: SlotGeneratedCopy['job'];
     try {
-      const slotIso = publishMode === 'now' && slot.key === POST_NOW_SLOT_KEY
-        ? null
-        : slotToIso(slot);
-      // A post rewritten on its own is told how every other post in its
-      // campaign opened, the later ones as well as the earlier (B3).
+      // How the posts written so far opened, so this one starts differently.
       const campaign = slotJobs
         ? campaignSlotPlan(
             contentBrief,
             slotJobs,
             index,
-            effectiveSlots.map((s) => (s.key === slotKey ? undefined : generatedSlotCopies.find((sc) => sc.slotKey === s.key))),
+            effectiveSlots.map((s) => (s.key === slot.key ? undefined : copiesRef.current.find((sc) => sc.slotKey === s.key))),
           )
         : undefined;
-      // See the batch path above: the server owns every temporal fact.
-      const slotMedia = generatedSlotCopies.find((sc) => sc.slotKey === slotKey)?.mediaIds;
-      const context = { mediaIds: slotMedia ?? selectedMediaIds, scheduledAt: slotIso, slotLabel: slot.label, campaign };
-      const result = modifier
+      job = campaign?.job;
+      // A change edits the words on the card, so they go with the request.
+      const currentCopy = modifier && card?.copy
+        ? Object.fromEntries(
+            platforms.flatMap((platform) => {
+              const copy = card.copy?.[platform];
+              return copy ? [[platform, composeBody(platform, copy)]] : [];
+            }),
+          )
+        : undefined;
+      // Timing facts are derived on the server from the brief and this time.
+      // Written from the slot's own pictures when it has them, so the words match what shows.
+      const context = {
+        mediaIds: card?.mediaIds ?? slotMediaDefaults?.[index] ?? selectedMediaIds,
+        scheduledAt: publishMode === 'now' && slot.key === POST_NOW_SLOT_KEY ? null : slotToIso(slot),
+        slotLabel: slot.label,
+        campaign,
+        ...(currentCopy ? { currentCopy } : {}),
+      };
+      result = modifier
         ? await regenerateWithModifier(contentId, contentBrief, modifier, context)
         : await generateContent(contentId, contentBrief, context);
-
-      const previousCopy = generatedSlotCopies.find((sc) => sc.slotKey === slotKey)?.copy;
-      const finalCopies = generatedSlotCopies.map(sc => {
-        if (sc.slotKey !== slotKey) return sc;
-        if (result.error) {
-          return { ...sc, status: 'failed' as const, error: result.error };
-        }
-        if (result.data) {
-          return {
-            ...sc,
-            status: 'ready' as const,
-            copy: keepPinFields(previousCopy, toPlatformCopy(result.data.copy)),
-            warnings: result.data.warnings,
-            error: undefined,
-            job: campaign?.job,
-          };
-        }
-        return sc;
-      });
-      onSlotCopiesChange(finalCopies);
-
-      if (result.data && modifier) {
-        toast.success('Content regenerated');
-      }
     } catch {
-      // A thrown server action reaches the browser as technical text: never show it.
-      const errorMsg = modifier ? REGENERATION_FAILED : GENERATION_FAILED;
-      const failCopies = generatedSlotCopies.map(sc =>
-        sc.slotKey === slotKey ? { ...sc, status: 'failed' as const, error: errorMsg } : sc,
-      );
-      onSlotCopiesChange(failCopies);
-      toast.error(errorMsg);
+      result = { error: modifier ? REGENERATION_FAILED : GENERATION_FAILED };
+    } finally {
+      inFlightRef.current.delete(slot.key);
     }
-  }, [contentId, contentBrief, effectiveSlots, slotJobs, generatedSlotCopies, selectedMediaIds, publishMode, onSlotCopiesChange, toast, isStorySchedule]);
+
+    const { data, error } = result;
+    updateSlot(slot.key, (current) => {
+      // Cleared or replaced since it was asked for: leave what is there now.
+      if (current.status !== 'generating') return current;
+      if (!data) {
+        // Words already on the card, typed or approved, stay.
+        return { ...current, status: current.copy ? 'ready' : 'failed', error: error ?? GENERATION_FAILED };
+      }
+      return {
+        ...current,
+        status: 'ready',
+        approved: false,
+        copy: keepPinFields(current.copy, toPlatformCopy(data.copy)),
+        undo: current.copy ? { copy: current.copy, basis: current.basis } : undefined,
+        warnings: data.warnings,
+        error: undefined,
+        job,
+        // A change to the wording does not bring an old post up to date.
+        basis: modifier ? current.basis : basis,
+      };
+    });
+    return Boolean(data);
+  }
+
+  /** Mark the cards as being written, adding any that do not exist yet. */
+  function startWriting(targets: ScheduleSlot[]): void {
+    const targetKeys = new Set(targets.map((slot) => slot.key));
+    for (const key of targetKeys) inFlightRef.current.add(key);
+    const mark = (cards: SlotGeneratedCopy[]): SlotGeneratedCopy[] => {
+      const live = effectiveSlots.flatMap((slot, index): SlotGeneratedCopy[] => {
+        const existing = cards.find((card) => card.slotKey === slot.key);
+        // A default picture only where the slot has none of its own: undefined, never an
+        // explicit choice (an empty array included).
+        const defaultMedia = slotMediaDefaults?.[index];
+        const card: SlotGeneratedCopy = existing
+          ? existing.mediaIds === undefined && defaultMedia ? { ...existing, mediaIds: defaultMedia } : existing
+          : {
+              slotKey: slot.key,
+              scheduledAt: publishMode === 'now' && slot.key === POST_NOW_SLOT_KEY ? null : slotToIso(slot),
+              label: slot.label,
+              copy: null,
+              warnings: [],
+              status: 'pending',
+              ...(defaultMedia ? { mediaIds: defaultMedia } : {}),
+            };
+        return [targetKeys.has(slot.key) ? { ...card, status: 'generating', error: undefined } : card];
+      });
+      // Words for a date taken off the schedule are kept in case it comes back.
+      return [...live, ...cards.filter((card) => !effectiveSlots.some((slot) => slot.key === card.slotKey))];
+    };
+    // Kept here too, so a post written straight after reads these cards.
+    copiesRef.current = mark(copiesRef.current);
+    onSlotCopiesChange(mark);
+    // Expand the cards being written so progress shows.
+    setExpandedCards((prev) => new Set([...prev, ...targetKeys]));
+  }
+
+  // -----------------------------------------------------------------------
+  // Batch generation: several posts side by side
+  // -----------------------------------------------------------------------
+
+  async function runGeneration(scope: 'all' | 'next' | 'stale'): Promise<void> {
+    if (!contentId || isStorySchedule) return;
+
+    let wanted: ScheduleSlot[];
+    if (scope === 'all') {
+      wanted = effectiveSlots;
+    } else if (scope === 'stale') {
+      wanted = effectiveSlots.filter((slot) => staleKeys.has(slot.key));
+    } else {
+      const readyKeys = new Set(liveCopies.filter((card) => card.status === 'ready').map((card) => card.slotKey));
+      const nextKeys = new Set(
+        selectNextGenerationBatch(effectiveSlots.map((s) => s.key), readyKeys, GENERATION_BATCH_SIZE),
+      );
+      wanted = effectiveSlots.filter((slot) => nextKeys.has(slot.key));
+    }
+    const targets = wanted.filter((slot) => !inFlightRef.current.has(slot.key));
+    if (!targets.length) return;
+
+    // Older cards with no record of what they were written from, left alone by this run.
+    const leavesUnrecorded = liveCopies.some(
+      (card) => card.status === 'ready' && !card.basis && !targets.some((slot) => slot.key === card.slotKey),
+    );
+
+    startWriting(targets);
+    let failedCount = 0;
+    const write = async (slot: ScheduleSlot): Promise<void> => {
+      if (!(await writeSlot(slot))) failedCount += 1;
+    };
+    // A campaign's first post goes alone, so every other knows how it opened.
+    const [first, ...rest] = targets;
+    if (slotJobs) await write(first!);
+    await limitConcurrency(
+      (slotJobs ? rest : targets).map((slot) => () => write(slot)),
+      GENERATION_CONCURRENCY,
+    );
+    if (slotJobs) await rewriteRepeatedOpenings(targets);
+
+    // Summarise failed posts; each card says why.
+    if (failedCount > 0) {
+      toast.error(`${failedCount} of ${targets.length} post${targets.length === 1 ? '' : 's'} couldn't be generated`);
+    }
+
+    if (!leavesUnrecorded) {
+      onGeneratedWithContext({
+        mediaIds: selectedMediaIds,
+        slots: effectiveSlots.map(s => ({ key: s.key, date: s.date, time: s.time, label: s.label })),
+      });
+    }
+  }
+
+  /**
+   * Posts written side by side can open alike. Each of those just written whose
+   * first line repeats another post's is written once more, one at a time, so
+   * it knows the rest. A post the owner has edited or approved is left alone.
+   */
+  async function rewriteRepeatedOpenings(written: ScheduleSlot[]): Promise<void> {
+    const openings = (card: SlotGeneratedCopy): Array<[string, string]> =>
+      platforms.flatMap((platform): Array<[string, string]> => {
+        const copy = card.copy?.[platform];
+        const text = copy?.publishBodyOverride ?? copy?.body ?? '';
+        return text.trim() ? [[platform, openingOf(text)]] : [];
+      });
+    const settled = (card: SlotGeneratedCopy): boolean =>
+      Boolean(card.approved) || platforms.some((platform) => card.copy?.[platform]?.publishBodyOverride !== undefined);
+    const cards = effectiveSlots.flatMap((slot) => {
+      const card = copiesRef.current.find((sc) => sc.slotKey === slot.key);
+      return card?.status === 'ready' && card.copy ? [{ slot, card }] : [];
+    });
+    const repeats = cards.filter(({ slot, card }, index) =>
+      written.includes(slot) && !settled(card) && cards.some((other, otherIndex) =>
+        otherIndex !== index
+        // The earlier post keeps its opening, unless the later one is the owner's.
+        && (otherIndex < index || settled(other.card))
+        && openings(card).some(([platform, line]) =>
+          openings(other.card).some(([otherPlatform, otherLine]) => platform === otherPlatform && sameOpening(line, otherLine)))));
+    for (const { slot } of repeats) {
+      if (inFlightRef.current.has(slot.key)) continue;
+      startWriting([slot]);
+      await writeSlot(slot);
+    }
+  }
+
+  const handleGenerateNext = () => void runGeneration('next');
+
+  const handleGenerateAll = async (): Promise<void> => {
+    if (liveCopies.some((card) => card.approved || Object.values(card.copy ?? {}).some((copy) => copy.publishBodyOverride !== undefined))) {
+      const sure = await confirm({
+        title: 'Write every post again?',
+        description: 'Your edits and approvals will be replaced with new words.',
+        confirmLabel: 'Write them again',
+      });
+      if (!sure) return;
+    }
+    await runGeneration('all');
+  };
+
+  // -----------------------------------------------------------------------
+  // Single-slot rewrite
+  // -----------------------------------------------------------------------
+
+  async function handleRegenerateSlot(slotKey: string, modifier?: string): Promise<void> {
+    if (!contentId || isStorySchedule || inFlightRef.current.has(slotKey)) return;
+    const slot = effectiveSlots.find((s) => s.key === slotKey);
+    if (!slot) return;
+
+    startWriting([slot]);
+    if (await writeSlot(slot, modifier)) {
+      if (modifier) toast.success('Content regenerated');
+    } else {
+      toast.error(modifier ? REGENERATION_FAILED : GENERATION_FAILED);
+    }
+  }
+
+  /** Keep words written before the brief or pictures changed. */
+  const keepAsTheyAre = (keys: ReadonlySet<string>): void => {
+    onSlotCopiesChange((cards) => cards.map((card) => (keys.has(card.slotKey) ? { ...card, basis: currentBasis } : card)));
+  };
+
+  const handleUndo = (slotKey: string): void => {
+    updateSlot(slotKey, (card) =>
+      card.undo && card.copy
+        ? { ...card, copy: card.undo.copy, basis: card.undo.basis, undo: { copy: card.copy, basis: card.basis }, warnings: [], error: undefined }
+        : card,
+    );
+  };
 
   // -----------------------------------------------------------------------
   // Inline editing: update platform copy in a specific slot
@@ -786,19 +849,13 @@ export function GenerateStep({
 
   const handleEditCopy = useCallback(
     (slotKey: string, platform: CreatablePlatform, field: string, value: string) => {
-      const updated = generatedSlotCopies.map(sc => {
-        if (sc.slotKey !== slotKey || !sc.copy) return sc;
-        return {
-          ...sc,
-          copy: {
-            ...sc.copy,
-            [platform]: { ...sc.copy[platform], [field]: value },
-          },
-        };
-      });
-      onSlotCopiesChange(updated);
+      updateSlot(slotKey, (card) =>
+        card.copy
+          ? { ...card, copy: { ...card.copy, [platform]: { ...card.copy[platform], [field]: value } } }
+          : card,
+      );
     },
-    [generatedSlotCopies, onSlotCopiesChange],
+    [updateSlot],
   );
 
   // -----------------------------------------------------------------------
@@ -806,13 +863,8 @@ export function GenerateStep({
   // -----------------------------------------------------------------------
 
   const handleToggleApprove = useCallback(
-    (slotKey: string, approved: boolean) => {
-      const updated = generatedSlotCopies.map(sc =>
-        sc.slotKey === slotKey ? { ...sc, approved } : sc,
-      );
-      onSlotCopiesChange(updated);
-    },
-    [generatedSlotCopies, onSlotCopiesChange],
+    (slotKey: string, approved: boolean) => updateSlot(slotKey, (card) => ({ ...card, approved })),
+    [updateSlot],
   );
 
   // -----------------------------------------------------------------------
@@ -820,13 +872,8 @@ export function GenerateStep({
   // -----------------------------------------------------------------------
 
   const handleSlotMediaChange = useCallback(
-    (slotKey: string, mediaIds: string[]) => {
-      const updated = generatedSlotCopies.map(sc =>
-        sc.slotKey === slotKey ? { ...sc, mediaIds } : sc,
-      );
-      onSlotCopiesChange(updated);
-    },
-    [generatedSlotCopies, onSlotCopiesChange],
+    (slotKey: string, mediaIds: string[]) => updateSlot(slotKey, (card) => ({ ...card, mediaIds })),
+    [updateSlot],
   );
 
   // -----------------------------------------------------------------------
@@ -836,13 +883,8 @@ export function GenerateStep({
   // -----------------------------------------------------------------------
 
   const handleSlotBannerChange = useCallback(
-    (slotKey: string, bannerTextOverride: string) => {
-      const updated = generatedSlotCopies.map(sc =>
-        sc.slotKey === slotKey ? { ...sc, bannerTextOverride } : sc,
-      );
-      onSlotCopiesChange(updated);
-    },
-    [generatedSlotCopies, onSlotCopiesChange],
+    (slotKey: string, bannerTextOverride: string) => updateSlot(slotKey, (card) => ({ ...card, bannerTextOverride })),
+    [updateSlot],
   );
 
   // -----------------------------------------------------------------------
@@ -854,6 +896,7 @@ export function GenerateStep({
       type="button"
       variant="outline"
       size={size}
+      className="max-md:min-h-11"
       onClick={async () => {
         setIsSavingDraft(true);
         try { await onSaveDraft(); } finally { setIsSavingDraft(false); }
@@ -889,7 +932,7 @@ export function GenerateStep({
     );
   }
 
-  if (!hasAnyGenerated && !isGeneratingBatch) {
+  if (!hasAnyGenerated) {
     return (
       <div className="flex flex-col items-center justify-center gap-4 py-12 text-center">
         <div className="rounded-full bg-primary/10 p-4">
@@ -904,7 +947,7 @@ export function GenerateStep({
             }
           </p>
         </div>
-        <Button type="button" onClick={handleGenerateNext} disabled={!contentId}>
+        <Button type="button" className="max-md:min-h-11" onClick={handleGenerateNext} disabled={!contentId || isLibraryLoading}>
           <Sparkles className="size-4 mr-1.5" aria-hidden="true" />
           {totalCount <= 1
             ? 'Generate Content'
@@ -933,23 +976,33 @@ export function GenerateStep({
         <h3 className="text-lg font-semibold text-foreground">
           {isStorySchedule ? 'Story Schedule' : 'Generated Content'}
         </h3>
-        <span className="text-sm text-muted-foreground">
-          {readyCount} of {totalCount} {isStorySchedule ? 'story slot' : 'post'}{totalCount === 1 ? '' : 's'} ready
+        <span className="text-sm text-muted-foreground" role="status">
+          {writingCount > 0 ? `Writing ${writingCount}, ` : ''}{readyCount} of {totalCount} {isStorySchedule ? 'story slot' : 'post'}{totalCount === 1 ? '' : 's'} ready
         </span>
       </div>
 
-      {/* Stale-context warning */}
-      {isContextStale && !isStorySchedule && (
+      {/* Posts written before the brief or pictures changed */}
+      {staleKeys.size > 0 && (
         <div
+          role="alert"
           className="flex items-start gap-2 rounded-lg p-3 text-sm"
           style={{ background: 'var(--c-orange-soft)', border: '1px solid var(--c-orange)', borderRadius: 'var(--r-lg)', color: 'var(--c-ink)' }}
         >
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <div className="space-y-1">
-            <p className="font-medium">Your media or schedule has changed since generation</p>
+          <div className="min-w-0 space-y-2">
+            <p className="font-medium">Your brief or media has changed since these were written</p>
             <p className="text-xs" style={{ color: 'var(--c-ink-2)' }}>
-              Regenerate to update. Schedule and Queue are disabled until you regenerate.
+              {staleKeys.size} post{staleKeys.size === 1 ? ' is' : 's are'} out of date. Write {staleKeys.size === 1 ? 'it' : 'them'} again,
+              or keep the words as they are. Out of date posts cannot be scheduled.
             </p>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" className="max-md:min-h-11" disabled={isBusy} onClick={() => void runGeneration('stale')}>
+                Write out of date posts again
+              </Button>
+              <Button type="button" size="sm" variant="outline" className="max-md:min-h-11" disabled={isBusy} onClick={() => keepAsTheyAre(staleKeys)}>
+                Keep them as they are
+              </Button>
+            </div>
           </div>
         </div>
       )}
@@ -998,10 +1051,11 @@ export function GenerateStep({
             type="button"
             variant="outline"
             size="sm"
-            onClick={handleGenerateAll}
-            disabled={!contentId || isGeneratingBatch}
+            className="max-md:min-h-11"
+            onClick={() => void handleGenerateAll()}
+            disabled={!contentId || isBusy}
           >
-            {isGeneratingBatch ? (
+            {isGenerating ? (
               <Loader2 className="size-3.5 mr-1.5 animate-spin" aria-hidden="true" />
             ) : (
               <RotateCcw className="size-3.5 mr-1.5" aria-hidden="true" />
@@ -1020,10 +1074,11 @@ export function GenerateStep({
           <Button
             type="button"
             size="sm"
+            className="max-md:min-h-11"
             onClick={handleGenerateNext}
-            disabled={!contentId || isGeneratingBatch}
+            disabled={!contentId || isGenerating}
           >
-            {isGeneratingBatch ? (
+            {isGenerating ? (
               <Loader2 className="size-3.5 mr-1.5 animate-spin" aria-hidden="true" />
             ) : (
               <Sparkles className="size-3.5 mr-1.5" aria-hidden="true" />
@@ -1040,6 +1095,8 @@ export function GenerateStep({
           const isExpanded = expandedCards.has(slot.key);
           const status = slotCopy?.status ?? 'pending';
           const isApproved = slotCopy?.approved === true;
+          const cardLocked = isLocked || status === 'generating';
+          const isStale = staleKeys.has(slot.key);
           // The job an event post was written for (B3). A draft saved with a
           // job this build no longer knows shows none.
           const jobLabel = slotCopy?.job ? SLOT_JOB_LABELS[slotCopy.job] : undefined;
@@ -1051,7 +1108,7 @@ export function GenerateStep({
           // event story gets the same automatic label as an event feed post.
           const typedOverlay = normaliseBannerText(slotCopy?.bannerTextOverride);
           const autoOverlayLabel =
-            !typedOverlay && contentBrief.contentType === 'event' && slot.key !== 'now'
+            !typedOverlay && bannerDefaults?.banners_enabled !== false && contentBrief.contentType === 'event' && slot.key !== 'now'
               ? (() => {
                   try {
                     return (
@@ -1093,10 +1150,10 @@ export function GenerateStep({
               {/* Card header */}
               <button
                 type="button"
-                className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors hover:bg-muted/50"
+                className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-muted/50"
                 onClick={() => toggleCard(slot.key)}
               >
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 flex-wrap items-center gap-3">
                   {/* Status indicator */}
                   {status === 'generating' && (
                     <Loader2 className="size-4 animate-spin text-primary" aria-label="Generating" />
@@ -1123,6 +1180,12 @@ export function GenerateStep({
                       style={{ background: 'var(--c-orange-soft)', color: 'var(--c-orange)' }}
                     >
                       {slot.label}
+                    </span>
+                  )}
+
+                  {isStale && (
+                    <span className="rounded-full border border-border px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                      Out of date
                     </span>
                   )}
 
@@ -1180,8 +1243,9 @@ export function GenerateStep({
                       <Button
                         type="button"
                         size="sm"
-                        onClick={() => handleRegenerateSlot(slot.key)}
-                        disabled={isBusy}
+                        className="max-md:min-h-11"
+                        onClick={() => void handleRegenerateSlot(slot.key)}
+                        disabled={cardLocked}
                       >
                         <RotateCcw className="size-3.5 mr-1.5" aria-hidden="true" />
                         Retry
@@ -1190,7 +1254,7 @@ export function GenerateStep({
                   )}
 
                   {/* Ready story state: media only, no generated copy */}
-                  {status === 'ready' && slotCopy?.copy && isStorySchedule && (
+                  {status === 'ready' && isStorySchedule && (
                     <div className="space-y-3">
                       <div className="mx-auto w-full max-w-[260px]">
                         <MediaFrame
@@ -1246,9 +1310,9 @@ export function GenerateStep({
                           <button
                             type="button"
                             onClick={() => setMediaTargetSlot(slot.key)}
-                            disabled={isBusy}
+                            disabled={cardLocked}
                             aria-haspopup="dialog"
-                            className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-foreground px-2.5 py-1 text-xs font-semibold text-background shadow-sm transition hover:bg-foreground/90 disabled:cursor-not-allowed disabled:opacity-60"
+                            className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-foreground px-2.5 py-1 max-md:min-h-11 max-md:px-4 text-xs font-semibold text-background shadow-sm transition hover:bg-foreground/90 disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             <ImagePlus className="size-3.5" aria-hidden="true" /> {primary ? 'Replace' : 'Add'}
                           </button>
@@ -1269,7 +1333,7 @@ export function GenerateStep({
                         value={slotCopy?.bannerTextOverride ?? ''}
                         autoLabel={autoOverlayLabel}
                         invalid={slotOverlayInvalid}
-                        disabled={isBusy}
+                        disabled={cardLocked}
                         onChange={handleSlotBannerChange}
                       />
                       {/*
@@ -1303,6 +1367,25 @@ export function GenerateStep({
                         </p>
                       )}
 
+                      {isStale && (
+                        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 p-2.5 text-xs">
+                          <span className="text-muted-foreground">Written before your latest changes.</span>
+                          <Button type="button" size="sm" variant="outline" className="max-md:min-h-11" disabled={cardLocked} onClick={() => void handleRegenerateSlot(slot.key)}>
+                            Write it again
+                          </Button>
+                          <Button type="button" size="sm" variant="outline" className="max-md:min-h-11" disabled={cardLocked} onClick={() => keepAsTheyAre(new Set([slot.key]))}>
+                            Keep it
+                          </Button>
+                        </div>
+                      )}
+
+                      {/* A rewrite that failed: the words are still here */}
+                      {slotCopy.error && (
+                        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-2.5 text-xs text-destructive">
+                          {slotCopy.error}
+                        </p>
+                      )}
+
                       {/* Warnings */}
                       {(slotCopy.warnings?.length ?? 0) > 0 && (
                         <div className="space-y-1.5">
@@ -1325,14 +1408,7 @@ export function GenerateStep({
                           {platforms.map((platform) => {
                             const copy = slotCopy.copy?.[platform];
                             if (!copy) return null;
-                            const finalPreview = composePublishBody(platform, copy, {
-                              ctaLinks: contentBrief.ctaLinks,
-                              contentType: contentBrief.contentType,
-                              ctaLabel:
-                                contentBrief.contentType === 'weekly_recurring'
-                                  ? contentBrief.ctaLabel
-                                  : undefined,
-                            });
+                            const finalPreview = composeBody(platform, copy);
 
                             return (
                               <div key={platform} className="space-y-2 rounded-lg border border-border p-3">
@@ -1376,9 +1452,9 @@ export function GenerateStep({
                                   <button
                                     type="button"
                                     onClick={() => setMediaTargetSlot(slot.key)}
-                                    disabled={isBusy || isApproved}
+                                    disabled={cardLocked || isApproved}
                                     aria-haspopup="dialog"
-                                    className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-foreground px-2.5 py-1 text-xs font-semibold text-background shadow-sm transition hover:bg-foreground/90 disabled:cursor-not-allowed disabled:opacity-60"
+                                    className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-foreground px-2.5 py-1 max-md:min-h-11 max-md:px-4 text-xs font-semibold text-background shadow-sm transition hover:bg-foreground/90 disabled:cursor-not-allowed disabled:opacity-60"
                                   >
                                     <ImagePlus className="size-3.5" aria-hidden="true" /> {primary ? 'Replace' : 'Add'}
                                   </button>
@@ -1396,8 +1472,8 @@ export function GenerateStep({
                                   <textarea
                                     id={`publish-preview-${slot.key}-${platform}`}
                                     ref={autoResize}
-                                    readOnly={isApproved}
-                                    className={`flex w-full resize-y rounded-md border border-input px-3 py-2 text-sm leading-relaxed shadow-[0_1px_2px_0_rgb(0_0_0/0.04)] placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all duration-150 max-h-[50vh] overflow-y-auto break-words ${isApproved ? 'bg-muted/40 cursor-not-allowed text-muted-foreground' : 'bg-card'}`}
+                                    readOnly={isApproved || isLocked}
+                                    className={`flex w-full resize-y rounded-md border border-input px-3 py-2 text-sm max-md:text-base leading-relaxed shadow-[0_1px_2px_0_rgb(0_0_0/0.04)] placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all duration-150 max-h-[50vh] overflow-y-auto break-words ${isApproved ? 'bg-muted/40 cursor-not-allowed text-muted-foreground' : 'bg-card'}`}
                                     style={{ minHeight: '10rem' }}
                                     // Typed text is shown as typed; composing trims it, which
                                     // would swallow a space or new line at the end.
@@ -1414,7 +1490,7 @@ export function GenerateStep({
                                     copy={slotCopy.copy.pinterest}
                                     postLink={contentBrief.ctaLinks?.facebook}
                                     defaults={pinDefaults}
-                                    disabled={isApproved || isBusy}
+                                    disabled={isApproved || cardLocked}
                                     onChange={(field, value) => handleEditCopy(slot.key, 'pinterest', field, value)}
                                   />
                                 ) : null}
@@ -1470,7 +1546,7 @@ export function GenerateStep({
                         value={slotCopy?.bannerTextOverride ?? ''}
                         autoLabel={autoOverlayLabel}
                         invalid={slotOverlayInvalid}
-                        disabled={isApproved || isBusy}
+                        disabled={isApproved || cardLocked}
                         onChange={handleSlotBannerChange}
                       />
 
@@ -1484,8 +1560,9 @@ export function GenerateStep({
                             type="button"
                             variant="outline"
                             size="sm"
+                            className="max-md:min-h-11"
                             onClick={() => handleToggleApprove(slot.key, false)}
-                            disabled={isBusy}
+                            disabled={cardLocked}
                           >
                             Edit
                           </Button>
@@ -1500,22 +1577,32 @@ export function GenerateStep({
                                 <button
                                   key={chip.id}
                                   type="button"
-                                  className="rounded-full border border-border bg-card px-2.5 py-1 text-xs text-foreground transition-colors hover:border-primary hover:bg-primary/5 hover:text-primary"
-                                  onClick={() => handleRegenerateSlot(slot.key, chip.modifier)}
-                                  disabled={isBusy}
+                                  className="rounded-full border border-border bg-card px-2.5 py-1 text-xs max-md:min-h-11 max-md:px-3.5 max-md:text-sm text-foreground transition-colors hover:border-primary hover:bg-primary/5 hover:text-primary"
+                                  onClick={() => void handleRegenerateSlot(slot.key, chip.modifier)}
+                                  disabled={cardLocked}
                                 >
                                   {chip.label}
                                 </button>
                               ))}
                               <button
                                 type="button"
-                                className="rounded-full border border-border bg-card px-2.5 py-1 text-xs text-foreground transition-colors hover:border-primary hover:bg-primary/5 hover:text-primary"
-                                onClick={() => handleRegenerateSlot(slot.key)}
-                                disabled={isBusy}
+                                className="rounded-full border border-border bg-card px-2.5 py-1 text-xs max-md:min-h-11 max-md:px-3.5 max-md:text-sm text-foreground transition-colors hover:border-primary hover:bg-primary/5 hover:text-primary"
+                                onClick={() => void handleRegenerateSlot(slot.key)}
+                                disabled={cardLocked}
                               >
                                 <RotateCcw className="mr-1 inline-block size-3" aria-hidden="true" />
                                 Regenerate
                               </button>
+                              {slotCopy.undo && (
+                                <button
+                                  type="button"
+                                  className="rounded-full border border-border bg-card px-2.5 py-1 text-xs max-md:min-h-11 max-md:px-3.5 max-md:text-sm text-foreground transition-colors hover:border-primary"
+                                  onClick={() => handleUndo(slot.key)}
+                                  disabled={cardLocked}
+                                >
+                                  Undo last rewrite
+                                </button>
+                              )}
                             </div>
                           </div>
                           {/* Approve this card */}
@@ -1523,8 +1610,9 @@ export function GenerateStep({
                             <Button
                               type="button"
                               size="sm"
+                              className="max-md:min-h-11"
                               onClick={() => handleToggleApprove(slot.key, true)}
-                              disabled={isBusy || slotOverlayInvalid || cardProblems.has(slot.key)}
+                              disabled={cardLocked || isStale || slotOverlayInvalid || cardProblems.has(slot.key)}
                             >
                               <Check className="size-3.5 mr-1.5" aria-hidden="true" /> Approve this post
                             </Button>
@@ -1574,7 +1662,7 @@ export function GenerateStep({
               platformsWithoutCopy.length > 0 ||
               sendBlockers.length > 0 ||
               hasBlockedCard ||
-              (!isStorySchedule && isContextStale)
+              hasStaleApproval
             }
             size="lg"
           >
@@ -1602,7 +1690,7 @@ export function GenerateStep({
               platformsWithoutCopy.length > 0 ||
               sendBlockers.length > 0 ||
               hasBlockedCard ||
-              (!isStorySchedule && isContextStale)
+              hasStaleApproval
             }
             size="lg"
           >
@@ -1615,6 +1703,8 @@ export function GenerateStep({
           </Button>
         )}
       </div>
+
+      {confirmDialog}
 
       {/* Per-card media swap modal */}
       {mediaTargetSlot ? (() => {
@@ -1701,7 +1791,7 @@ function SlotMediaModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full border border-border p-1.5 text-muted-foreground transition hover:text-foreground"
+            className="rounded-full border border-border p-1.5 max-md:flex max-md:size-11 max-md:items-center max-md:justify-center text-muted-foreground transition hover:text-foreground"
             aria-label="Close media picker"
           >
             <X className="size-4" aria-hidden="true" />
@@ -1719,7 +1809,7 @@ function SlotMediaModal({
           />
         </div>
         <footer className="flex justify-end gap-2 border-t border-border px-6 py-4">
-          <Button type="button" onClick={onClose}>Done</Button>
+          <Button type="button" className="max-md:min-h-11" onClick={onClose}>Done</Button>
         </footer>
       </div>
     </div>,
