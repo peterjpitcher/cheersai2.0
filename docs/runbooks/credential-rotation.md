@@ -1,6 +1,6 @@
 # Runbook: Credential Rotation
 
-**Last updated:** 2026-05-19
+**Last updated:** 2026-12-24
 **Severity:** Medium -- planned maintenance, not emergency (unless credentials leaked)
 **Time to resolve:** 15-30 minutes
 
@@ -16,7 +16,7 @@ Triggered by:
 
 | Credential | Location | Rotation Method |
 |------------|----------|-----------------|
-| TOKEN_VAULT_KEY | Vercel env vars | Generate new key, lazy re-encrypt |
+| TOKEN_VAULT_KEY | Vercel env vars and Supabase function secrets | New key version, then re-encrypt every row (below) |
 | SUPABASE_SERVICE_ROLE_KEY | Vercel env vars | Regenerate in Supabase dashboard |
 | OPENAI_API_KEY | Vercel env vars | Regenerate in OpenAI dashboard |
 | RESEND_API_KEY | Vercel env vars | Regenerate in Resend dashboard |
@@ -31,28 +31,62 @@ Triggered by:
 
 ### TOKEN_VAULT_KEY (encrypts social OAuth tokens)
 
-This is the most sensitive credential. Uses lazy re-encrypt strategy:
+This is the most sensitive credential. It encrypts `token_vault` (social connections),
+`meta_ad_account_tokens` (Meta Ads and Conversions API) and
+`management_app_connections.api_key_encrypted`. Never swap the key on its own: every
+row would become unreadable.
 
-1. Generate a new 256-bit key:
+Each row records its key version. The app reads an old row with `TOKEN_VAULT_KEY_V{N}`
+(N is the old version) while that variable is set. The `publish-queue` edge function
+holds **one** key only. From step 3 until step 5 it cannot read anything written with the
+new key: a reconnection made after step 3, and every row once step 4 runs.
+
+**A post that comes due in that window fails for good, and its connection is marked as
+needing reconnection** (the owner is then emailed). So before you start: no post due for
+at least an hour, nobody connecting anything, and steps 3 to 5 done back to back. If a
+connection is marked anyway, finish the steps, reconnect it and retry the post.
+
+1. Check no post is due: the planner for every brand, for the next hour.
+2. Note the current version (`TOKEN_VAULT_KEY_VERSION`, 1 if unset) and generate a new key.
+   The new version is the current one plus 1. Keep both keys in the password manager.
    ```bash
    openssl rand -hex 32
    ```
-2. In Vercel dashboard, update `TOKEN_VAULT_KEY` to the new value
-3. In Supabase Edge Function secrets, set the same value for `TOKEN_VAULT_KEY`
+3. In Vercel set `TOKEN_VAULT_KEY_V<old version>` to the old key, `TOKEN_VAULT_KEY` to the
+   new key and `TOKEN_VAULT_KEY_VERSION` to the new version, then redeploy. The app now
+   reads old rows with the old key and writes with the new one. Posts still go out as long
+   as nothing has been reconnected since.
+4. With the same three values, plus `NEXT_PUBLIC_SUPABASE_URL` and
+   `SUPABASE_SERVICE_ROLE_KEY`, in your local shell, do a dry run and then apply:
    ```bash
-   supabase secrets set TOKEN_VAULT_KEY=<NEW_KEY> TOKEN_VAULT_KEY_VERSION=1
+   npm run ops:rotate-vault-key
+   npm run ops:rotate-vault-key -- --apply
    ```
-4. Keep the old key accessible (you may need it for manual decryption of old entries)
-5. The token vault uses lazy re-encryption: tokens are re-encrypted with the new key when next accessed (decrypt with old key version, encrypt with new)
-6. To force immediate re-encryption of all tokens, run:
+   `failed` must be empty. A row listed there was already unreadable or could not be
+   written: run it again, and if it stays, that connection has to be reconnected.
+5. Immediately set the new key for the edge function. Supabase applies a new secret
+   without a redeploy; watch the next post to confirm it.
    ```bash
-   npx tsx scripts/ops-rotate-vault-key.ts --old-key=<OLD_KEY> --new-key=<NEW_KEY>
+   supabase secrets set TOKEN_VAULT_KEY=<NEW_KEY> --project-ref <ref>
    ```
-   (Create this script if it does not exist -- it should iterate all token_vault entries, decrypt with old key, re-encrypt with new key, and update in place)
-7. Redeploy the application and Supabase Edge Functions to pick up the new env var
+6. Test: run the dry run again (`changed` must be 0), check `/connections`, and watch the
+   next post go out.
+7. After a week without trouble, remove `TOKEN_VAULT_KEY_V<old version>` from Vercel and
+   redeploy. Keep the new `TOKEN_VAULT_KEY_VERSION`.
 
-Side effect: the sign-in rate limits (`src/lib/auth/rate-limit.ts`) derive their HMAC key from `TOKEN_VAULT_KEY` (HKDF, label `cheersai/auth-rate-limit/hmac-sha256/v1`). A new vault key makes new rate-limit keys, so every counter starts again from zero. That is harmless; old rows are deleted by the data-retention job a day after their window ends.
-8. Test: navigate to /connections, reconnect one provider, verify `token_vault` receives an `access` row, then trigger `publish-queue` once in staging.
+**Going back:** run the same steps with the keys swapped and a new, higher version number.
+
+**Leaked key:** rotating does not cancel the tokens the old key protected. Also disconnect
+and reconnect every account, and remove the old key as soon as step 6 passes.
+
+Two other things are derived from this key and change with it, harmlessly:
+- the sign-in rate limits (`src/lib/auth/rate-limit.ts`): every counter starts again from
+  zero, and old rows are deleted by the data-retention job;
+- the link in bio picture addresses (`src/lib/link-in-bio/pictures.ts`): pages make new
+  ones the next time they are loaded.
+
+A Facebook Page, board or location choice left half-finished during the change has to be
+started again.
 
 ### SUPABASE_SERVICE_ROLE_KEY
 

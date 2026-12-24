@@ -25,6 +25,7 @@ const mockFetchManagedPages = vi.fn();
 vi.mock('@/lib/connections/token-exchange', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/connections/token-exchange')>()),
   fetchManagedPages: (...args: unknown[]) => mockFetchManagedPages(...args),
+  readPageTokenExpiry: async () => null,
 }));
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
@@ -76,7 +77,12 @@ const expiresAt = () => new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOStr
 
 async function pendingChoice(
   pages: ManagedPage[],
-  overrides: Partial<{ provider: 'facebook' | 'instagram'; changePage: boolean; instagramPageId: string | null }> = {},
+  overrides: Partial<{
+    provider: 'facebook' | 'instagram';
+    changePage: boolean;
+    instagramPageId: string | null;
+    grantedScopes: string[];
+  }> = {},
 ): Promise<string> {
   return createPageChoice(db.client(), {
     userId: USER,
@@ -88,6 +94,7 @@ async function pendingChoice(
     metaUserId: 'meta-user-1',
     currentPageId: null,
     instagramPageId: overrides.instagramPageId ?? null,
+    grantedScopes: overrides.grantedScopes,
     pages: pages.map(toPageChoiceOption),
   });
 }
@@ -206,6 +213,20 @@ describe('choosePageForConnection: Facebook and Instagram stay on one Page', () 
     expect(db.rows('token_vault').some((row) => row.social_connection_id === 'instagram-conn')).toBe(false);
   });
 
+  it('refreshes an Instagram already on the chosen Page from the same sign-in', async () => {
+    seedConnection('instagram', { pageId: '2', igBusinessId: 'ig-2' });
+    const token = await pendingChoice([page('1'), withInstagram('2')], {
+      instagramPageId: '2',
+      grantedScopes: ['instagram_basic', 'instagram_content_publish'],
+    });
+    mockFetchManagedPages.mockResolvedValue([page('1'), withInstagram('2')]);
+
+    const result = await choosePageForConnection({ choice: token, pageId: '2' });
+
+    expect(result).toEqual({ success: true, provider: 'facebook', notice: undefined });
+    expect(storedToken('instagram-conn')).toBe('page-token-2');
+  });
+
   it('leaves Instagram alone when it is already on the chosen Page, or not connected', async () => {
     seedConnection('instagram', { pageId: '2', igBusinessId: 'ig-2' });
     const token = await pendingChoice([page('1'), withInstagram('2')], { instagramPageId: '2' });
@@ -234,8 +255,8 @@ describe('choosePageForConnection: Facebook and Instagram stay on one Page', () 
     seedConnection('instagram', { pageId: '1', igBusinessId: 'ig-1' });
     const token = await pendingChoice([withInstagram('1'), withInstagram('2')], { instagramPageId: '1' });
     mockFetchManagedPages.mockResolvedValue([withInstagram('1'), withInstagram('2')]);
-    // The Facebook save is the first upsert; the Instagram move, the second, fails.
-    db.fail('social_connections', 'upsert', 1, { skip: 1 });
+    // Facebook's new row is activated by the first update; the Instagram move is the second.
+    db.fail('social_connections', 'update', 1, { skip: 1 });
 
     const result = await choosePageForConnection({ choice: token, pageId: '2' });
 

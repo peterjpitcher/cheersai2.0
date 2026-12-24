@@ -19,6 +19,9 @@ vi.mock("@/lib/connections/google-data", () => ({
   getGoogleConnectionSummary: (...args: unknown[]) => mockSummary(...args),
 }));
 
+vi.mock("@/lib/auth/server", () => ({ requireAuthContext: async () => ({ accountId: "account-1" }) }));
+vi.mock("@/lib/connections/last-posted", () => ({ readLastPosted: async () => ({}) }));
+
 const { GoogleConnectionCard } = await import("./google-connection-card");
 
 function summary(overrides: Record<string, unknown> = {}) {
@@ -52,16 +55,16 @@ describe("GoogleConnectionCard", () => {
     expect(element).toBeNull();
   });
 
-  it("shows the connected location and that access renews by itself", async () => {
+  it("shows the connected location with nothing to do", async () => {
     mockSummary.mockResolvedValue(summary());
 
     render((await GoogleConnectionCard({ canManage: true }))!);
 
     expect(screen.getByRole("heading", { name: "Google" })).toBeDefined();
     expect(screen.getByText("The Anchor")).toBeDefined();
-    expect(screen.getByText("Renews automatically")).toBeDefined();
-    expect(screen.getByText("Ready")).toBeDefined();
-    expect(screen.queryByText(/expire/i)).toBeNull();
+    expect(screen.getByText("Connected")).toBeDefined();
+    expect(screen.getByText("Nothing to do.")).toBeDefined();
+    expect(screen.queryByText(/expire|token/i)).toBeNull();
     expect(screen.getByTestId("oauth-button-gbp").getAttribute("data-stored")).toBe("true");
     expect(screen.getByTestId("disconnect-button-gbp")).toBeDefined();
   });
@@ -100,20 +103,13 @@ describe("GoogleConnectionCard", () => {
     expect(screen.queryByTestId("disconnect-button-gbp")).toBeNull();
   });
 
-  it("shows why a connection needs attention", async () => {
-    mockSummary.mockResolvedValue(
-      summary({
-        status: "needs_action",
-        ready: false,
-        hasRefreshToken: false,
-        issues: [{ code: "refresh_token_missing", severity: "error", message: "Google needs to be reconnected." }],
-      }),
-    );
+  it("says a broken connection needs reconnecting", async () => {
+    mockSummary.mockResolvedValue(summary({ status: "needs_action", ready: false, hasRefreshToken: false }));
 
     render((await GoogleConnectionCard({ canManage: true }))!);
 
-    expect(screen.getByText("Google needs to be reconnected.")).toBeDefined();
-    expect(screen.getByText("Action needed")).toBeDefined();
+    expect(screen.getByText("Reconnect needed")).toBeDefined();
+    expect(screen.getByText("Reconnect so posts can go out again.")).toBeDefined();
   });
 
   it("shows no buttons to someone who is not an owner", async () => {

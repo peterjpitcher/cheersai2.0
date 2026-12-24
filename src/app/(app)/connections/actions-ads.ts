@@ -18,6 +18,7 @@ import {
 } from "@/lib/meta/ad-account-tokens";
 import { createLogger } from "@/lib/logging";
 import { toLoggableError } from "@/lib/logging/to-error";
+import { metaGet } from "@/lib/connections/token-exchange";
 import { getMetaGraphApiBase } from "@/lib/meta/graph";
 import { redactMetaAccessTokens } from "@/lib/meta/redact";
 import { createServiceSupabaseClient } from "@/lib/supabase/service";
@@ -35,6 +36,7 @@ const ADS_MESSAGES = {
   notConnected: "Meta Ads is not connected. Please connect it again.",
   accountsFailed: "Facebook did not send your ad accounts. Please try again, or reconnect Meta Ads.",
   selectFailed: "We could not save that ad account. Please try again.",
+  accountNotReadable: "Facebook would not open that ad account, so it was not saved. Please try again, or reconnect Meta Ads.",
   conversionSaveFailed: "We could not save the conversion settings. Please try again.",
   capiTokenSaveFailed: "We could not save the Conversions API token. Please try again.",
 } as const;
@@ -57,6 +59,8 @@ export interface AdAccountSetupStatus {
   connected: boolean;
   setupComplete: boolean;
   tokenExpiringSoon: boolean;
+  /** Set up once, but the sign-in is now missing, unreadable or out of date. */
+  needsReconnect: boolean;
   metaPixelId: string | null;
   conversionEventName: string;
   conversionOptimisationEnabled: boolean;
@@ -132,8 +136,8 @@ export async function fetchAdAccounts(): Promise<
       access_token: accessToken,
     });
 
-    const response = await fetch(`${graphBase}/me/adaccounts?${params.toString()}`);
-    const json = (await safeJson(response)) as { data?: AdAccountApiEntry[] } | null;
+    const response = await metaGet(`${graphBase}/me/adaccounts?${params.toString()}`);
+    const json = response.json as { data?: AdAccountApiEntry[] } | null;
 
     if (!response.ok) {
       logger.error("Meta refused the ad account list", new Error(resolveGraphError(json)), { accountId, status: response.status });
@@ -198,28 +202,20 @@ export async function selectAdAccount(
       access_token: accessToken,
     });
 
-    const response = await fetch(
-      `${graphBase}/${normalizedMetaAccountId}?${params.toString()}`,
-    );
-    const json = (await safeJson(response)) as {
-      id?: string;
-      currency?: string;
-      timezone_name?: string;
-    } | null;
+    const response = await metaGet(`${graphBase}/${normalizedMetaAccountId}?${params.toString()}`);
+    const json = response.json as { id?: string; currency?: string; timezone_name?: string } | null;
 
-    let currency = "GBP";
-    let timezone = "Europe/London";
-
-    if (response.ok && json) {
-      if (typeof json.currency === "string" && json.currency.length) {
-        currency = json.currency;
-      }
-      if (typeof json.timezone_name === "string" && json.timezone_name.length) {
-        timezone = json.timezone_name;
-      }
-    } else {
-      logger.warn("failed to fetch account details, using defaults", { detail: resolveGraphError(json) });
+    // An account this sign-in cannot open is never saved as set up.
+    if (!response.ok || !json?.id) {
+      logger.error("Meta did not confirm the chosen ad account", new Error(resolveGraphError(json)), {
+        accountId,
+        metaAccountId: normalizedMetaAccountId,
+      });
+      return { error: ADS_MESSAGES.accountNotReadable };
     }
+
+    const currency = json.currency?.length ? json.currency : "GBP";
+    const timezone = json.timezone_name?.length ? json.timezone_name : "Europe/London";
 
     const { error: upsertError } = await supabase
       .from("meta_ad_accounts")
@@ -310,6 +306,9 @@ export async function getAdAccountSetupStatus(): Promise<AdAccountSetupStatus> {
     connected,
     setupComplete,
     tokenExpiringSoon,
+    needsReconnect:
+      setupComplete &&
+      (!connected || Boolean(data.token_expires_at && new Date(data.token_expires_at).getTime() <= Date.now())),
     metaPixelId: conversionReadiness.pixelId,
     conversionEventName: conversionReadiness.eventName,
     conversionOptimisationEnabled: conversionReadiness.enabled,
@@ -461,6 +460,7 @@ function buildEmptyAdAccountStatus(): AdAccountSetupStatus {
     connected: false,
     setupComplete: false,
     tokenExpiringSoon: false,
+    needsReconnect: false,
     metaPixelId: null,
     conversionEventName: BOOKING_CONVERSION_EVENT_NAME,
     conversionOptimisationEnabled: false,
@@ -468,14 +468,6 @@ function buildEmptyAdAccountStatus(): AdAccountSetupStatus {
     conversionIssues: ["Connect Meta Ads before configuring booking optimisation."],
     conversionsApiConfigured: false,
   };
-}
-
-async function safeJson(response: Response): Promise<unknown> {
-  try {
-    return await response.json();
-  } catch {
-    return null;
-  }
 }
 
 /** Meta's error as text, with any access token it echoes removed (it is logged, never shown). */

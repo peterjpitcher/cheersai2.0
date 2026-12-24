@@ -179,12 +179,15 @@ describe("getGoogleConnectionSummary", () => {
 
 describe("a stored Google row is hidden from a brand without the switch", () => {
   const rows = [
-    { id: "fb-1", provider: "facebook", platform_account_name: "Page", status: "active", token_expires_at: null, expires_at: null, last_synced_at: null },
-    { id: "g-1", provider: "gbp", platform_account_name: "The Anchor", status: "active", token_expires_at: ago(HOUR), expires_at: null, last_synced_at: null },
+    { id: "fb-1", provider: "facebook", metadata: { pageId: "1" }, platform_account_name: "Page", status: "active", token_expires_at: null, expires_at: null, last_synced_at: null },
+    { id: "g-1", provider: "gbp", metadata: METADATA, platform_account_name: "The Anchor", status: "active", token_expires_at: ago(HOUR), expires_at: null, last_synced_at: null },
   ];
 
+  const access = (id: string) => ({ social_connection_id: id, token_type: "access" });
+  const stored = [access("fb-1"), access("g-1"), { social_connection_id: "g-1", token_type: "refresh" }];
+
   it("leaves Google out of the sidebar health for a brand without the switch", async () => {
-    for (const ctx of [context(false, { social_connections: { data: rows, error: null } }), context(undefined, { social_connections: { data: rows, error: null } })]) {
+    for (const ctx of [context(false, { social_connections: { data: rows, error: null }, token_vault: { data: stored, error: null } }), context(undefined, { social_connections: { data: rows, error: null }, token_vault: { data: stored, error: null } })]) {
       requireAuthContextMock.mockResolvedValue(ctx);
       expect((await getConnectionHealthSummaries()).map((summary) => summary.provider)).toEqual(["facebook"]);
     }
@@ -194,7 +197,7 @@ describe("a stored Google row is hidden from a brand without the switch", () => 
     requireAuthContextMock.mockResolvedValue(
       context(true, {
         social_connections: { data: rows, error: null },
-        token_vault: { data: [{ social_connection_id: "g-1" }], error: null },
+        token_vault: { data: stored, error: null },
       }),
     );
 
@@ -207,7 +210,7 @@ describe("a stored Google row is hidden from a brand without the switch", () => 
 
   it("shows Google as unhealthy when no refresh token is stored", async () => {
     requireAuthContextMock.mockResolvedValue(
-      context(true, { social_connections: { data: rows, error: null }, token_vault: { data: [], error: null } }),
+      context(true, { social_connections: { data: rows, error: null }, token_vault: { data: [access("g-1")], error: null } }),
     );
 
     expect((await getConnectionHealthSummaries()).find((summary) => summary.provider === "gbp")?.health).toBe("red");
@@ -226,10 +229,10 @@ describe("a stored Google row is hidden from a brand without the switch", () => 
       metadata: null,
     }));
 
-    requireAuthContextMock.mockResolvedValue(context(false, { social_connections: { data: diagnosticRows, error: null } }));
+    requireAuthContextMock.mockResolvedValue(context(false, { social_connections: { data: diagnosticRows, error: null }, token_vault: { data: [], error: null } }));
     expect((await listConnectionDiagnostics()).map((item) => item.provider)).toEqual(["facebook"]);
 
-    requireAuthContextMock.mockResolvedValue(context(true, { social_connections: { data: diagnosticRows, error: null } }));
+    requireAuthContextMock.mockResolvedValue(context(true, { social_connections: { data: diagnosticRows, error: null }, token_vault: { data: [], error: null } }));
     expect((await listConnectionDiagnostics()).map((item) => item.provider)).toEqual(["facebook", "gbp"]);
   });
 });

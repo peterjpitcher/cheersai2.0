@@ -38,13 +38,14 @@ export function encrypt(plaintext: string): EncryptedPayload {
 }
 
 /**
- * Decrypt an encrypted payload using the current vault key.
- * If payload.keyVersion does not match current version, caller
- * should call rotate() for lazy re-encryption.
+ * Decrypt an encrypted payload with the key for its version. A payload from an
+ * earlier version uses TOKEN_VAULT_KEY_V{N} while that is set (during a key
+ * rotation); otherwise the current key, which is the only one in normal running.
  */
 export function decrypt(payload: EncryptedPayload): string {
-  const key = getKey();
-  return decryptPayload(payload, key);
+  const oldKeyName = `TOKEN_VAULT_KEY_V${payload.keyVersion}`;
+  const useOld = payload.keyVersion !== getCurrentKeyVersion() && Boolean(process.env[oldKeyName]);
+  return decryptPayload(payload, useOld ? getKey(oldKeyName) : getKey());
 }
 
 /**

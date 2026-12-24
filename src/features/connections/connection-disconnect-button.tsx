@@ -52,7 +52,7 @@ export function ConnectionDisconnectButton({ provider }: ConnectionDisconnectBut
       onClick={handleClick}
       disabled={isPending}
       aria-label={`Disconnect ${platform}`}
-      className="rounded-full border px-4 py-2 text-sm font-semibold transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
+      className="min-h-11 rounded-full border px-4 py-2 text-sm font-semibold transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
       style={{ borderColor: "var(--c-claret)", color: "var(--c-claret)", backgroundColor: "var(--c-card)" }}
     >
       {isPending ? "Disconnecting…" : "Disconnect"}

@@ -42,7 +42,7 @@ export default async function ConnectionsPage() {
     <div className="flex flex-col gap-6 h-full font-sans">
       <PageHeader
         title="Connections"
-        description="Keep tokens healthy, understand provider limits, and react quickly to expiring access."
+        description="The accounts your posts go out to."
       />
 
       <div
@@ -60,10 +60,10 @@ export default async function ConnectionsPage() {
         <section className="space-y-4">
           <div className="space-y-1">
             <h3 className="text-lg font-semibold" style={{ color: "var(--c-ink)" }}>Connected accounts</h3>
-            <p className="text-sm" style={{ color: "var(--c-ink-3)" }}>Status, tokens, and reconnect controls for each provider.</p>
+            <p className="text-sm" style={{ color: "var(--c-ink-3)" }}>We email you when one needs reconnecting.</p>
           </div>
-          <ConnectionCards canDisconnect={isOwner(ctx)} canChangePage={isOwner(ctx)}>
-            {/* Brands with the googlePosts switch only (decision D10); renders nothing otherwise. */}
+          <ConnectionCards canManage={isOwner(ctx)}>
+            {/* Brands with the googlePosts switch only; renders nothing otherwise. */}
             {features.googlePosts ? <GoogleConnectionCard canManage={isOwner(ctx)} /> : null}
             {features.linkedin ? <LinkedInConnectionCard canManage={isOwner(ctx)} /> : null}
             {features.pinterest ? <PinterestConnectionCard canManage={isOwner(ctx)} /> : null}
@@ -85,29 +85,15 @@ export default async function ConnectionsPage() {
               <p className="text-sm" style={{ color: "var(--c-ink-3)" }}>Connect your Meta Ads account to create and manage paid campaigns.</p>
             </div>
             <Suspense fallback={null}>
-              <AdAccountSetup initialStatus={adAccountStatus} canDisconnect={isOwner(ctx)} />
+              <AdAccountSetup initialStatus={adAccountStatus} canManage={isOwner(ctx)} />
             </Suspense>
-            {adAccountStatus.setupComplete ? (
+            {adAccountStatus.setupComplete && isOwner(ctx) ? (
               <MetaConversionSetup status={adAccountStatus} />
             ) : null}
           </section>
         ) : null}
 
-        <section
-          className="space-y-2 rounded-lg p-4 text-sm"
-          style={{
-            backgroundColor: "var(--c-orange-tint)",
-            border: "1px solid var(--c-line)",
-            color: "var(--c-ink-2)",
-          }}
-        >
-          <h3 className="text-base font-semibold" style={{ color: "var(--c-ink)" }}>Automated health checks</h3>
-          <p>
-            Supabase Edge Functions poll provider tokens nightly. Expiring connections trigger email alerts via Resend and appear on the Planner status feed.
-          </p>
-        </section>
-
-        {featureFlags.connectionDiagnostics ? (
+        {featureFlags.connectionDiagnostics && isOwner(ctx) ? (
           <Suspense fallback={null}>
             <ConnectionDiagnostics />
           </Suspense>

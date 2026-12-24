@@ -8,6 +8,9 @@ const mocks = vi.hoisted(() => ({
   storeMetaAdAccountToken: vi.fn(),
   adAccountUpsert: vi.fn(),
   getCurrentUser: vi.fn(),
+  existing: vi.fn(),
+  update: vi.fn(),
+  spending: vi.fn(),
 }));
 
 // oauth_states is the in-memory table with production's constraints; the rest stays mocked.
@@ -54,11 +57,20 @@ vi.mock('@/lib/supabase/service', () => ({
         };
       }
       if (table === 'meta_ad_accounts') {
-        return { upsert: mocks.adAccountUpsert };
+        // A first connection: no row yet.
+        return {
+          upsert: mocks.adAccountUpsert,
+          update: mocks.update,
+          select: () => ({ eq: () => ({ maybeSingle: async () => (await mocks.existing()) ?? { data: null, error: null } }) }),
+        };
       }
       throw new Error(`unexpected table ${table}`);
     },
   }),
+}));
+
+vi.mock('@/lib/campaigns/live-spend', () => ({
+  countCampaignsThatCanSpend: mocks.spending,
 }));
 
 import { GET } from '@/app/api/oauth/facebook-ads/callback/route';
@@ -104,6 +116,16 @@ describe('GET /api/oauth/facebook-ads/callback', () => {
     fetchMock
       .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: 'short-token', expires_in: 3600 }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: 'long-token', expires_in: 5184000 }), { status: 200 }));
+    // Every later call: the granted permissions and the Meta user id.
+    fetchMock.mockImplementation(async (url: string) =>
+      new Response(
+        JSON.stringify(
+          String(url).includes('/me/permissions')
+            ? { data: ['ads_management', 'ads_read'].map((permission) => ({ permission, status: 'granted' })) }
+            : { id: 'meta-user-1' },
+        ),
+      ),
+    );
     mocks.adAccountUpsert.mockResolvedValue({ error: null });
     mocks.storeMetaAdAccountToken.mockResolvedValue(undefined);
   });
@@ -123,6 +145,7 @@ describe('GET /api/oauth/facebook-ads/callback', () => {
       token_expires_at: expect.any(String),
       setup_complete: false,
       meta_account_id: '',
+      meta_user_id: 'meta-user-1',
     });
     expect(JSON.stringify(payload)).not.toContain('long-token');
     expect(options).toEqual({ onConflict: 'account_id' });
@@ -285,3 +308,84 @@ describe('GET /api/oauth/facebook-ads/callback', () => {
     expect(logged).not.toContain('EAABsbCS1iHg');
   });
 });
+
+describe('reconnecting Meta Ads', () => {
+  const fetchMock = vi.fn();
+  const update = vi.fn();
+  let canOpen: Response;
+  let longLived: Response;
+  let permissions: string[];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    db = new InMemoryConnectionsDb();
+    db.seed('accounts', [{ id: ACCOUNT }]);
+    db.seed('oauth_states', [{ state: 'state-1', provider: 'facebook', account_id: ACCOUNT, created_by: USER }]);
+    mocks.getCurrentUser.mockResolvedValue({ id: USER });
+    mocks.storeMetaAdAccountToken.mockResolvedValue(undefined);
+    mocks.existing.mockResolvedValue({ data: { meta_account_id: 'act_555' }, error: null });
+    mocks.update.mockImplementation((values: unknown) => {
+      update(values);
+      return { eq: async () => ({ error: null }) };
+    });
+    mocks.spending.mockResolvedValue(0);
+    canOpen = new Response(JSON.stringify({ id: 'act_555' }));
+    longLived = new Response(JSON.stringify({ access_token: 'long-token', expires_in: 5184000 }));
+    permissions = ['ads_management', 'ads_read'];
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes('fb_exchange_token')) return longLived.clone();
+      if (url.includes('/oauth/access_token')) return new Response(JSON.stringify({ access_token: 'short-token' }));
+      if (url.includes('/me/permissions')) {
+        return new Response(JSON.stringify({ data: permissions.map((permission) => ({ permission, status: 'granted' })) }));
+      }
+      if (url.includes('/act_555')) return canOpen.clone();
+      return new Response(JSON.stringify({ id: 'meta-user-1' }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    mocks.existing.mockReset();
+  });
+
+  const go = async () => (await GET(callbackRequest())).headers.get('location');
+  const denied = () => new Response(JSON.stringify({ error: { code: 100 } }), { status: 400 });
+
+  it('keeps the chosen ad account and leaves it set up', async () => {
+    expect(await go()).toBe('https://cheers.test/connections?ads_step=reconnected');
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ setup_complete: true }));
+    expect(update.mock.calls[0]![0]).not.toHaveProperty('meta_account_id');
+    expect(mocks.adAccountUpsert).not.toHaveBeenCalled();
+  });
+
+  it('asks for the account again when the new sign-in cannot open it', async () => {
+    canOpen = denied();
+    expect(await go()).toBe('https://cheers.test/connections?ads_step=select_account');
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ setup_complete: false }));
+  });
+
+  it.each([
+    ['campaigns are spending on the account it cannot open', 'wrong_ad_account', () => {
+      canOpen = denied();
+      mocks.spending.mockResolvedValue(1);
+    }],
+    ['Meta does not answer about the account', 'account_check_failed', () => {
+      canOpen = new Response('{}', { status: 500 });
+    }],
+    ['the long-lived swap fails', 'token_exchange_failed', () => {
+      longLived = new Response('{}', { status: 400 });
+    }],
+    ['managing ads was not allowed', 'missing_permission', () => {
+      permissions = ['ads_read'];
+    }],
+  ])('changes nothing when %s', async (_label, code, arrange) => {
+    arrange();
+    expect(await go()).toBe(`https://cheers.test/connections?ads_error=${code}`);
+    expect(mocks.storeMetaAdAccountToken).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+});
+

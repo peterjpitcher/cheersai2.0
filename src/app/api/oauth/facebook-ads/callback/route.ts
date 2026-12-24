@@ -9,13 +9,17 @@ import { toLoggableError } from "@/lib/logging/to-error";
 import { storeMetaAdAccountToken } from "@/lib/meta/ad-account-tokens";
 import { getMetaGraphApiBase } from "@/lib/meta/graph";
 import { redactMetaAccessTokens } from "@/lib/meta/redact";
-import { fetchMetaUserId } from "@/lib/connections/token-exchange";
+import { countCampaignsThatCanSpend } from "@/lib/campaigns/live-spend";
+import { fetchGrantedPermissions, fetchMetaUserId, metaGet } from "@/lib/connections/token-exchange";
 import { createServiceSupabaseClient } from "@/lib/supabase/service";
 
 const SITE_URL = env.client.NEXT_PUBLIC_SITE_URL.replace(/\/$/, "");
 const REDIRECT_URI = `${SITE_URL}/api/oauth/facebook-ads/callback`;
 
 const logger = createLogger("connections");
+
+/** Meta's "try again later" and rate-limit codes: not an answer about access. */
+const BUSY_CODES = new Set([1, 2, 4, 17, 341, 613, 80004]);
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const url = new URL(request.url);
@@ -119,28 +123,25 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       code,
     });
 
-    const shortResponse = await fetch(
-      `${graphBase}/oauth/access_token?${shortParams.toString()}`,
-    );
-    const shortJson = (await safeJson(shortResponse)) as Record<string, unknown> | null;
+    const short = await metaGet(`${graphBase}/oauth/access_token?${shortParams.toString()}`);
 
-    if (!shortResponse.ok) {
+    if (!short.ok) {
       // Meta's text (token-redacted) goes to the log; the page gets a code it
       // turns into plain words (AdAccountSetup).
-      logger.error("Meta Ads short-lived token exchange failed", new Error(resolveGraphError(shortJson)), {
+      logger.error("Meta Ads short-lived token exchange failed", new Error(resolveGraphError(short.json)), {
         accountId,
-        status: shortResponse.status,
+        status: short.status,
       });
-      return NextResponse.redirect(`${SITE_URL}/connections?ads_error=token_exchange_failed`);
+      return adsError("token_exchange_failed");
     }
 
-    const shortToken =
-      typeof shortJson?.access_token === "string" ? shortJson.access_token : null;
+    const shortToken = typeof short.json?.access_token === "string" ? short.json.access_token : null;
     if (!shortToken) {
-      return NextResponse.redirect(`${SITE_URL}/connections?ads_error=token_missing`);
+      return adsError("token_missing");
     }
 
-    // Exchange for long-lived (60-day) token
+    // Exchange for long-lived (60-day) token. A failure here fails the sign-in:
+    // the short token would die within hours.
     const longParams = new URLSearchParams({
       grant_type: "fb_exchange_token",
       client_id: env.client.NEXT_PUBLIC_FACEBOOK_APP_ID,
@@ -148,76 +149,101 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       fb_exchange_token: shortToken,
     });
 
-    const longResponse = await fetch(
-      `${graphBase}/oauth/access_token?${longParams.toString()}`,
-    );
-    const longJson = (await safeJson(longResponse)) as Record<string, unknown> | null;
+    const long = await metaGet(`${graphBase}/oauth/access_token?${longParams.toString()}`);
+    const accessToken = long.ok && typeof long.json?.access_token === "string" ? long.json.access_token : null;
+    if (!accessToken) {
+      logger.error("Meta Ads long-lived token exchange failed", new Error(resolveGraphError(long.json)), { accountId });
+      return adsError("token_exchange_failed");
+    }
+    const expiresIn = Number(long.json?.expires_in ?? 0);
+    const tokenExpiresAt =
+      Number.isFinite(expiresIn) && expiresIn > 0 ? new Date(Date.now() + expiresIn * 1000).toISOString() : null;
 
-    let accessToken = shortToken;
-    let tokenExpiresAt: string | null = null;
-
-    if (longResponse.ok && typeof longJson?.access_token === "string") {
-      accessToken = longJson.access_token;
-      const expiresIn = Number(longJson?.expires_in ?? 0);
-      if (Number.isFinite(expiresIn) && expiresIn > 0) {
-        tokenExpiresAt = new Date(Date.now() + expiresIn * 1000).toISOString();
-      }
-    } else {
-      logger.warn("long-lived token exchange failed, using short-lived token", { detail: resolveGraphError(longJson) });
-      const shortExpiresIn = Number(shortJson?.expires_in ?? 0);
-      if (Number.isFinite(shortExpiresIn) && shortExpiresIn > 0) {
-        tokenExpiresAt = new Date(Date.now() + shortExpiresIn * 1000).toISOString();
-      }
+    const granted = await fetchGrantedPermissions(accessToken);
+    if (!["ads_management", "ads_read"].every((permission) => granted.includes(permission))) {
+      return adsError("missing_permission");
     }
 
     // App-scoped Meta user id, so the data-deletion and deauthorise callbacks
     // can find this ads connection. Only written when known.
     const metaUserId = await fetchMetaUserId(accessToken);
 
-    // Upsert into meta_ad_accounts — setup_complete stays false until account is selected
-    const { error: upsertError } = await supabase
+    const { data: existing, error: existingError } = await supabase
       .from("meta_ad_accounts")
-      .upsert(
-        {
-          account_id: accountId,
-          token_expires_at: tokenExpiresAt,
-          setup_complete: false,
-          meta_account_id: "",
-          ...(metaUserId ? { meta_user_id: metaUserId } : {}),
-        },
-        { onConflict: "account_id" },
-      );
+      .select("meta_account_id")
+      .eq("account_id", accountId)
+      .maybeSingle<{ meta_account_id: string | null }>();
+    if (existingError) {
+      logger.error("could not read the Meta Ads connection", toLoggableError(existingError), { accountId });
+      return adsError("db_error");
+    }
 
-    if (upsertError) {
-      logger.error("upsert failed", toLoggableError(upsertError));
-      return NextResponse.redirect(`${SITE_URL}/connections?ads_error=db_error`);
+    // A reconnect keeps the chosen ad account when the new sign-in can still open it.
+    let keepAccount = false;
+    if (existing?.meta_account_id) {
+      const params = new URLSearchParams({ fields: "id", access_token: accessToken });
+      const account = await metaGet(`${graphBase}/${existing.meta_account_id}?${params.toString()}`);
+      keepAccount = account.ok && typeof account.json?.id === "string";
+      if (!keepAccount) {
+        const errorCode = (account.json?.error as { code?: number } | undefined)?.code;
+        if (account.ok || account.status >= 500 || (errorCode !== undefined && BUSY_CODES.has(errorCode))) {
+          return adsError("account_check_failed");
+        }
+        // Without this account the app could not pause what is spending on it.
+        if ((await countCampaignsThatCanSpend(supabase, accountId)) > 0) {
+          return adsError("wrong_ad_account");
+        }
+      }
     }
 
     // The token is never written to meta_ad_accounts: it goes encrypted into the
-    // token store, which references the row upserted above.
+    // token store, which references that row, so a first connection makes it first.
+    const connection = {
+      token_expires_at: tokenExpiresAt,
+      setup_complete: keepAccount,
+      ...(metaUserId ? { meta_user_id: metaUserId } : {}),
+    };
+
+    if (!existing) {
+      const { error: insertError } = await supabase
+        .from("meta_ad_accounts")
+        .upsert({ account_id: accountId, meta_account_id: "", ...connection }, { onConflict: "account_id" });
+      if (insertError) {
+        logger.error("upsert failed", toLoggableError(insertError));
+        return adsError("db_error");
+      }
+    }
+
     try {
       await storeMetaAdAccountToken(supabase, accountId, "access", accessToken);
     } catch (storeError) {
       logger.error("token store failed", toLoggableError(storeError instanceof Error ? storeError.message : storeError));
-      return NextResponse.redirect(`${SITE_URL}/connections?ads_error=db_error`);
+      return adsError("db_error");
     }
 
-    return NextResponse.redirect(`${SITE_URL}/connections?ads_step=select_account`);
+    if (existing) {
+      const { error: updateError } = await supabase
+        .from("meta_ad_accounts")
+        .update(connection)
+        .eq("account_id", accountId);
+      if (updateError) {
+        logger.error("could not update the Meta Ads connection", toLoggableError(updateError), { accountId });
+        return adsError("db_error");
+      }
+    }
+
+    return NextResponse.redirect(`${SITE_URL}/connections?ads_step=${keepAccount ? "reconnected" : "select_account"}`);
   } catch (error) {
     logger.error("unexpected error", toLoggableError(error));
-    return NextResponse.redirect(`${SITE_URL}/connections?ads_error=unexpected_error`);
+    return adsError("unexpected_error");
   }
+}
+
+function adsError(code: string): NextResponse {
+  return NextResponse.redirect(`${SITE_URL}/connections?ads_error=${code}`);
 }
 
 export const dynamic = "force-dynamic";
-
-async function safeJson(response: Response): Promise<unknown> {
-  try {
-    return await response.json();
-  } catch {
-    return null;
-  }
-}
 
 /** Meta's error as text, with any access token it echoes removed (it is logged, never put in the redirect). */
 function resolveGraphError(payload: unknown): string {

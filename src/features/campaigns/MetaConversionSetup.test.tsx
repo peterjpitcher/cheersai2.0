@@ -26,6 +26,7 @@ const baseStatus: AdAccountSetupStatus = {
   connected: true,
   setupComplete: true,
   tokenExpiringSoon: false,
+  needsReconnect: false,
   metaPixelId: null,
   conversionEventName: "Purchase",
   conversionOptimisationEnabled: true,

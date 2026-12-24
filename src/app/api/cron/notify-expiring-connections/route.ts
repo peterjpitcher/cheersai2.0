@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 
-import { env } from "@/env";
-import { sendEmail } from "@/lib/email/resend";
 import { insertNotification } from "@/lib/notifications/insert";
-import { isEmailEnabledForCategory } from "@/lib/notifications/routing";
+import { AD_ACCOUNT_RESOURCE, EXPIRING_CATEGORY } from "@/lib/notifications/expiry-alerts";
 import { tryCreateServiceSupabaseClient } from "@/lib/supabase/service";
 import { verifyCronAuth } from "@/lib/security/cron-auth";
 import { PLATFORM_LABELS } from '@/lib/platforms/registry';
@@ -17,9 +15,6 @@ export const dynamic = "force-dynamic";
 // Warn when a connection expires within this many days (in-app notification)
 const EXPIRY_WARNING_DAYS = 7;
 
-// Email only when expiry is this close or less (NOTIF-04)
-const EMAIL_THRESHOLD_DAYS = 4;
-
 // DB row shapes returned by the queries below
 type ExpiringConnectionRow = {
   id: string;
@@ -29,14 +24,7 @@ type ExpiringConnectionRow = {
   expires_at: string | null;
 };
 
-type AccountRow = {
-  email: string;
-  display_name: string | null;
-};
-
-type PostingDefaultsRow = {
-  notifications: Record<string, unknown> | null;
-};
+type ExpiringAdRow = { id: string; account_id: string; token_expires_at: string | null };
 
 /**
  * Map provider identifiers to human-readable labels.
@@ -90,17 +78,38 @@ async function notifyExpiringConnections(): Promise<{
     };
   }
 
-  if (!expiringConnections || expiringConnections.length === 0) {
-    return {
-      status: 200,
-      body: { processed: 0, notified: 0, emailed: 0, skipped: 0, errors: 0 },
-    };
+  // Meta Ads sign-ins running out, for brands with paid ads switched on.
+  const { data: adRows, error: adError } = await service
+    .from("meta_ad_accounts")
+    .select("id, account_id, token_expires_at")
+    .gt("token_expires_at", now.toISOString())
+    .lt("token_expires_at", windowEnd)
+    .returns<ExpiringAdRow[]>();
+  let adFailures = 0;
+  let expiringAds: ExpiringAdRow[] = adRows ?? [];
+  if (adError) {
+    adFailures = 1;
+    logger.error("Meta Ads expiry dates could not be read", toLoggableError(adError));
+  }
+  if (expiringAds.length) {
+    const { data: brands, error: brandsError } = await service
+      .from("accounts")
+      .select("id")
+      .in("id", expiringAds.map((ad) => ad.account_id))
+      .eq("paid_ads_enabled", true);
+    // Warn rather than stay silent when the switch cannot be read.
+    if (brandsError) {
+      logger.warn("paid ads switch lookup failed", { detail: brandsError.message });
+    } else {
+      const switchedOn = new Set((brands ?? []).map((row) => (row as { id: string }).id));
+      expiringAds = expiringAds.filter((ad) => switchedOn.has(ad.account_id));
+    }
   }
 
   // Filter in-memory using effective expiry (token_expires_at ?? expires_at)
   const nowMs = now.getTime();
   const windowEndMs = new Date(windowEnd).getTime();
-  const connectionsInWindow = expiringConnections.filter((c) => {
+  const connectionsInWindow = (expiringConnections ?? []).filter((c) => {
     // Google access tokens expire every hour by design and are renewed from a
     // refresh token, so an expiry there is never something to warn about.
     if (c.provider === "gbp") return false;
@@ -117,7 +126,7 @@ async function notifyExpiringConnections(): Promise<{
   const quiet = new Set<string>();
   // Connection id to the date its refresh token runs out, when that is near.
   const refreshEnding = new Map<string, string>();
-  const appSent = expiringConnections.filter((c) => c.provider === "linkedin" || c.provider === "pinterest");
+  const appSent = (expiringConnections ?? []).filter((c) => c.provider === "linkedin" || c.provider === "pinterest");
   for (const [platform, switchColumn] of [
     ["linkedin", "linkedin_enabled"],
     ["pinterest", "pinterest_enabled"],
@@ -172,101 +181,61 @@ async function notifyExpiringConnections(): Promise<{
     ...appSent.filter((c) => refreshEnding.has(c.id) && !connectionsInWindow.includes(c)),
   ].filter((c) => !quiet.has(c.id));
 
-  let notified = 0;
-  let emailed = 0;
-  let skipped = 0;
-  let errors = 0;
-
-  for (const connection of toWarn) {
-    try {
-      // Prefer token_expires_at (v2); fall back to legacy expires_at
-      const effectiveExpiry =
-        refreshEnding.get(connection.id) ?? (connection.token_expires_at ?? connection.expires_at)!;
-      const days = daysUntilExpiry(effectiveExpiry);
+  const warnings = [
+    ...toWarn.map((connection) => {
       const label = providerLabel(connection.provider);
+      return {
+        id: connection.id,
+        accountId: connection.account_id,
+        resourceType: "connection",
+        label,
+        expiresAt: refreshEnding.get(connection.id) ?? (connection.token_expires_at ?? connection.expires_at)!,
+        consequence: "posts to it will fail",
+      };
+    }),
+    ...expiringAds.map((ad) => ({
+      id: ad.id,
+      accountId: ad.account_id,
+      resourceType: AD_ACCOUNT_RESOURCE,
+      label: "Meta Ads",
+      expiresAt: ad.token_expires_at!,
+      consequence: "your campaigns stop being managed",
+    })),
+  ];
+
+  let notified = 0;
+  let skipped = 0;
+  let errors = adFailures;
+
+  for (const warning of warnings) {
+    try {
+      const days = daysUntilExpiry(warning.expiresAt);
       const dayWord = days === 1 ? "day" : "days";
 
-      // ── Insert in-app notification via shared helper (idempotency built in) ──
+      // The in-app notice. The email goes with the other owner emails
+      // (src/lib/notifications/tell-owners.ts), one per brand.
       const notification = await insertNotification({
         supabase: service,
-        accountId: connection.account_id,
-        category: "connection_expiring",
-        title: `${label} token expires in ${days} ${dayWord}`,
-        body: `Your ${label} connection expires in ${days} ${dayWord}. Reconnect to avoid publishing failures.`,
-        resourceType: "connection",
-        resourceId: connection.id,
+        accountId: warning.accountId,
+        category: EXPIRING_CATEGORY,
+        title: `${warning.label}: reconnect within ${days} ${dayWord}`,
+        body: `Your ${warning.label} connection runs out in ${days} ${dayWord}. Reconnect it, or ${warning.consequence}.`,
+        resourceType: warning.resourceType,
+        resourceId: warning.id,
       });
 
       if (notification.status === "failed") {
         // Nothing was recorded, so this is a failure, not "already notified".
-        // Report it, and still send the email below so the owner hears.
         errors++;
-        logger.error(`Failed to record notification for connection ${connection.id}`, toLoggableError(notification.error));
+        logger.error(`Failed to record notification for connection ${warning.id}`, toLoggableError(notification.error));
       } else if (notification.status === "duplicate") {
-        // Already notified within 24h — skip
         skipped++;
-        continue;
       } else {
         notified++;
       }
-
-      // ── Email only when <= 4 days (NOTIF-04) ─────────────────────────────
-      if (days > EMAIL_THRESHOLD_DAYS) {
-        continue;
-      }
-
-      // Check account notification preferences
-      const { data: postingDefaults, error: pdError } = await service
-        .from("posting_defaults")
-        .select("notifications")
-        .eq("account_id", connection.account_id)
-        .maybeSingle<PostingDefaultsRow>();
-
-      if (pdError) {
-        logger.warn(`Could not read posting_defaults for account ${connection.account_id}`, { detail: pdError.message });
-        continue;
-      }
-
-      if (!isEmailEnabledForCategory("connection_expiring", postingDefaults?.notifications)) {
-        continue;
-      }
-
-      // Fetch account email
-      const { data: account, error: accountError } = await service
-        .from("accounts")
-        .select("email, display_name")
-        .eq("id", connection.account_id)
-        .single<AccountRow>();
-
-      if (accountError || !account?.email) {
-        logger.warn(`Could not find email for account ${connection.account_id}`, { detail: accountError?.message });
-        continue;
-      }
-
-      // Build and send the email
-      const connectionsUrl = `${env.client.NEXT_PUBLIC_SITE_URL}/connections`;
-      const greeting = account.display_name ? `Hi ${account.display_name},` : "Hi,";
-
-      const html = `
-<p>${greeting}</p>
-<p>Your <strong>${label}</strong> connection expires in <strong>${days} ${dayWord}</strong>. Please reconnect now to avoid publishing failures.</p>
-<p>
-  <a href="${connectionsUrl}">Reconnect your ${label} account</a>
-</p>
-<p>If you don't reconnect before the token expires, scheduled posts to ${label} will fail.</p>
-<p>— Cheers by Orange Jelly</p>
-`.trim();
-
-      await sendEmail({
-        to: account.email,
-        subject: `[Cheers] ${label} token expires in ${days} ${dayWord}`,
-        html,
-      });
-
-      emailed++;
     } catch (err) {
       // Isolate per-connection errors so one failure doesn't abort the rest
-      logger.error(`Unexpected error processing connection ${connection.id}`, toLoggableError(err instanceof Error ? err.message : String(err)));
+      logger.error(`Unexpected error processing connection ${warning.id}`, toLoggableError(err instanceof Error ? err.message : String(err)));
       errors++;
     }
   }
@@ -275,9 +244,8 @@ async function notifyExpiringConnections(): Promise<{
   return {
     status: errors > 0 ? 500 : 200,
     body: {
-      processed: toWarn.length,
+      processed: warnings.length,
       notified,
-      emailed,
       skipped,
       errors,
     },

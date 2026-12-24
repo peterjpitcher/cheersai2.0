@@ -9,6 +9,7 @@ const ORIGINAL_FETCH = global.fetch;
 let exchangeCodeForUserToken: TokenExchangeModule["exchangeCodeForUserToken"];
 let fetchManagedPages: TokenExchangeModule["fetchManagedPages"];
 let buildPageConnection: TokenExchangeModule["buildPageConnection"];
+let readPageTokenExpiry: TokenExchangeModule["readPageTokenExpiry"];
 
 function jsonResponse(body: unknown, init: number | ResponseInit = 200): FetchResponse {
   const responseInit = typeof init === "number" ? { status: init } : init;
@@ -34,6 +35,10 @@ function mockFetchSequence(responses: FetchResponse[]) {
   global.fetch = handler as unknown as typeof fetch;
   return handler;
 }
+
+const granted = (...names: string[]) =>
+  jsonResponse({ data: names.map((permission) => ({ permission, status: "granted" })) });
+const POSTING = ["pages_show_list", "pages_read_engagement", "pages_manage_posts"];
 
 function managedPage(overrides: Partial<ManagedPage> = {}): ManagedPage {
   return {
@@ -67,7 +72,7 @@ describe("Meta login helpers", () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL =
       process.env.NEXT_PUBLIC_SUPABASE_URL ?? "https://supabase.local";
 
-    ({ exchangeCodeForUserToken, fetchManagedPages, buildPageConnection } = await import(
+    ({ exchangeCodeForUserToken, fetchManagedPages, buildPageConnection, readPageTokenExpiry } = await import(
       "@/lib/connections/token-exchange"
     ));
   });
@@ -84,10 +89,11 @@ describe("Meta login helpers", () => {
   });
 
   describe("exchangeCodeForUserToken", () => {
-    it("returns the long-lived user token, its expiry and the Meta user id", async () => {
+    it("returns the long-lived user token, what was granted, its expiry and the Meta user id", async () => {
       mockFetchSequence([
         jsonResponse({ access_token: "short-token", expires_in: 3600 }),
         jsonResponse({ access_token: "long-token", expires_in: 5184000 }),
+        granted(...POSTING),
         jsonResponse({ id: "meta-user-1" }),
       ]);
 
@@ -95,35 +101,55 @@ describe("Meta login helpers", () => {
 
       expect(result).toEqual({
         userAccessToken: "long-token",
+        grantedScopes: POSTING,
         expiresAt: "2025-03-02T00:00:00.000Z",
         metaUserId: "meta-user-1",
       });
     });
 
-    it("keeps the short-lived token when the upgrade fails", async () => {
-      vi.spyOn(console, "warn").mockImplementation(() => {});
+    it("fails the sign-in when the long-lived upgrade fails", async () => {
       mockFetchSequence([
         jsonResponse({ access_token: "short-token", expires_in: 3600 }),
         jsonResponse({ error: { message: "nope" } }, 400),
-        jsonResponse({ id: "meta-user-1" }),
       ]);
 
-      const result = await exchangeCodeForUserToken("instagram", "AUTH_CODE");
+      await expect(exchangeCodeForUserToken("instagram", "AUTH_CODE")).rejects.toThrow("nope");
+    });
 
-      expect(result.userAccessToken).toBe("short-token");
-      expect(result.expiresAt).toBe("2025-01-01T01:00:00.000Z");
+    it.each([
+      ["facebook", ["pages_show_list", "pages_read_engagement"], /post to your Page/],
+      ["facebook", ["pages_manage_posts"], /see your Pages/],
+      ["instagram", ["pages_show_list", "pages_read_engagement", "instagram_basic"], /post to Instagram/],
+    ] as const)("refuses a %s sign-in that granted only %j", async (provider, scopes, message) => {
+      mockFetchSequence([
+        jsonResponse({ access_token: "short-token" }),
+        jsonResponse({ access_token: "long-token" }),
+        granted(...scopes),
+      ]);
+
+      await expect(exchangeCodeForUserToken(provider, "AUTH_CODE")).rejects.toThrow(message);
     });
 
     it("still succeeds when the Meta user id lookup fails", async () => {
       mockFetchSequence([
         jsonResponse({ access_token: "short-token", expires_in: 3600 }),
         jsonResponse({ access_token: "long-token", expires_in: 5184000 }),
+        granted(...POSTING),
         jsonResponse({ error: { message: "nope" } }, { status: 400 }),
       ]);
 
       const result = await exchangeCodeForUserToken("facebook", "AUTH_CODE");
 
       expect(result.metaUserId).toBeNull();
+    });
+
+    it("gives every call to Meta a time limit", async () => {
+      const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => jsonResponse({ data: [] }));
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      await fetchManagedPages("user-token");
+
+      expect(fetchMock.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
     });
 
     it("throws Meta's error when the code is refused", async () => {
@@ -225,7 +251,7 @@ describe("Meta login helpers", () => {
       expect(buildPageConnection("facebook", managedPage(), auth)).toEqual({
         accessToken: "page-token-123",
         refreshToken: null,
-        expiresAt: "2025-03-02T00:00:00.000Z",
+        expiresAt: null,
         displayName: "Cheers Page",
         metadata: { pageId: "123" },
         metaUserId: "meta-user-1",
@@ -243,7 +269,7 @@ describe("Meta login helpers", () => {
       expect(buildPageConnection("instagram", page, auth)).toEqual({
         accessToken: "page-token-123",
         refreshToken: null,
-        expiresAt: "2025-03-02T00:00:00.000Z",
+        expiresAt: null,
         displayName: "pubtwo",
         metadata: { igBusinessId: "ig-2", pageId: "page-2", instagramUsername: "pubtwo" },
         metaUserId: "meta-user-1",
@@ -259,6 +285,29 @@ describe("Meta login helpers", () => {
         "Facebook did not give CheersAI permission to post to Instagram for this Page. Please click Connect again and allow posting when Facebook asks.",
       );
       expect(() => buildPageConnection("instagram", managedPage(), auth)).toThrow(/No Instagram Business Account/);
+    });
+  });
+
+  describe("readPageTokenExpiry", () => {
+    it("is null when Meta says the token does not expire", async () => {
+      mockFetchSequence([jsonResponse({ data: { is_valid: true, expires_at: 0 } })]);
+      await expect(readPageTokenExpiry("page-token")).resolves.toBeNull();
+    });
+
+    it("keeps an expiry Meta reports", async () => {
+      mockFetchSequence([jsonResponse({ data: { is_valid: true, expires_at: 1740873600 } })]);
+      await expect(readPageTokenExpiry("page-token")).resolves.toBe("2025-03-02T00:00:00.000Z");
+    });
+
+    it("does not block when Meta cannot be asked", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      mockFetchSequence([jsonResponse({ error: { message: "busy" } }, 500)]);
+      await expect(readPageTokenExpiry("page-token")).resolves.toBeNull();
+    });
+
+    it("throws when Meta says the token is not valid", async () => {
+      mockFetchSequence([jsonResponse({ data: { is_valid: false } })]);
+      await expect(readPageTokenExpiry("page-token")).rejects.toThrow("not valid");
     });
   });
 });

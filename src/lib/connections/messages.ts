@@ -28,6 +28,12 @@ const ADS_CONNECT_MESSAGES: Record<string, string> = {
   not_available: "Paid ads are not switched on for this brand.",
   token_exchange_failed: "Facebook did not finish the sign-in. Please click Connect Meta Ads again.",
   token_missing: "Facebook did not finish the sign-in. Please click Connect Meta Ads again.",
+  missing_permission:
+    "Facebook did not let CheersAI manage your ads, so nothing was changed. Please click Connect Meta Ads again and leave every option switched on.",
+  account_check_failed:
+    "Facebook did not answer when we checked your ad account, so nothing was changed. Please try again shortly.",
+  wrong_ad_account:
+    "That Facebook profile cannot open the ad account your running campaigns use, so nothing was changed. Sign in with a profile that can, or pause the campaigns first.",
   db_error: "We could not save your Meta Ads connection. Please click Connect Meta Ads again.",
   unexpected_error: "We could not save your Meta Ads connection. Please click Connect Meta Ads again.",
 };
@@ -63,10 +69,19 @@ export const CONNECT_FINISH_MESSAGES = {
   noInstagramAccount: "No Instagram Business Account is linked to the selected Facebook Page.",
   noInstagramPostPermission:
     "Facebook did not give CheersAI permission to post to Instagram for this Page. Please click Connect again and allow posting when Facebook asks.",
+  switchedBrand:
+    "You switched brand while Facebook was open, so nothing was changed. Switch back to the brand you started with and click Connect again.",
+  missingPageList:
+    "Facebook did not let CheersAI see your Pages, so nothing was changed. Please click Connect again and leave every option switched on.",
+  missingPagePosting:
+    "Facebook did not let CheersAI post to your Page, so nothing was changed. Please click Connect again and leave every option switched on.",
+  missingInstagram:
+    "Facebook did not let CheersAI post to Instagram, so nothing was changed. Please click Connect again and leave every option switched on.",
 } as const;
 
 /** Notes added to a successful Page choice. */
 export const CONNECT_NOTICES = {
   instagramMoved: "Instagram moved to the same Page.",
   instagramDisconnected: "Instagram was disconnected, as that Page has no Instagram account CheersAI can post to.",
+  instagramRefreshFailed: "Instagram could not be refreshed at the same time. Check its card below.",
 } as const;
