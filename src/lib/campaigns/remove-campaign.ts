@@ -26,7 +26,8 @@ export async function removeCampaign(
   try {
     claimed = await claimPublish(supabase, campaignId, accountId, { columns: 'id, meta_campaign_id' });
   } catch (error) {
-    return { error: error instanceof Error ? error.message : 'Could not delete the campaign.' };
+    logger.error('could not claim the campaign', toLoggableError(error), { campaignId });
+    return { error: 'Could not delete the campaign. Please try again.' };
   }
   if (!claimed) {
     const { data, error } = await supabase
@@ -35,7 +36,10 @@ export async function removeCampaign(
       .eq('id', campaignId)
       .eq('account_id', accountId)
       .maybeSingle<{ id: string; archived_at: string | null }>();
-    if (error) return { error: `Could not load the campaign: ${error.message}` };
+    if (error) {
+      logger.error('could not load the campaign', toLoggableError(error), { campaignId });
+      return { error: 'Could not load the campaign. Please try again.' };
+    }
     return { error: !data || data.archived_at ? 'Campaign not found.' : BUSY };
   }
 
@@ -62,7 +66,10 @@ async function remove(
       .eq('account_id', accountId)
       .eq('publish_started_at', claim)
       .select('id');
-    if (deleteError) return { error: deleteError.message };
+    if (deleteError) {
+      logger.error('could not delete the campaign', toLoggableError(deleteError), { campaignId });
+      return { error: 'Could not delete the campaign. Please try again.' };
+    }
     if (!deleted?.length) return { error: BUSY };
     return { success: true };
   }

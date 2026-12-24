@@ -3,7 +3,7 @@ import { getMetaAdAccountTokens } from '@/lib/meta/ad-account-tokens';
 import { checkManagementBaseUrl } from '@/lib/management-app/base-url';
 import { createLogger } from '@/lib/logging';
 import { toLoggableError } from '@/lib/logging/to-error';
-import { readAll } from '@/lib/supabase/paged';
+import { readChunked, readAll } from '@/lib/supabase/paged';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import {
   campaignWindowStart,
@@ -488,10 +488,21 @@ export function buildBlendedBookingSignals(
   // R9: attribute each booking event to exactly ONE owning campaign — the most specific match,
   // with a deterministic id tiebreak — so a booking shared by several active campaigns (e.g. a
   // warm and a cold push on the same event) is not double-counted against each of them.
-  const ownerByEvent = bookingEvents.map((event) => {
+  // One booking can be reported twice. The first record of it is the one counted.
+  const seen = new Set<string>();
+  const events = bookingEvents.filter((event) => {
+    if (!event.booking_id) return true;
+    if (seen.has(event.booking_id)) return false;
+    seen.add(event.booking_id);
+    return true;
+  });
+
+  const ownerByEvent = events.map((event) => {
     let ownerId: string | null = null;
     let ownerScore = 0;
     for (const campaign of campaigns) {
+      // Never on Meta, so none of its ads can have brought a booking.
+      if (!campaign.meta_campaign_id) continue;
       // The same window the campaign's spend covers, so cost per booking compares like with like.
       const window = { startDate: campaign.start_date, endDate: campaign.end_date, lastSyncedAt: campaign.last_synced_at };
       if (!isInCampaignWindow(event.occurred_at, window)) continue;
@@ -507,7 +518,7 @@ export function buildBlendedBookingSignals(
 
   for (const campaign of campaigns) {
     const metaBookings = metric(campaign.metrics_conversions);
-    const matchedEvents = bookingEvents.filter((_event, index) => ownerByEvent[index] === campaign.id);
+    const matchedEvents = events.filter((_event, index) => ownerByEvent[index] === campaign.id);
     const adBookings: Record<string, number> = {};
     const adBookingValue: Record<string, number> = {};
     const adSetBookings: Record<string, number> = {};
@@ -798,6 +809,9 @@ function buildTrackingIssueDecision(args: {
   };
 }
 
+const NO_ISSUES_REWRITE_REASON =
+  'Rewrite recommended: the campaign has enough traffic but no tracked bookings, so test clearer booking intent.';
+
 function buildCopyRewriteDecision(
   campaign: OptimisationCampaignRow,
   adSet: OptimisationAdSetRow,
@@ -817,7 +831,7 @@ function buildCopyRewriteDecision(
     severity: issues.length ? 'warning' : 'info',
     reason: issues.length
       ? `Rewrite recommended: ${issues.join(', ')}.`
-      : 'Rewrite recommended: the campaign has enough traffic but no tracked bookings, so test clearer booking intent.',
+      : NO_ISSUES_REWRITE_REASON,
     metricsSnapshot: buildAdMetricsSnapshot(campaign, adSet, ad, bookingSignal),
     recommendationPayload: {
       confidence: calculateRewriteConfidence(ad, campaign),
@@ -1021,6 +1035,7 @@ async function loadBlendedBookingSignals(
   }
 
   const managementEvents = await loadManagementBookingConversionEvents(supabase, accountId, campaigns);
+    // First-party first: where both report a booking, that record counts (it carries the ad it came from).
   return buildBlendedBookingSignals(campaigns, [...firstPartyEvents, ...managementEvents]);
 }
 
@@ -1047,19 +1062,23 @@ async function loadAdMetricsHistory(
   if (adIds.length === 0) return history;
 
   const since = londonDay(new Date(Date.now() - FATIGUE_HISTORY_LOOKBACK_DAYS * 24 * 60 * 60 * 1000));
-  const { data, error } = await supabase
-    .from('ad_metrics_history')
-    .select('ad_id, captured_on, impressions, clicks, ctr, frequency, spend')
-    .eq('account_id', accountId)
-    .in('ad_id', adIds)
-    .gte('captured_on', since);
+  const { data, error } = await readChunked<AdMetricsHistoryDbRow>(adIds, (chunk, from, to) =>
+    supabase
+      .from('ad_metrics_history')
+      .select('ad_id, captured_on, impressions, clicks, ctr, frequency, spend')
+      .eq('account_id', accountId)
+      .in('ad_id', chunk)
+      .gte('captured_on', since)
+      .order('ad_id', { ascending: true })
+      .order('captured_on', { ascending: true })
+      .range(from, to));
 
   if (error) {
     logger.error('failed to load ad metrics history', toLoggableError(error));
     return null;
   }
 
-  for (const row of (data ?? []) as AdMetricsHistoryDbRow[]) {
+  for (const row of data) {
     const adId = stringValue(row.ad_id);
     const capturedOn = stringValue(row.captured_on);
     if (!adId || !capturedOn) continue;
@@ -1207,7 +1226,7 @@ const RECOMMENDATION_COLUMNS =
   'id, campaign_id, ad_id, action_type, reason, status, recommendation_payload, meta_campaigns(status, meta_status, end_date, archived_at)';
 
 function rowKey(row: RecommendationRow) {
-  return decisionKey({
+  return recommendationKey({
     campaignId: row.campaign_id,
     adId: row.ad_id,
     actionType: row.action_type as MetaOptimisationActionType,
@@ -1242,11 +1261,11 @@ async function reconcileRecommendations(args: {
   const planned = await read((from, to) =>
     rows().eq('status', 'planned').order('created_at', { ascending: false }).order('id').range(from, to));
   const applied = await read((from, to) =>
-    rows().eq('status', 'applied').gte('created_at', appliedSince).order('id').range(from, to));
+    rows().eq('status', 'applied').gte('applied_at', appliedSince).order('id').range(from, to));
   const dismissed = await read((from, to) =>
     rows().eq('status', 'skipped').gte('recommendation_payload->>dismissedAt', dismissedSince).order('id').range(from, to));
 
-  const current = new Set(args.decisions.map(decisionKey));
+  const current = new Set(args.decisions.map(recommendationKey));
   const taken = new Set([...applied, ...dismissed].map(rowKey));
 
   for (const row of planned) {
@@ -1277,7 +1296,7 @@ async function reconcileRecommendations(args: {
     if (error) throw new Error(error.message);
   }
 
-  return args.decisions.filter((decision) => !taken.has(decisionKey(decision)));
+  return args.decisions.filter((decision) => !taken.has(recommendationKey(decision)));
 }
 
 /** CTR and CPC on link clicks, worked out from the stored counts. */
@@ -1297,7 +1316,7 @@ function withLinkClickRates(campaign: OptimisationCampaignRow): OptimisationCamp
   } as OptimisationCampaignRow;
 }
 
-function decisionKey(decision: Pick<OptimisationDecision, 'campaignId' | 'adId' | 'actionType' | 'reason'>) {
+export function recommendationKey(decision: Pick<OptimisationDecision, 'campaignId' | 'adId' | 'actionType' | 'reason'>) {
   const identity = `${decision.actionType}:${decision.campaignId}:${decision.adId ?? 'campaign'}`;
   // WF-3: creative_fatigue reasons embed drifting metrics (frequency, CTR %), so a
   // reason-based key re-recorded the same warning every nightly run. Identity alone
@@ -1307,16 +1326,21 @@ function decisionKey(decision: Pick<OptimisationDecision, 'campaignId' | 'adId' 
   // "CPC is £1.03 after 12 clicks") that drift every run, so a raw-reason key never dedupes them.
   // Normalise numbers to a placeholder: the same issue collapses to a stable key while distinct
   // categories (low_ctr vs high_cpc vs no-bookings) stay separate via their non-numeric text.
-  const reasonKey = decision.actionType === 'tracking_issue'
-    ? decision.reason.replace(/\d+(?:\.\d+)?/g, '#')
-    : decision.reason;
+  let reasonKey = decision.reason;
+  if (decision.actionType === 'tracking_issue') reasonKey = reasonKey.replace(/\d+(?:\.\d+)?/g, '#');
+  // 'weak CTR' comes and goes with the figures, so a rewrite is known again without it.
+  if (decision.actionType === 'copy_rewrite') {
+    reasonKey = reasonKey === NO_ISSUES_REWRITE_REASON
+      ? ''
+      : reasonKey.replace(/(, )?weak CTR/, '').replace('Rewrite recommended: .', '').replace(': , ', ': ');
+  }
   return `${identity}:${reasonKey}`;
 }
 
 function dedupeDecisions(decisions: OptimisationDecision[]) {
   const seen = new Set<string>();
   return decisions.filter((decision) => {
-    const key = decisionKey(decision);
+    const key = recommendationKey(decision);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

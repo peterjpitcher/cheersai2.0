@@ -9,6 +9,7 @@ import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { isSchemaMissingErrorWithWarning } from '@/lib/supabase/errors';
 import { noLivePublishFilter } from '@/lib/campaigns/publish-lock';
 import { DEFAULT_TIMEZONE } from '@/lib/constants';
+import { OwnerError } from '@/lib/errors/owner-message';
 import { createLogger } from '@/lib/logging';
 import { toLoggableError } from '@/lib/logging/to-error';
 
@@ -74,10 +75,10 @@ export async function syncMetaCampaignPerformance(
     throw new Error(campaignError.message);
   }
   if (!campaign) {
-    throw new Error('Campaign not found.');
+    throw new OwnerError('Campaign not found.');
   }
   if (!campaign.meta_campaign_id) {
-    throw new Error('Publish this campaign before syncing performance.');
+    throw new OwnerError('Publish this campaign before syncing performance.');
   }
 
   const { data: adAccountRow, error: adAccountError } = await supabase
@@ -92,10 +93,10 @@ export async function syncMetaCampaignPerformance(
   const { accessToken } = await getMetaAdAccountTokens(supabase, campaign.account_id);
   const adAccount = adAccountRow && accessToken ? { ...adAccountRow, access_token: accessToken } : null;
   if (!adAccount?.access_token) {
-    throw new Error('Meta Ads account not connected. Please reconnect in Connections.');
+    throw new OwnerError('Meta Ads account not connected. Please reconnect in Connections.');
   }
   if (adAccount.token_expires_at && new Date(adAccount.token_expires_at) < new Date()) {
-    throw new Error('Your Meta Ads token has expired. Please reconnect your Meta Ads account in Connections.');
+    throw new OwnerError('Your Meta Ads token has expired. Please reconnect your Meta Ads account in Connections.');
   }
 
   const dateRange = insightsDateRange(campaign.start_date, campaign.end_date);
@@ -185,7 +186,7 @@ export async function checkCompletedCampaign(campaignId: string, supabase: Supab
   if (!campaign) return;
 
   const { accessToken } = await getMetaAdAccountTokens(supabase, campaign.account_id);
-  if (!accessToken) throw new Error('Meta Ads account not connected.');
+  if (!accessToken) throw new OwnerError('Meta Ads account not connected.');
 
   const day = (at: DateTime) => at.setZone(DEFAULT_TIMEZONE).toISODate() as string;
   // The last sync is the one that completed it.

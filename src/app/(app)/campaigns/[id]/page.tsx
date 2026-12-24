@@ -129,6 +129,12 @@ export default async function CampaignDetailPage({ params }: CampaignDetailPageP
         }
       />
 
+      {campaign.performance.bookingsUnavailable && (
+        <p role="status" className="rounded-lg border border-[var(--c-orange)] bg-[var(--c-orange-soft)] px-4 py-3 text-sm">
+          Bookings could not be loaded, so only the bookings Meta reports are shown. Refresh the page to try again.
+        </p>
+      )}
+
       {campaign.bookingsTruncated && (
         <p role="status" className="rounded-lg border border-[var(--c-orange)] bg-[var(--c-orange-soft)] px-4 py-3 text-sm">
           There are more bookings than can be read at once, so the oldest are left out of the booking figures here.

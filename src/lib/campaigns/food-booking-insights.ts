@@ -260,7 +260,10 @@ function buildFoodAdAttributionMap(campaigns: Campaign[]) {
 /** Food campaigns still running at some point since `sinceDate` (no end date means still running). */
 function foodCampaignsSince(campaigns: Campaign[], sinceDate: string) {
   return campaigns.filter((campaign) =>
-    campaign.campaignKind === 'food_booking' && (campaign.endDate === null || campaign.endDate >= sinceDate));
+    campaign.campaignKind === 'food_booking'
+    // Never on Meta, so it has no spend and no booking can have come from it.
+    && campaign.metaCampaignId !== null
+    && (campaign.endDate === null || campaign.endDate >= sinceDate));
 }
 
 /** Spend per food service, over the whole run of each campaign still running in the last 90 days. */

@@ -116,7 +116,7 @@ describe('POST /api/booking-conversions', () => {
   it('does not send a booking to Meta a second time, and keeps the event id Meta holds', async () => {
     const earlier = {
       eq: () => earlier,
-      maybeSingle: async () => ({ data: { meta_event_id: 'first-event', capi_status: 'sent' }, error: null }),
+      maybeSingle: async () => ({ data: { meta_event_id: 'first-event', capi_status: 'sent', occurred_at: '2026-01-02T03:04:05+00:00' }, error: null }),
     };
     const base = buildSupabaseMock(captured);
     createServiceSupabaseClientMock.mockReturnValue({
@@ -130,6 +130,8 @@ describe('POST /api/booking-conversions', () => {
     expect(response.status).toBe(200);
     expect(forwardToCapiMock).not.toHaveBeenCalled();
     expect(captured.upserts[0]?.payload.meta_event_id).toBe('first-event');
+    // The time of the booking stays as first recorded.
+    expect(captured.upserts[0]?.payload.occurred_at).toBe('2026-01-02T03:04:05+00:00');
   });
 
   describe('per-brand keys', () => {

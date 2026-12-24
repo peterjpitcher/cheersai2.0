@@ -33,6 +33,10 @@ vi.mock('@/lib/meta/marketing', () => ({
   createMetaAd: vi.fn(),
   uploadMetaImage: vi.fn(),
   setMetaObjectStatus: vi.fn(),
+  pauseMetaObject: vi.fn(),
+  readMetaObjectStatus: vi.fn(),
+  fetchMetaAdAccountSpendStatus: vi.fn(),
+  MetaApiError: class MetaApiError extends Error {},
 }));
 
 vi.mock('@/lib/publishing/audit', () => ({
@@ -219,19 +223,38 @@ function makeFakeSupabase(opts: {
 
   const from = vi.fn((table: string) => {
     if (table === 'meta_campaigns') {
+      const row = opts.campaign;
       return {
-        select: () => ({
-          eq: () => ({ maybeSingle: () => Promise.resolve({ data: opts.campaign, error: null }) }),
-        }),
-        update: (values: Record<string, unknown>) => {
+        select: () => {
+          const filters: Array<[string, unknown]> = [];
           const chain = {
-            eq: () => chain,
-            is: () => chain,
-            or: () => chain,
-            then: (resolve: (value: { error: null }) => unknown) => {
-              if (opts.campaign) Object.assign(opts.campaign, values);
-              return Promise.resolve({ error: null }).then(resolve);
+            eq: (column: string, value: unknown) => (filters.push([column, value]), chain),
+            maybeSingle: () => Promise.resolve({ data: row, error: null }),
+            then: (resolve: (value: unknown) => unknown) => {
+              const held = filters.every(([column, value]) => column !== 'publish_started_at' || row?.publish_started_at === value);
+              return Promise.resolve({ data: held && row ? [row] : [], error: null }).then(resolve);
             },
+          };
+          return chain;
+        },
+        update: (values: Record<string, unknown>) => {
+          let free = false;
+          const wanted: Array<(current: Record<string, unknown>) => boolean> = [];
+          const run = () => {
+            const matches = row && wanted.every((test) => test(row)) && (!free || !row.publish_started_at);
+            if (matches) Object.assign(row, values);
+            return { data: matches ? [{ ...row }] : [], error: null };
+          };
+          const chain = {
+            eq: (column: string, value: unknown) => {
+              if (column === 'publish_started_at' || column === 'status') wanted.push((current) => current[column] === value);
+              return chain;
+            },
+            in: (column: string, list: unknown[]) => (wanted.push((current) => list.includes(current[column])), chain),
+            is: () => chain,
+            or: () => ((free = true), chain),
+            select: () => Promise.resolve(run()),
+            then: (resolve: (value: unknown) => unknown) => Promise.resolve(run()).then(resolve),
           };
           return chain;
         },
@@ -376,6 +399,8 @@ function stubMetaSuccess() {
   vi.mocked(marketing.createMetaAdCreative).mockResolvedValue({ id: 'creative_1' });
   vi.mocked(marketing.createMetaAd).mockResolvedValue({ id: 'meta_ad_1' });
   vi.mocked(marketing.setMetaObjectStatus).mockResolvedValue(undefined);
+  vi.mocked(marketing.pauseMetaObject).mockResolvedValue(undefined as never);
+  vi.mocked(marketing.readMetaObjectStatus).mockResolvedValue({ status: 'PAUSED' } as never);
 }
 
 beforeEach(() => {
@@ -604,8 +629,61 @@ describe('materialiseFoodWindowsForCampaign', () => {
     const result = await materialiseFoodWindowsForCampaign({ campaignId: 'campaign-123', referenceIso: REFERENCE_ISO });
 
     expect(result.created).toBe(4);
-    expect(marketing.setMetaObjectStatus).toHaveBeenCalledWith('meta-half-built', 'token', 'PAUSED');
+    expect(marketing.pauseMetaObject).toHaveBeenCalledWith('meta-half-built', 'token');
     expect(store.some((row) => row.id === 'half-built')).toBe(false);
+  });
+
+  describe('while it runs', () => {
+    const run = (campaign: Record<string, unknown>, store: FakeAdSetRecord[]) => {
+      vi.mocked(createServiceSupabaseClient).mockReturnValue(makeFakeSupabase({ campaign, adSetStore: store }) as never);
+      return materialiseFoodWindowsForCampaign({ campaignId: 'campaign-123', referenceIso: REFERENCE_ISO });
+    };
+
+    it('keeps a half-built ad set when Meta does not confirm it is paused', async () => {
+      const half = { ...seededAdSets()[0]!, id: 'half-built', meta_adset_id: 'meta-half-built', phase_start: '2026-06-28', status: 'DRAFT' };
+      const store = [...seededAdSets(), half];
+      vi.mocked(marketing.readMetaObjectStatus).mockResolvedValue({ status: 'ACTIVE' } as never);
+
+      await expect(run(campaignRow(), store)).rejects.toThrow('did not confirm');
+
+      expect(store.some((row) => row.id === 'half-built')).toBe(true);
+      expect(marketing.createMetaAdSet).not.toHaveBeenCalled();
+    });
+
+    it('does nothing while something else holds the campaign', async () => {
+      const campaign = { ...campaignRow(), publish_started_at: '2999-01-01T00:00:00.000Z' };
+
+      await expect(run(campaign, seededAdSets())).rejects.toThrow('Something else is running');
+
+      expect(marketing.createMetaAdSet).not.toHaveBeenCalled();
+    });
+
+    it('holds the claim for the whole run and gives it back', async () => {
+      const campaign: Record<string, unknown> = campaignRow();
+      const claims: unknown[] = [];
+      vi.mocked(marketing.createMetaAdSet).mockImplementation(async () => {
+        claims.push(campaign.publish_started_at);
+        return { id: 'meta-new' };
+      });
+
+      await run(campaign, seededAdSets());
+
+      expect(claims).toHaveLength(4);
+      expect(claims.every(Boolean)).toBe(true);
+      expect(campaign.publish_started_at).toBeNull();
+    });
+
+    it('switches nothing on once a pause has cancelled its claim', async () => {
+      const campaign: Record<string, unknown> = campaignRow();
+      vi.mocked(marketing.createMetaAd).mockImplementation(async () => {
+        campaign.publish_started_at = '2999-01-01T00:00:00.001Z';
+        return { id: 'meta-ad' };
+      });
+
+      await expect(run(campaign, seededAdSets())).rejects.toThrow('paused or taken over');
+
+      expect(marketing.setMetaObjectStatus).not.toHaveBeenCalled();
+    });
   });
 
   describe('F2 partial-failure retry', () => {
@@ -654,8 +732,8 @@ describe('materialiseFoodWindowsForCampaign', () => {
 
       const result = await materialiseFoodWindowsForCampaign({ campaignId: 'campaign-123', referenceIso: REFERENCE_ISO });
 
-      // The remnant was paused on Meta (best-effort) and removed locally…
-      expect(marketing.setMetaObjectStatus).toHaveBeenCalledWith('meta-broken-1', 'token', 'PAUSED');
+      // The remnant was confirmed paused on Meta and removed locally…
+      expect(marketing.pauseMetaObject).toHaveBeenCalledWith('meta-broken-1', 'token');
       expect(store.some((row) => row.id === 'broken-1')).toBe(false);
       // …and its window was recreated whole alongside the rest of the week.
       expect(result.created).toBe(4);

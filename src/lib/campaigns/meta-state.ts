@@ -8,6 +8,11 @@ import {
   pauseMetaObject,
   readMetaObjectStatus,
 } from '@/lib/meta/marketing';
+import { ownerMessage } from '@/lib/errors/owner-message';
+import { createLogger } from '@/lib/logging';
+import { toLoggableError } from '@/lib/logging/to-error';
+
+const logger = createLogger('meta-state');
 
 /** Configured statuses under which Meta cannot deliver. */
 const STOPPED_STATUSES = new Set(['PAUSED', 'ARCHIVED', 'DELETED']);
@@ -15,6 +20,12 @@ const STOPPED_STATUSES = new Set(['PAUSED', 'ARCHIVED', 'DELETED']);
 export type MetaStopResult =
   | { stopped: true; gone: boolean }
   | { stopped: false; reason: string };
+
+/** What an owner may read about a failure: Meta's own message for people, or ours. Never the raw text. */
+export function metaWords(error: unknown, fallback: string): string {
+  if (error instanceof MetaApiError && error.userMessage) return error.userMessage;
+  return ownerMessage(error, fallback);
+}
 
 /** Meta's "object does not exist" answer. It gives the same one when access has been lost. */
 export function isMetaObjectMissing(error: unknown): boolean {
@@ -54,15 +65,17 @@ export async function stopOnMeta(
     if (status && STOPPED_STATUSES.has(status.toUpperCase())) {
       return { stopped: true, gone: status.toUpperCase() === 'DELETED' };
     }
+    if (pauseError) logger.error('Meta did not accept a pause', toLoggableError(pauseError), { metaObjectId });
     return {
       stopped: false,
-      reason: pauseError instanceof Error ? pauseError.message : `Meta still reports it as ${status ?? 'unknown'}.`,
+      reason: pauseError ? metaWords(pauseError, 'Meta did not accept the pause.') : `Meta still reports it as ${status ?? 'unknown'}.`,
     };
   } catch (readError) {
     if (isMetaObjectMissing(readError) && (await canStillReadAdAccount(adAccountId, accessToken))) {
       return { stopped: true, gone: true };
     }
     const cause = pauseError ?? readError;
-    return { stopped: false, reason: cause instanceof Error ? cause.message : 'Meta could not be reached.' };
+    logger.error('could not prove that Meta stopped it', toLoggableError(cause), { metaObjectId });
+    return { stopped: false, reason: metaWords(cause, 'Meta could not be reached.') };
   }
 }

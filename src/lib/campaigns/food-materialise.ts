@@ -13,7 +13,8 @@ import { getMetaAdAccountTokens } from '@/lib/meta/ad-account-tokens';
 import { computeAdSetSpendCaps, withNormalisedBudgetWeights } from '@/lib/campaigns/food-budget-weighting';
 import { calculateFoodBookingPhases } from '@/lib/campaigns/food-booking-phases';
 import { toLondonDateTime, toNextMidnightLondon } from '@/lib/campaigns/time-utils';
-import { noLivePublishFilter } from '@/lib/campaigns/publish-lock';
+import { stopOnMeta } from '@/lib/campaigns/meta-state';
+import { claimPublish, holdsClaim, releasePublish } from '@/lib/campaigns/publish-lock';
 import { mustRead } from '@/lib/supabase/read';
 import { createServiceSupabaseClient } from '@/lib/supabase/service';
 import { logPublishAuditEvent } from '@/lib/publishing/audit';
@@ -295,6 +296,7 @@ async function extendEndDate(
   supabase: SupabaseClientLike,
   campaign: MaterialiseCampaignRow,
   runDates: Array<string | null>,
+  claim: string,
 ): Promise<void> {
   const last = runDates.filter((date): date is string => Boolean(date)).sort().at(-1);
   if (!last || !campaign.end_date || last <= campaign.end_date) return;
@@ -305,7 +307,7 @@ async function extendEndDate(
     .eq('account_id', campaign.account_id)
     .eq('status', 'ACTIVE')
     .is('archived_at', null)
-    .or(noLivePublishFilter());
+    .eq('publish_started_at', claim);
   if (error) throw new Error(error.message);
 }
 
@@ -330,21 +332,54 @@ export async function materialiseFoodWindowsForCampaign(
   const supabase = options.supabase ?? createServiceSupabaseClient();
   const empty: MaterialiseResult = { created: 0, serviceDates: [], skippedNoMedia: [] };
 
-  const { data: campaign, error: campaignError } = await supabase
+  const columns =
+    'id, account_id, meta_campaign_id, name, budget_amount, budget_type, end_date, campaign_kind, status, destination_url, source_snapshot, archived_at';
+  const { data: found, error: campaignError } = await supabase
     .from('meta_campaigns')
-    .select(
-      'id, account_id, meta_campaign_id, name, budget_amount, budget_type, end_date, campaign_kind, status, destination_url, source_snapshot, archived_at',
-    )
+    .select(columns)
     .eq('id', options.campaignId)
     .maybeSingle<MaterialiseCampaignRow>();
 
   if (campaignError) throw new Error(campaignError.message);
-  if (!campaign) throw new Error('Campaign not found.');
+  if (!found) throw new Error('Campaign not found.');
 
   // Only act on active, published food_booking campaigns. Anything else is a safe no-op.
-  if (campaign.campaign_kind !== 'food_booking') return empty;
-  if (campaign.status !== 'ACTIVE' || !campaign.meta_campaign_id || campaign.archived_at) return empty;
+  if (found.campaign_kind !== 'food_booking') return empty;
+  if (found.status !== 'ACTIVE' || !found.meta_campaign_id || found.archived_at) return empty;
 
+  // Held for the whole run, so no other action changes the campaign or its ad sets meanwhile.
+  const claimed = await claimPublish<MaterialiseCampaignRow>(supabase, found.id, found.account_id, {
+    columns,
+    status: 'ACTIVE',
+  });
+  // Thrown, so the queued job is tried again later.
+  if (!claimed) throw new Error('Something else is running on this campaign, so no food windows were made.');
+
+  try {
+    return await materialiseUnderClaim(supabase, claimed.row, claimed.claim, options);
+  } finally {
+    await releasePublish(supabase, found.id, found.account_id, claimed.claim);
+  }
+}
+
+/** A pause cancels the claim, and nothing more may be made or switched on after one. */
+async function assertStillClaimed(
+  supabase: SupabaseClientLike,
+  campaign: MaterialiseCampaignRow,
+  claim: string,
+): Promise<void> {
+  if (!(await holdsClaim(supabase, campaign.id, campaign.account_id, claim))) {
+    throw new Error('The campaign was paused or taken over, so no more food windows were made.');
+  }
+}
+
+async function materialiseUnderClaim(
+  supabase: SupabaseClientLike,
+  campaign: MaterialiseCampaignRow,
+  claim: string,
+  options: MaterialiseOptions,
+): Promise<MaterialiseResult> {
+  const empty: MaterialiseResult = { created: 0, serviceDates: [], skippedNoMedia: [] };
   const brief = parseBrief(campaign.source_snapshot);
   if (!brief) return empty;
 
@@ -383,7 +418,7 @@ export async function materialiseFoodWindowsForCampaign(
   const madeRunDates = completeAdSets.map((adSet) => adSet.phase_start);
   if (newWindows.length === 0) {
     // An earlier run may have made its windows and stopped before moving the end date.
-    await extendEndDate(supabase, campaign, madeRunDates);
+    await extendEndDate(supabase, campaign, madeRunDates, claim);
     return empty;
   }
 
@@ -428,6 +463,21 @@ export async function materialiseFoodWindowsForCampaign(
   const spendCaps = computeSpendCaps(newWindows, Number(campaign.budget_amount));
   if (spendCaps.error) throw new Error(spendCaps.error);
 
+  // F2: a previously-failed run can have left an INCOMPLETE row for one of these windows
+  // (insert succeeded, Meta creation or ad persistence did not). Each is removed first, so the
+  // window is recreated whole, and nothing is made while one might still be running on Meta.
+  for (const window of newWindows) {
+    await assertStillClaimed(supabase, campaign, claim);
+    await cleanupIncompleteAdSetsForWindow({
+      supabase,
+      accessToken: credentials.accessToken,
+      adAccountId: credentials.adAccountId,
+      existingAdSets,
+      window,
+    });
+  }
+
+  await assertStillClaimed(supabase, campaign, claim);
   await extendLifetimeFlight(campaign, credentials.accessToken, newWindows.map((window) => window.runDate).sort().at(-1)!);
 
   const createdServiceDates: string[] = [];
@@ -435,17 +485,7 @@ export async function materialiseFoodWindowsForCampaign(
   let created = 0;
 
   for (const window of newWindows) {
-    // F2: a previously-failed run can have left an INCOMPLETE row for this exact window
-    // (insert succeeded, Meta creation or ad persistence did not). Remove it — after
-    // best-effort pausing any Meta remnant — so the window is recreated whole.
-    await cleanupIncompleteAdSetsForWindow({
-      supabase,
-      accessToken: credentials.accessToken,
-      existingAdSets,
-      window,
-      campaignId: campaign.id,
-    });
-
+    await assertStillClaimed(supabase, campaign, claim);
     // Clone only from COMPLETE ad sets — an incomplete remnant has no ads to copy.
     const template = pickTemplateAdSet(completeAdSets, window);
     const outcome = await materialiseSingleWindow({
@@ -456,6 +496,7 @@ export async function materialiseFoodWindowsForCampaign(
       credentials,
       promotedObject,
       cap: spendCaps.byWindowKey.get(window.windowKey),
+      beforeSwitchOn: () => assertStillClaimed(supabase, campaign, claim),
     });
     if (outcome.status === 'created') {
       created += 1;
@@ -466,7 +507,7 @@ export async function materialiseFoodWindowsForCampaign(
     }
   }
 
-  await extendEndDate(supabase, campaign, madeRunDates);
+  await extendEndDate(supabase, campaign, madeRunDates, claim);
 
   if (created > 0 || skippedNoMedia.length > 0) {
     await logPublishAuditEvent({
@@ -593,36 +634,28 @@ function matchesWindowOccurrence(adSet: MaterialiseAdSetRow, window: FoodAdWindo
 interface CleanupIncompleteArgs {
   supabase: SupabaseClientLike;
   accessToken: string;
+  adAccountId: string;
   existingAdSets: MaterialiseAdSetRow[];
   window: FoodAdWindow;
-  campaignId: string;
 }
 
 /**
  * F2: delete incomplete remnants of this window left by a previously-failed run, so the
- * window can be recreated whole. Any Meta remnant is paused first (best-effort — the local
- * delete must not be blocked by a Meta hiccup; the recreate run owns the window from here).
- * The delete itself is error-checked: losing it would leave the unique index (F7) blocking
- * the recreate.
+ * window can be recreated whole. A remnant that reached Meta is deleted only once Meta confirms
+ * it is stopped: the row is the only record of it. The delete itself is error-checked: losing it
+ * would leave the unique index (F7) blocking the recreate.
  */
 async function cleanupIncompleteAdSetsForWindow(args: CleanupIncompleteArgs): Promise<void> {
-  const { supabase, accessToken, existingAdSets, window, campaignId } = args;
+  const { supabase, accessToken, adAccountId, existingAdSets, window } = args;
   const stale = existingAdSets.filter(
     (adSet) => !isCompleteAdSet(adSet) && matchesWindowOccurrence(adSet, window),
   );
 
   for (const remnant of stale) {
     if (remnant.meta_adset_id) {
-      try {
-        await setMetaObjectStatus(remnant.meta_adset_id, accessToken, 'PAUSED');
-      } catch (error) {
-        logger.warn('Could not pause Meta remnant of incomplete ad set; continuing cleanup', {
-          campaignId,
-          adSetId: remnant.id,
-          metaAdSetId: remnant.meta_adset_id,
-          windowKey: window.windowKey,
-          message: error instanceof Error ? error.message : String(error),
-        });
+      const stop = await stopOnMeta(remnant.meta_adset_id, accessToken, adAccountId);
+      if (!stop.stopped) {
+        throw new Error(`Meta did not confirm that a half-built ad set is paused, so it was kept. ${stop.reason}`);
       }
     }
 
@@ -631,7 +664,6 @@ async function cleanupIncompleteAdSetsForWindow(args: CleanupIncompleteArgs): Pr
     if (error) throw new Error(error.message);
 
     logger.info('Cleaned up incomplete ad set before recreating its window', {
-      campaignId,
       adSetId: remnant.id,
       windowKey: window.windowKey,
       runDate: window.runDate,
@@ -708,6 +740,8 @@ interface MaterialiseSingleWindowArgs {
   /** F4: pixel promoted_object — always present because the caller gates on readiness. */
   promotedObject: Record<string, unknown>;
   cap?: { minBudget: number; maxBudget: number };
+  /** Throws if a pause has cancelled the run's claim. */
+  beforeSwitchOn: () => Promise<void>;
 }
 
 /** What happened to one window this run. */
@@ -926,6 +960,7 @@ async function materialiseSingleWindow(args: MaterialiseSingleWindowArgs): Promi
 
   // 4. Activate the ads then the ad set (created PAUSED while the tree was incomplete), then
   //    record the final state locally (F3: checked).
+  await args.beforeSwitchOn();
   for (const metaAdId of metaAdIds) {
     await setMetaObjectStatus(metaAdId, credentials.accessToken, 'ACTIVE');
   }

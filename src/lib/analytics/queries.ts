@@ -90,6 +90,7 @@ async function readPostAnalytics(accountId: string, dateRange: DateRange) {
         .lte('snapshot_date', dateRange.end)
         .order('snapshot_date', { ascending: false })
         .order('publish_job_id')
+        .order('id')
         .range(from, to)
         .returns<AnalyticsSnapshotRow[]>(),
     'your post results',
@@ -111,6 +112,7 @@ async function readBestTimes(accountId: string) {
         .gte('snapshot_date', since)
         .order('snapshot_date', { ascending: false })
         .order('publish_job_id')
+        .order('id')
         .range(from, to)
         .returns<BestTimeRow[]>(),
     'your best posting times',

@@ -11,7 +11,10 @@ const POSTED_AT = '2026-12-01T12:00:00.000Z';
  * publish_jobs has no scheduled_for in production, so naming it there is an
  * error. The time lives on the content item.
  */
+const ordered: string[] = [];
+
 function analyticsDb(failure?: string) {
+  ordered.length = 0;
   mocks.createServiceSupabaseClient.mockReturnValue({
     from: () => ({
       select: (columns: string) => {
@@ -36,7 +39,10 @@ function analyticsDb(failure?: string) {
           eq: () => chain,
           gte: () => chain,
           lte: () => chain,
-          order: () => chain,
+          order: (column: string) => {
+            ordered.push(column);
+            return chain;
+          },
           range: () => chain,
           returns: () => Promise.resolve(result),
         };
@@ -57,6 +63,9 @@ describe('analytics queries', () => {
     expect(posts).toHaveLength(1);
     expect(posts[0]).toMatchObject({ contentItemId: 'c1', contentType: 'event', scheduledFor: POSTED_AT });
     expect(bestTimes).toHaveLength(1);
+    // Both reads end on the row id, so pages never repeat or miss a row.
+    expect(ordered.filter((column) => column === 'id')).toHaveLength(2);
+    expect(ordered.at(-1)).toBe('id');
   });
 
   it('throws when the read fails, rather than returning nothing', async () => {

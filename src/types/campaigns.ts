@@ -142,6 +142,8 @@ export interface CampaignPerformanceMetrics {
   blendedBookingValue?: number;
   costPerConversion: number;
   conversionRate: number;
+  /** Tracked bookings could not be read, so these are Meta's own figures alone. */
+  bookingsUnavailable?: boolean;
 }
 
 export interface MetaAdAccount {

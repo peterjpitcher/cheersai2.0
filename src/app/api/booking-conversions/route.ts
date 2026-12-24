@@ -183,10 +183,10 @@ export async function POST(request: Request) {
   // still drops a repeat that carries the same event id, so the booking is stored and sent anyway.
   const { data: earlier, error: earlierError } = await supabase
     .from('booking_conversion_events')
-    .select('meta_event_id, capi_status')
+    .select('meta_event_id, capi_status, occurred_at')
     .eq('account_id', accountId)
     .eq('booking_id', parsedPayload.bookingId)
-    .maybeSingle<{ meta_event_id: string | null; capi_status: string | null }>();
+    .maybeSingle<{ meta_event_id: string | null; capi_status: string | null; occurred_at: string | null }>();
   if (earlierError) {
     logger.error('Could not read the earlier post for this booking', toLoggableError(earlierError));
   }
@@ -210,7 +210,9 @@ export async function POST(request: Request) {
   }
   const MAX_OCCURRED_AGE_MS = 6.5 * 24 * 60 * 60 * 1000;
   const occurredAtMs = Number.isFinite(providedMs) ? Math.max(providedMs, nowMs - MAX_OCCURRED_AGE_MS) : nowMs;
-  const occurredAt = new Date(occurredAtMs).toISOString();
+  // A booking posted again keeps the time first stored. What Meta is sent stays inside its window.
+  const storedAt = earlier?.occurred_at ?? new Date(occurredAtMs).toISOString();
+  const occurredAt = new Date(Math.max(Date.parse(storedAt), nowMs - MAX_OCCURRED_AGE_MS)).toISOString();
   const hasMetaConsent = parsedPayload.metaConsentGranted === true;
   const emailSha256 = hasMetaConsent ? nullIfEmpty(parsedPayload.emailSha256)?.toLowerCase() ?? null : null;
   const phoneSha256 = hasMetaConsent ? nullIfEmpty(parsedPayload.phoneSha256)?.toLowerCase() ?? null : null;
@@ -228,7 +230,7 @@ export async function POST(request: Request) {
       booking_id: parsedPayload.bookingId,
       meta_event_id: metaEventId,
       booking_type: parsedPayload.bookingType,
-      occurred_at: occurredAt,
+      occurred_at: storedAt,
       // Consent describes the post, not the booking, so it and the identifiers it
       // gates are still written every time: a post without consent clears the browser
       // identifiers exactly as it did before. Do not fold these into the merge below.

@@ -118,17 +118,21 @@ export function buildCampaignDashboard(
     firstPartyBookingCounts?: Map<string, number>;
     firstPartyBookingStats?: Map<string, { bookings: number; value: number }>;
     foodBookingInsights?: FoodBookingInsights;
+    /** The tracked bookings could not be read: show Meta's figures, never a count of none. */
+    bookingsUnavailable?: boolean;
   } = {},
 ): CampaignDashboardModel {
   const now = options.now ?? new Date();
   const dashboardCampaigns = campaigns.map((campaign) => {
-    const campaignWithFirstPartyBookings = applyFirstPartyBookingCount(
-      campaign,
-      options.firstPartyBookingStats?.get(campaign.id)?.bookings ??
-        options.firstPartyBookingCounts?.get(campaign.id) ??
-        0,
-      options.firstPartyBookingStats?.get(campaign.id)?.value ?? 0,
-    );
+    const campaignWithFirstPartyBookings = options.bookingsUnavailable
+      ? withoutTrackedBookings(campaign)
+      : applyFirstPartyBookingCount(
+          campaign,
+          options.firstPartyBookingStats?.get(campaign.id)?.bookings ??
+            options.firstPartyBookingCounts?.get(campaign.id) ??
+            0,
+          options.firstPartyBookingStats?.get(campaign.id)?.value ?? 0,
+        );
     const adSets = sortAdSetsByStartDate(campaign.adSets ?? []);
     const adSummaries = flattenCampaignAds({ ...campaignWithFirstPartyBookings, adSets });
     const sortedAds = sortAdsByPerformance(adSummaries);
@@ -162,6 +166,7 @@ export function buildCampaignDashboard(
     totals: {
       ...buildDashboardTotals(dashboardCampaigns),
       ...campaignCounts(listed),
+      ...(options.bookingsUnavailable ? { bookingsUnavailable: true } : {}),
     },
     campaigns: listed,
     attentionItems,
@@ -170,6 +175,14 @@ export function buildCampaignDashboard(
     eventBookingInsights,
     foodBookingInsights: options.foodBookingInsights ?? EMPTY_FOOD_BOOKING_INSIGHTS,
   };
+}
+
+/** Meta's own figures, marked so that nothing reads them as every booking there was. */
+export function withoutTrackedBookings(campaign: Campaign): Campaign {
+  const performance = { ...campaign.performance, bookingsUnavailable: true };
+  delete performance.firstPartyBookings;
+  delete performance.firstPartyBookingValue;
+  return { ...campaign, performance };
 }
 
 export function applyFirstPartyBookingCount(
@@ -423,7 +436,7 @@ function buildCampaignAttentionItems(
     });
   }
 
-  if (!deliveryStatus.finished && campaign.performance.spend >= 5 && (campaign.performance.blendedBookings ?? campaign.performance.conversions) === 0) {
+  if (!deliveryStatus.finished && !campaign.performance.bookingsUnavailable && campaign.performance.spend >= 5 && (campaign.performance.blendedBookings ?? campaign.performance.conversions) === 0) {
     items.push({
       id: `${campaign.id}:no-bookings`,
       campaignId: campaign.id,

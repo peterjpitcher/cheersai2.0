@@ -1042,6 +1042,23 @@ describe('checkAdReview', () => {
 });
 
 describe('fetchMetaObjectInsights', () => {
+  it('warns, naming the types only, when purchases arrive under another action type', async () => {
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.mocked(global.fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ data: [{ spend: '1', impressions: '10', actions: [{ action_type: 'omni_purchase', value: '4' }] }] }),
+      } as Response)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'ACTIVE' }) } as Response);
+
+    await fetchMetaObjectInsights('object_1', 'token', { since: '2026-04-01', until: '2026-04-10' });
+
+    const line = log.mock.calls.map((call) => String(call[0])).find((text) => text.includes('omni_purchase'));
+    expect(line).toBeDefined();
+    expect(line).not.toContain('"4"');
+    log.mockRestore();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     global.fetch = vi.fn();

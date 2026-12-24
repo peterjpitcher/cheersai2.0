@@ -23,7 +23,7 @@ import { assertCampaignMediaBelongsToBrand } from '@/lib/campaigns/media-ownersh
 import { calculateFoodBookingPhases } from '@/lib/campaigns/food-booking-phases';
 import { withNormalisedBudgetWeights } from '@/lib/campaigns/food-budget-weighting';
 import type { CampaignPhase } from '@/lib/campaigns/phases';
-import { applyFirstPartyBookingCount, buildCampaignDashboard, type CampaignDashboardModel } from '@/lib/campaigns/dashboard';
+import { applyFirstPartyBookingCount, withoutTrackedBookings, buildCampaignDashboard, type CampaignDashboardModel } from '@/lib/campaigns/dashboard';
 import {
   EMPTY_EVENT_BOOKING_INSIGHTS,
   fetchEventBookingInsights,
@@ -1533,23 +1533,29 @@ export async function getCampaignWithTree(campaignId: string): Promise<Campaign 
   // The same attribution as the list: every campaign of the brand is needed, so a booking that
   // matches two of them is credited to one. Removed campaigns stay in, so their bookings are not
   // credited to another campaign. Only the columns attribution reads.
-  const attributionRows = await mustReadAll<OptimisationCampaignRow>(
-    (from, to) =>
-      supabase
-        .from('meta_campaigns')
-        .select('id, account_id, name, destination_url, source_type, source_id, source_snapshot, campaign_kind, start_date, end_date, status, last_synced_at, metrics_conversions, ad_sets ( id, ads ( id, utm_content_key ) )')
-        .eq('account_id', accountId)
-        .order('id')
-        .range(from, to)
-        .returns<OptimisationCampaignRow[]>(),
-    'your campaigns',
-  );
-  const { stats, truncated } = await loadCampaignBookingStats(supabase, accountId, attributionRows);
-  const figures = truncated ? { ...campaign, bookingsTruncated: true } : campaign;
-  const bookings = stats.get(campaign.id);
+  // A failed read must not take the page down, because Pause is on it.
+  try {
+    const attributionRows = await mustReadAll<OptimisationCampaignRow>(
+      (from, to) =>
+        supabase
+          .from('meta_campaigns')
+          .select('id, account_id, meta_campaign_id, name, destination_url, source_type, source_id, source_snapshot, campaign_kind, start_date, end_date, status, last_synced_at, metrics_conversions, ad_sets ( id, ads ( id, utm_content_key ) )')
+          .eq('account_id', accountId)
+          .order('id')
+          .range(from, to)
+          .returns<OptimisationCampaignRow[]>(),
+      'your campaigns',
+    );
+    const { stats, truncated } = await loadCampaignBookingStats(supabase, accountId, attributionRows);
+    const figures = truncated ? { ...campaign, bookingsTruncated: true } : campaign;
+    const bookings = stats.get(campaign.id);
 
-  // applyFirstPartyBookingCount spreads the campaign, preserving the nested adSets tree.
-  return applyFirstPartyBookingCount(figures, bookings?.bookings ?? 0, bookings?.value ?? 0);
+    // applyFirstPartyBookingCount spreads the campaign, preserving the nested adSets tree.
+    return applyFirstPartyBookingCount(figures, bookings?.bookings ?? 0, bookings?.value ?? 0);
+  } catch (readError) {
+    logger.error('failed to load the tracked bookings', toLoggableError(readError), { campaignId });
+    return withoutTrackedBookings(campaign);
+  }
 }
 
 export async function getCampaignOptimisationActions(campaignId: string): Promise<OptimisationActionSummary[]> {
@@ -1594,7 +1600,11 @@ export async function getCampaignDashboard(): Promise<CampaignDashboardModel> {
 
   const campaigns = campaignRead.rows.map(dbRowToCampaignWithTree);
   const [bookingStats, foodBookingInsights] = await Promise.all([
-    loadCampaignBookingStats(supabase, accountId, campaignRead.rows),
+    loadCampaignBookingStats(supabase, accountId, campaignRead.rows).catch((error) => {
+      logger.error('failed to load the tracked bookings', toLoggableError(error));
+      notices.push('Bookings could not be loaded, so only the bookings Meta reports are shown. Refresh the page to try again.');
+      return null;
+    }),
     fetchFoodBookingInsights(accountId, campaigns, { supabase }).catch((error) => {
       logger.error('failed to load food booking insights', toLoggableError(error));
       notices.push('Food booking insights could not be loaded. Refresh the page to try again.');
@@ -1605,13 +1615,14 @@ export async function getCampaignDashboard(): Promise<CampaignDashboardModel> {
   if (campaignRead.truncated) {
     notices.push(`Only your newest ${DASHBOARD_CAMPAIGN_CAP} campaigns are shown, and the totals cover those alone.`);
   }
-  if (bookingStats.truncated || eventBookingInsights.truncated || foodBookingInsights.truncated) {
+  if (bookingStats?.truncated || eventBookingInsights.truncated || foodBookingInsights.truncated) {
     notices.push('There are more tracked bookings than can be read at once, so the oldest are not counted.');
   }
 
   return {
     ...buildCampaignDashboard(campaigns, actions, eventBookingInsights, {
-      firstPartyBookingStats: bookingStats.stats,
+      firstPartyBookingStats: bookingStats?.stats,
+      bookingsUnavailable: bookingStats === null,
       foodBookingInsights,
     }),
     notices,

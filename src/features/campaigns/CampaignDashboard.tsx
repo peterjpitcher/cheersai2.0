@@ -445,7 +445,9 @@ function PerformanceFocus({ dashboard }: { dashboard: CampaignDashboardModel }) 
     >
       <SectionHeader
         title="Performance focus"
-        detail={hasBookings ? 'Use this to decide where to scale or copy learning from.' : 'Waiting for tracked bookings.'}
+        detail={hasBookings
+          ? 'Use this to decide where to scale or copy learning from.'
+          : dashboard.totals.bookingsUnavailable ? 'Bookings could not be loaded.' : 'Waiting for tracked bookings.'}
         icon={<Trophy className="h-4 w-4" />}
       />
 
@@ -1498,12 +1500,13 @@ function actionLabel(actionType: OptimisationActionSummary['actionType']) {
 }
 
 function formatCostPerBooking(performance: CampaignPerformanceMetrics) {
-  if (performance.conversions <= 0) return 'No bookings yet';
+  if (performance.conversions <= 0) return performance.bookingsUnavailable ? 'Bookings not loaded' : 'No bookings yet';
   return `${formatPounds(performance.costPerConversion)} cost/booking`;
 }
 
 function formatBookingMetric(performance: CampaignPerformanceMetrics) {
   const blended = performance.blendedBookings ?? performance.conversions;
+  if (performance.bookingsUnavailable && blended <= 0) return 'Not loaded';
   const meta = performance.metaConversions ?? performance.conversions;
   const firstParty = performance.firstPartyBookings ?? 0;
 
@@ -1519,7 +1522,7 @@ function formatBookingSourceDetail(performance: CampaignPerformanceMetrics) {
   const firstParty = performance.firstPartyBookings ?? 0;
   const base = formatCostPerBooking(performance);
 
-  if (firstParty > 0 || meta !== performance.conversions) {
+  if (!performance.bookingsUnavailable && (firstParty > 0 || meta !== performance.conversions)) {
     return `${base} | Meta ${formatCount(meta)} / first-party ${formatCount(firstParty)}`;
   }
 

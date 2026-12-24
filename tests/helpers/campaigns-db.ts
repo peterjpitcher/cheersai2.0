@@ -41,6 +41,7 @@ export function campaignsDb(tables: Record<string, Row[]>) {
     let columns = '*';
     let countOnly = false;
     let max = Number.POSITIVE_INFINITY;
+    let from_ = 0;
 
     const run = () => {
       const failure = failures.find(
@@ -59,7 +60,7 @@ export function campaignsDb(tables: Record<string, Row[]>) {
         writes.push({ table, operation, payload: added[0]!, rows: added.length });
         return { data: added, count: added.length, error: null };
       }
-      const matched = rows.filter((row) => filters.every((filter) => filter(row))).slice(0, max);
+      const matched = rows.filter((row) => filters.every((filter) => filter(row))).slice(from_, from_ + max);
       if (operation === 'update') matched.forEach((row) => Object.assign(row, payload));
       if (operation === 'delete') matched.forEach((row) => rows.splice(rows.indexOf(row), 1));
       if (operation !== 'select') writes.push({ table, operation, payload: payload as Row, rows: matched.length });
@@ -92,6 +93,7 @@ export function campaignsDb(tables: Record<string, Row[]>) {
     builder.order = () => builder;
     builder.returns = () => builder;
     builder.limit = (count: number) => ((max = count), builder);
+    builder.range = (start: number, end: number) => ((from_ = start), (max = end - start + 1), builder);
     builder.update = (value: Row) => ((operation = 'update'), (payload = value), builder);
     builder.insert = (value: Row | Row[]) => ((operation = 'insert'), (payload = value), builder);
     builder.upsert = (value: Row) => ((operation = 'upsert'), (payload = value), builder);
@@ -99,6 +101,7 @@ export function campaignsDb(tables: Record<string, Row[]>) {
     builder.eq = (column: string, value: unknown) => where((row) => row[column] === value);
     builder.is = (column: string, value: unknown) => where((row) => (row[column] ?? null) === value);
     builder.not = (column: string, _operator: string, value: unknown) => where((row) => (row[column] ?? null) !== value);
+    builder.neq = (column: string, value: unknown) => where((row) => row[column] !== value);
     builder.in = (column: string, values: unknown[]) => where((row) => values.includes(row[column]));
     builder.gte = (column: string, value: string) => where((row) => String(row[column]) >= value);
     builder.or = (filter: string) => where(orPredicate(filter));

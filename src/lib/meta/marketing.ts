@@ -1,6 +1,9 @@
 import { getMetaGraphApiBase } from '@/lib/meta/graph';
 import { META_BOOKING_ACTION_TYPE, bookingRate, costPerBooking, linkCpc, linkCtr } from '@/lib/campaigns/figures';
 import { metaFetch, META_TIMEOUT_MS } from '@/lib/meta/graph-client';
+import { createLogger } from '@/lib/logging';
+
+const logger = createLogger('meta-marketing');
 
 // ─── Error class ─────────────────────────────────────────────────────────────
 
@@ -1183,6 +1186,7 @@ export async function fetchMetaObjectInsights(
   const clicks = row?.inline_link_clicks !== undefined ? parseInt(row.inline_link_clicks, 10) : 0;
   const spend = row?.spend !== undefined ? parseFloat(row.spend) : 0;
   const impressions = row?.impressions !== undefined ? parseInt(row.impressions, 10) : 0;
+  warnOnOtherPurchaseTypes(row?.actions);
   const conversions = bookingActionValue(row?.actions);
   const reactions = sumActionValues(row?.actions, 'post_reaction');
   const comments = sumActionValues(row?.actions, 'comment');
@@ -1220,6 +1224,15 @@ function sumActionValues(
     const parsed = Number(action.value ?? 0);
     return Number.isFinite(parsed) && parsed >= 0 ? total + parsed : total;
   }, 0);
+}
+
+/** Bookings read as none if Meta reports them only under another name, so say which names it used. */
+function warnOnOtherPurchaseTypes(actions: Array<{ action_type?: string }> | undefined): void {
+  if (!Array.isArray(actions)) return;
+  const types = actions.map((action) => action.action_type ?? '');
+  if (types.includes(META_BOOKING_ACTION_TYPE)) return;
+  const others = types.filter((type) => type.includes('purchase'));
+  if (others.length) logger.warn('purchases reported only under other action types', { types: others });
 }
 
 /** The one Meta action counted as a booking. */
